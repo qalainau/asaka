@@ -295,6 +295,7 @@ type Resource struct {
 	Columns       []Column
 	Filters       []Filter
 	Fields        []Field
+	FormSchema    []SchemaNode
 	RowActions    []Action
 	BulkActions   []Action
 	Relations     []RelationTab

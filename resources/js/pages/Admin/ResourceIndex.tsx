@@ -25,6 +25,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import GlobalSearchModal from '@/components/GlobalSearchModal';
+import SchemaRenderer, { collectFieldsFromSchema, type SchemaNode } from '@/components/SchemaRenderer';
 import { useI18n } from '@/lib/i18n';
 
 type Option = {
@@ -122,6 +123,7 @@ type Props = {
         columns: Column[];
         filters: Filter[];
         fields: Field[];
+        form_schema?: SchemaNode[];
         row_actions?: Action[];
         bulk_actions?: Action[];
         relations?: RelationTab[];
@@ -347,10 +349,17 @@ export default function ResourceIndex({
         return Object.entries(grouped);
     }, [navigation]);
 
+    const effectiveFields = useMemo(() => {
+        if (schema.form_schema && schema.form_schema.length > 0) {
+            return collectFieldsFromSchema(schema.form_schema);
+        }
+        return schema.fields ?? [];
+    }, [schema.form_schema, schema.fields]);
+
     const fieldSections = useMemo(() => {
         const sections: { name: string; fields: Field[] }[] = [];
         const byName = new Map<string, { name: string; fields: Field[] }>();
-        for (const f of schema.fields) {
+        for (const f of schema.fields ?? []) {
             const key = f.section || '';
             let sec = byName.get(key);
             if (!sec) {
@@ -517,7 +526,7 @@ export default function ResourceIndex({
 
     function openCreate() {
         const defaults: Record<string, string | number> = {};
-        for (const f of schema.fields) {
+        for (const f of effectiveFields) {
             if (f.type === 'belongs_to') {
                 const opts = relationOptions[f.name] ?? [];
                 defaults[f.name] = opts.length > 0 ? opts[0].value : '';
@@ -536,7 +545,7 @@ export default function ResourceIndex({
     function openEdit(row: Record<string, unknown>) {
         const recordId = Number(row.id);
         const vals: Record<string, string | number> = {};
-        for (const f of schema.fields) {
+        for (const f of effectiveFields) {
             const raw = row[f.name];
             if (f.type === 'belongs_to') {
                 vals[f.name] = raw === null || raw === undefined ? '' : String(raw);
@@ -667,9 +676,9 @@ export default function ResourceIndex({
     }
 
     const sampleCsv = useMemo(() => {
-        if (!schema.fields || schema.fields.length === 0) return '';
-        const headers = schema.fields.map((f) => f.name);
-        const sampleRow = schema.fields.map((f) => {
+        if (!effectiveFields || effectiveFields.length === 0) return '';
+        const headers = effectiveFields.map((f) => f.name);
+        const sampleRow = effectiveFields.map((f) => {
             if (f.type === 'belongs_to') {
                 const opts = relationOptions[f.name] ?? [];
                 return opts.length > 0 ? opts[0].value : '1';
@@ -693,7 +702,7 @@ export default function ResourceIndex({
         });
         const escapeCell = (s: string) => (s.includes(',') || s.includes('"') ? `"${s.replaceAll('"', '""')}"` : s);
         return `${headers.join(',')}\n${sampleRow.map(escapeCell).join(',')}`;
-    }, [schema.fields, relationOptions]);
+    }, [effectiveFields, relationOptions]);
 
     function handleImportSubmit(e: React.FormEvent) {
         e.preventDefault();
@@ -1611,6 +1620,20 @@ export default function ResourceIndex({
 
                         {activeTab === 'details' ? (
                             <form onSubmit={handleSave} className="flex flex-1 flex-col overflow-y-auto p-6">
+                                {schema.form_schema && schema.form_schema.length > 0 ? (
+                                    <SchemaRenderer
+                                        key={`${schema.slug}-${editingId ?? 'new'}`}
+                                        nodes={schema.form_schema}
+                                        formValues={formValues}
+                                        formErrors={formErrors}
+                                        relationOptions={relationOptions}
+                                        onChange={(name, value) =>
+                                            setFormValues((prev) => ({ ...prev, [name]: value }))
+                                        }
+                                        t={t}
+                                        tLabel={tLabel}
+                                    />
+                                ) : (
                                 <div className="space-y-6">
                                     {fieldSections.map((sec, secIdx) => (
                                         <div key={sec.name || `section-${secIdx}`}>
@@ -1700,6 +1723,7 @@ export default function ResourceIndex({
                                         </div>
                                     ))}
                                 </div>
+                                )}
 
                                 <div className="mt-6 flex items-center justify-end gap-2.5 border-t border-slate-200 pt-5 dark:border-slate-800">
                                     <button

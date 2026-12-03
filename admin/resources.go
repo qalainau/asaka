@@ -89,15 +89,25 @@ func OrdersResource() *asaka.Resource {
 				},
 			},
 		},
-		Fields: []asaka.Field{
-			asaka.TextInput("order_number", "Order Number").MakeRequired().MakeUnique().WithPlaceholder("ORD-2026-10999").InSection("Order Information"),
-			asaka.BelongsToSelect("customer_id", "Customer", "customers", "company_name").MakeRequired().InSection("Order Information"),
-			asaka.TextInput("item_summary", "Line Item").MakeRequired().WithPlaceholder("Aluminum Extrusion A-400 (50 pcs)").InSection("Order Information"),
-			asaka.SelectInput("status", "Status", statuses).MakeRequired().InSection("Order Information"),
-			asaka.NumberInput("amount", "Amount (USD)").MakeRequired().WithMin(1).WithDefault(2400).InSection("Order Information"),
-			asaka.DateInput("due_date", "Due Date").WithDefault("2026-12-20").InSection("Schedule & Notes"),
-			asaka.TextareaInput("notes", "Delivery Notes").WithPlaceholder("Dock B receiving, call 24h ahead...").InSection("Schedule & Notes"),
-		},
+		FormSchema: asaka.Schema(
+			asaka.Tabs(
+				asaka.Tab("Order Details",
+					asaka.Grid(2,
+						asaka.TextInput("order_number", "Order Number").MakeRequired().MakeUnique().WithPlaceholder("ORD-2026-10999").Node(),
+						asaka.BelongsToSelect("customer_id", "Customer", "customers", "company_name").MakeRequired().Node(),
+						asaka.TextInput("item_summary", "Line Item").MakeRequired().WithPlaceholder("Aluminum Extrusion A-400 (50 pcs)").Node(),
+						asaka.SelectInput("status", "Status", statuses).MakeRequired().Node(),
+					),
+					asaka.Section("Pricing",
+						asaka.NumberInput("amount", "Amount (USD)").MakeRequired().WithMin(1).WithDefault(2400).Node(),
+					),
+				),
+				asaka.Tab("Delivery & Notes",
+					asaka.DateInput("due_date", "Due Date").WithDefault("2026-12-20").Node().VisibleWhen("status", "!=", "cancelled"),
+					asaka.TextareaInput("notes", "Delivery Notes").WithPlaceholder("Dock B receiving, call 24h ahead...").Node(),
+				),
+			),
+		),
 		Stats: func(ctx context.Context) ([]asaka.StatCard, error) {
 			conn := db.From(ctx)
 			var totalCount, activeCount, totalAmount int64
@@ -139,14 +149,18 @@ func CustomersResource() *asaka.Resource {
 		Filters: []asaka.Filter{
 			asaka.SelectFilter("rank", "Tier", ranks),
 		},
-		Fields: []asaka.Field{
-			asaka.TextInput("company_name", "Company Name").MakeRequired().WithPlaceholder("Northwind Logistics LLC").InSection("Account Details"),
-			asaka.TextInput("contact_name", "Contact Person").MakeRequired().WithPlaceholder("Sarah Chen").InSection("Account Details"),
-			asaka.EmailInput("email", "Email Address").MakeRequired().MakeUnique().WithPlaceholder("sarah@northwind.example.com").InSection("Account Details"),
-			asaka.SelectInput("rank", "Customer Tier", ranks).MakeRequired().InSection("Account Details"),
-			asaka.NumberInput("total_sales", "Lifetime Value (USD)").WithDefault(0).InSection("Billing & Notes"),
-			asaka.TextareaInput("notes", "Account Notes").WithPlaceholder("Net-30 billing terms...").InSection("Billing & Notes"),
-		},
+		FormSchema: asaka.Schema(
+			asaka.Section("Account Details",
+				asaka.TextInput("company_name", "Company Name").MakeRequired().WithPlaceholder("Northwind Logistics LLC").Node(),
+				asaka.TextInput("contact_name", "Contact Person").MakeRequired().WithPlaceholder("Sarah Chen").Node(),
+				asaka.EmailInput("email", "Email Address").MakeRequired().MakeUnique().WithPlaceholder("sarah@northwind.example.com").Node(),
+				asaka.SelectInput("rank", "Customer Tier", ranks).MakeRequired().Node(),
+			).WithColumns(2),
+			asaka.Section("Billing & Notes",
+				asaka.NumberInput("total_sales", "Lifetime Value (USD)").WithDefault(0).Node(),
+				asaka.TextareaInput("notes", "Account Notes").WithPlaceholder("Net-30 billing terms...").Node(),
+			).WithColumns(2),
+		),
 		Relations: []asaka.RelationTab{
 			{
 				Slug:       "orders",

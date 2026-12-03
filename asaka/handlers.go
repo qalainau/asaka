@@ -28,6 +28,7 @@ type ResourceSchema struct {
 	Columns       []Column      `json:"columns"`
 	Filters       []Filter      `json:"filters"`
 	Fields        []Field       `json:"fields"`
+	FormSchema    []SchemaNode  `json:"form_schema,omitempty"`
 	RowActions    []Action      `json:"row_actions,omitempty"`
 	BulkActions   []Action      `json:"bulk_actions,omitempty"`
 	Relations     []RelationTab `json:"relations,omitempty"`
@@ -236,7 +237,8 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 			Group:         res.Group,
 			Columns:       res.Columns,
 			Filters:       res.Filters,
-			Fields:        res.Fields,
+			Fields:        res.EffectiveFields(),
+			FormSchema:    res.FormSchema,
 			RowActions:    res.RowActions,
 			BulkActions:   res.BulkActions,
 			Relations:     res.Relations,
@@ -398,10 +400,11 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 	}
 
 	// Whitelist editable field
+	fields := res.EffectiveFields()
 	var targetField *Field
-	for i := range res.Fields {
-		if res.Fields[i].Name == body.Field {
-			targetField = &res.Fields[i]
+	for i := range fields {
+		if fields[i].Name == body.Field {
+			targetField = &fields[i]
 			break
 		}
 	}
@@ -791,8 +794,9 @@ func parseCSVRows(res *Resource, reader io.Reader, maxRows int) ([]map[string]an
 	// Strip UTF-8 BOM from first header cell if present
 	headers[0] = strings.TrimPrefix(headers[0], "\xEF\xBB\xBF")
 
-	fieldLookup := make(map[string]Field, len(res.Fields)*2)
-	for _, f := range res.Fields {
+	fields := res.EffectiveFields()
+	fieldLookup := make(map[string]Field, len(fields)*2)
+	for _, f := range fields {
 		fieldLookup[strings.ToLower(strings.TrimSpace(f.Name))] = f
 		fieldLookup[strings.ToLower(strings.TrimSpace(f.Label))] = f
 	}
@@ -835,8 +839,8 @@ func parseCSVRows(res *Resource, reader io.Reader, maxRows int) ([]map[string]an
 			continue
 		}
 
-		m := make(map[string]any, len(res.Fields))
-		for _, f := range res.Fields {
+		m := make(map[string]any, len(fields))
+		for _, f := range fields {
 			if f.Default != nil {
 				m[f.Name] = f.Default
 			}
@@ -943,7 +947,7 @@ func (res *Resource) selectColumnsAliased(joins []relationJoin) []string {
 			cols = append(cols, fmt.Sprintf(`base."%s"`, c.Name))
 		}
 	}
-	for _, f := range res.Fields {
+	for _, f := range res.EffectiveFields() {
 		if !seen[f.Name] {
 			seen[f.Name] = true
 			cols = append(cols, fmt.Sprintf(`base."%s"`, f.Name))
@@ -957,7 +961,7 @@ func (res *Resource) selectColumnsAliased(joins []relationJoin) []string {
 
 func loadRelationOptions(r *web.Request, conn *db.DB, res *Resource) map[string][]Option {
 	out := make(map[string][]Option)
-	for _, f := range res.Fields {
+	for _, f := range res.EffectiveFields() {
 		if f.RelationTable == "" || f.RelationLabelCol == "" {
 			continue
 		}
@@ -1081,12 +1085,13 @@ func validateFieldValue(f Field, raw any) (any, string) {
 }
 
 func extractFieldValues(res *Resource, payload map[string]any) ([]string, []string, []any, map[string]string) {
-	cols := make([]string, 0, len(res.Fields))
-	placeholders := make([]string, 0, len(res.Fields))
-	vals := make([]any, 0, len(res.Fields))
+	fields := res.EffectiveFields()
+	cols := make([]string, 0, len(fields))
+	placeholders := make([]string, 0, len(fields))
+	vals := make([]any, 0, len(fields))
 	errs := make(map[string]string)
 
-	for _, f := range res.Fields {
+	for _, f := range fields {
 		val, errMsg := validateFieldValue(f, payload[f.Name])
 		if errMsg != "" {
 			errs[f.Name] = errMsg
@@ -1123,8 +1128,9 @@ func (p *Panel) checkUnique(ctx context.Context, conn *db.DB, res *Resource, col
 }
 
 func (p *Panel) checkUniqueFields(ctx context.Context, conn *db.DB, res *Resource, cols []string, vals []any, excludeID int64) (map[string]string, error) {
-	fieldByQuotedCol := make(map[string]Field, len(res.Fields))
-	for _, f := range res.Fields {
+	fields := res.EffectiveFields()
+	fieldByQuotedCol := make(map[string]Field, len(fields))
+	for _, f := range fields {
 		if f.Unique {
 			fieldByQuotedCol[fmt.Sprintf(`"%s"`, f.Name)] = f
 		}

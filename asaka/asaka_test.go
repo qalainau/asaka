@@ -2,6 +2,7 @@ package asaka
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
@@ -365,5 +366,122 @@ func TestColumnSummarizeFluents(t *testing.T) {
 	avgCol := MoneyColumn("amount", "Amount").SummarizeAvg()
 	if avgCol.Summarize != "avg" {
 		t.Fatalf("expected Summarize=avg, got %q", avgCol.Summarize)
+	}
+}
+
+func TestSchemaTree_EffectiveFieldsOrderAndFallback(t *testing.T) {
+	treeRes := &Resource{
+		FormSchema: Schema(
+			Tabs(
+				Tab("Order Details",
+					Grid(2,
+						TextInput("order_number", "Order Number").MakeRequired().Node(),
+						BelongsToSelect("customer_id", "Customer", "customers", "company_name").MakeRequired().Node(),
+					),
+					Section("Pricing",
+						NumberInput("amount", "Amount").MakeRequired().WithMin(1).Node(),
+					).WithDescription("Order total").WithColumns(2),
+				),
+				Tab("Delivery & Notes",
+					FieldNode(DateInput("due_date", "Due Date")).VisibleWhen("status", "!=", "cancelled"),
+					TextareaInput("notes", "Notes").Node(),
+				),
+			),
+		),
+	}
+
+	got := treeRes.EffectiveFields()
+	wantNames := []string{"order_number", "customer_id", "amount", "due_date", "notes"}
+	if len(got) != len(wantNames) {
+		t.Fatalf("expected %d effective fields, got %d", len(wantNames), len(got))
+	}
+	for i, want := range wantNames {
+		if got[i].Name != want {
+			t.Fatalf("effective field[%d]: want %q, got %q", i, want, got[i].Name)
+		}
+	}
+
+	// Fallback to flat Fields when FormSchema is empty
+	flatRes := &Resource{
+		Fields: []Field{
+			TextInput("company_name", "Company Name"),
+			EmailInput("email", "Email"),
+		},
+	}
+	flatGot := flatRes.EffectiveFields()
+	if len(flatGot) != 2 || flatGot[0].Name != "company_name" || flatGot[1].Name != "email" {
+		t.Fatalf("unexpected flat EffectiveFields fallback: %#v", flatGot)
+	}
+}
+
+func TestSchemaTree_VisibleWhenJSONSerialization(t *testing.T) {
+	nodes := Schema(
+		Tabs(
+			Tab("Delivery & Notes",
+				DateInput("due_date", "Due Date").Node().VisibleWhen("status", "!=", "cancelled"),
+				TextareaInput("notes", "Notes").Node(),
+			),
+		),
+	)
+
+	raw, err := json.Marshal(nodes)
+	if err != nil {
+		t.Fatalf("failed to marshal SchemaNode tree: %v", err)
+	}
+	jsonStr := string(raw)
+	if !strings.Contains(jsonStr, `"kind":"tabs"`) {
+		t.Fatalf("expected tabs node in JSON, got %s", jsonStr)
+	}
+	if !strings.Contains(jsonStr, `"visible_when":{"field":"status","op":"!=","value":"cancelled"}`) {
+		t.Fatalf("expected visible_when condition in JSON, got %s", jsonStr)
+	}
+}
+
+func TestSchemaTree_ExtractFieldValuesFromFormSchema(t *testing.T) {
+	res := &Resource{
+		FormSchema: Schema(
+			Tabs(
+				Tab("Main",
+					Grid(2,
+						TextInput("order_number", "Order Number").MakeRequired().Node(),
+						NumberInput("amount", "Amount").MakeRequired().WithMin(10).Node(),
+					),
+				),
+				Tab("Extra",
+					Section("Details",
+						TextInput("notes", "Notes").WithMax(20).Node().VisibleWhen("status", "!=", "cancelled"),
+					),
+				),
+			),
+		),
+	}
+
+	// Validation failure check
+	_, _, _, errs := extractFieldValues(res, map[string]any{
+		"order_number": "",
+		"amount":       5,
+		"notes":        "this note is definitely longer than twenty runes",
+	})
+	if len(errs) != 3 {
+		t.Fatalf("expected 3 validation errors from FormSchema, got %d: %#v", len(errs), errs)
+	}
+
+	// Valid extraction check
+	cols, placeholders, vals, errs := extractFieldValues(res, map[string]any{
+		"order_number": "ORD-2026-8888",
+		"amount":       float64(1500),
+		"notes":        "leave at dock",
+	})
+	if len(errs) != 0 {
+		t.Fatalf("expected no errors, got %#v", errs)
+	}
+	if len(cols) != 3 || len(placeholders) != 3 || len(vals) != 3 {
+		t.Fatalf("expected 3 cols/placeholders/vals, got %d/%d/%d", len(cols), len(placeholders), len(vals))
+	}
+	if cols[0] != `"order_number"` || cols[1] != `"amount"` || cols[2] != `"notes"` {
+		t.Fatalf("unexpected columns: %v", cols)
+	}
+	if vals[1] != int64(1500) {
+		t.Fatalf("expected int64(1500), got %#v", vals[1])
 	}
 }
