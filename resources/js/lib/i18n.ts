@@ -76,6 +76,15 @@ const MESSAGES: Record<Lang, Record<string, string>> = {
         clickAmountHint: 'Click to edit amount inline',
         clickFieldHint: 'Click to edit {label} inline',
         totalOrders: 'Total Orders',
+        searchOptionsPlaceholder: 'Search options...',
+        noMatches: 'No matches',
+        addItem: 'Add item',
+        moveUp: 'Move up',
+        moveDown: 'Move down',
+        removeItem: 'Remove',
+        repeaterEmpty: 'No items added yet.',
+        repeaterSubtotal: 'Subtotal',
+        repeaterTotal: 'Total',
     },
     ja: {
         overview: '概要',
@@ -148,6 +157,15 @@ const MESSAGES: Record<Lang, Record<string, string>> = {
         clickAmountHint: 'クリックで金額をインライン編集',
         clickFieldHint: 'クリックで{label}をインライン編集',
         totalOrders: '総受注数',
+        searchOptionsPlaceholder: '選択肢を検索...',
+        noMatches: '一致する項目がありません',
+        addItem: '項目を追加',
+        moveUp: '上へ移動',
+        moveDown: '下へ移動',
+        removeItem: '削除',
+        repeaterEmpty: '項目がまだ追加されていません。',
+        repeaterSubtotal: '小計',
+        repeaterTotal: '合計',
     },
 };
 
@@ -227,6 +245,14 @@ const JA_LABELS: Record<string, string> = {
     'Mark Completed': '完了にする',
     'Mark this order as shipped?': 'この受注を「発送済」に更新しますか？',
     'Mark selected orders as completed?': '選択した受注を「完了」に更新しますか？',
+    'Line Items': '明細',
+    'Order Line Items': '受注明細',
+    'Add Line Item': '明細を追加',
+    'Add item': '項目を追加',
+    SKU: 'SKU',
+    'Item Name': '品目名',
+    Qty: '数量',
+    'Unit Price ($)': '単価 ($)',
 };
 
 function readInitialLang(): Lang {

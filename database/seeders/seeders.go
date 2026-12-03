@@ -61,30 +61,55 @@ WITH customer_names(idx, name) AS (
     (7, 'Verdant AgriTech'),
     (8, 'Keystone Trading Partners'),
     (9, 'Meridian Tech Systems')
+),
+seed_rows AS (
+  SELECT
+    g,
+    c."id" AS customer_id,
+    cn.name AS customer_name,
+    (ARRAY[
+      'Aluminum Extrusion A-400 (50 pcs)',
+      'SUS304 Hex Bolt Kit (200 boxes)',
+      'Heavy-Duty Pallet 1100x1100 (40 units)',
+      'Thermal Insulation Panel 20mm (120 sheets)',
+      'Custom 4-Tier Steel Rack (15 units)',
+      'Industrial Stretch Film (80 rolls)',
+      'Precision Bearing B-12 (300 pcs)'
+    ])[1 + (g % 7)] AS item_summary,
+    (ARRAY['pending','processing','shipped','completed','cancelled'])[1 + (g % 5)] AS status,
+    (1200 + ((g * 371) % 24000))::bigint AS amount,
+    GREATEST(1, (g % 5) + 1) AS primary_qty
+  FROM generate_series(1, 10000) AS g
+  JOIN customer_names cn ON cn.idx = (g % 10)
+  LEFT JOIN "customers" c ON c."company_name" = cn.name
 )
-INSERT INTO "orders" ("order_number", "customer_id", "customer_name", "item_summary", "status", "amount", "due_date", "notes", "created_at", "updated_at")
+INSERT INTO "orders" ("order_number", "customer_id", "customer_name", "item_summary", "status", "amount", "line_items", "due_date", "notes", "created_at", "updated_at")
 SELECT
-  'ORD-2026-' || lpad((10000 + g)::text, 5, '0'),
-  c."id",
-  cn.name,
-  (ARRAY[
-    'Aluminum Extrusion A-400 (50 pcs)',
-    'SUS304 Hex Bolt Kit (200 boxes)',
-    'Heavy-Duty Pallet 1100x1100 (40 units)',
-    'Thermal Insulation Panel 20mm (120 sheets)',
-    'Custom 4-Tier Steel Rack (15 units)',
-    'Industrial Stretch Film (80 rolls)',
-    'Precision Bearing B-12 (300 pcs)'
-  ])[1 + (g % 7)],
-  (ARRAY['pending','processing','shipped','completed','cancelled'])[1 + (g % 5)],
-  (1200 + ((g * 371) % 24000))::bigint,
-  to_char(CURRENT_DATE + ((g % 45) - 10) * interval '1 day', 'YYYY-MM-DD'),
-  'Live demo order #' || g,
-  NOW() - ((g % 90) * interval '1 hour'),
+  'ORD-2026-' || lpad((10000 + s.g)::text, 5, '0'),
+  s.customer_id,
+  s.customer_name,
+  s.item_summary,
+  s.status,
+  s.amount,
+  jsonb_build_array(
+    jsonb_build_object(
+      'sku', 'SKU-' || lpad(((s.g % 900) + 100)::text, 3, '0'),
+      'name', s.item_summary,
+      'qty', s.primary_qty,
+      'unit_price', GREATEST(1, ROUND((s.amount * 0.70) / s.primary_qty)::bigint)
+    ),
+    jsonb_build_object(
+      'sku', 'ACC-' || lpad(((s.g % 800) + 200)::text, 3, '0'),
+      'name', 'Packaging & Calibration Kit',
+      'qty', 1,
+      'unit_price', GREATEST(1, s.amount - (s.primary_qty * GREATEST(1, ROUND((s.amount * 0.70) / s.primary_qty)::bigint)))
+    )
+  ),
+  to_char(CURRENT_DATE + ((s.g % 45) - 10) * interval '1 day', 'YYYY-MM-DD'),
+  'Live demo order #' || s.g,
+  NOW() - ((s.g % 90) * interval '1 hour'),
   NOW()
-FROM generate_series(1, 10000) AS g
-JOIN customer_names cn ON cn.idx = (g % 10)
-LEFT JOIN "customers" c ON c."company_name" = cn.name
+FROM seed_rows s
 `)
 	return err
 }

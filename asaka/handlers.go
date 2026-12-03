@@ -1030,6 +1030,10 @@ func readJSONBody(r *web.Request) (map[string]any, error) {
 
 // validateFieldValue parses and validates a single field value according to its schema rules.
 func validateFieldValue(f Field, raw any) (any, string) {
+	if f.Type == "repeater" {
+		return validateRepeaterValue(f, raw)
+	}
+
 	strVal := ""
 	if raw != nil {
 		strVal = strings.TrimSpace(fmt.Sprint(raw))
@@ -1082,6 +1086,79 @@ func validateFieldValue(f Field, raw any) (any, string) {
 	}
 
 	return val, ""
+}
+
+func validateRepeaterValue(f Field, raw any) (any, string) {
+	var items []any
+	switch v := raw.(type) {
+	case nil:
+		items = []any{}
+	case []any:
+		items = v
+	case []map[string]any:
+		items = make([]any, len(v))
+		for i, m := range v {
+			items[i] = m
+		}
+	case string:
+		trimmed := strings.TrimSpace(v)
+		if trimmed == "" {
+			items = []any{}
+		} else if err := json.Unmarshal([]byte(trimmed), &items); err != nil {
+			return nil, fmt.Sprintf("%s must be a valid JSON array.", f.Label)
+		}
+	default:
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil, fmt.Sprintf("%s must be a valid list of items.", f.Label)
+		}
+		if err := json.Unmarshal(b, &items); err != nil {
+			return nil, fmt.Sprintf("%s must be a valid list of items.", f.Label)
+		}
+	}
+
+	if items == nil {
+		items = []any{}
+	}
+
+	if f.Required && len(items) == 0 {
+		return nil, fmt.Sprintf("%s is required.", f.Label)
+	}
+
+	normalized := make([]map[string]any, 0, len(items))
+	for idx, item := range items {
+		rowMap, ok := item.(map[string]any)
+		if !ok {
+			return nil, fmt.Sprintf("%s #%d must be an object.", f.Label, idx+1)
+		}
+		if len(f.SubFields) == 0 {
+			normalized = append(normalized, rowMap)
+			continue
+		}
+		cleanRow := make(map[string]any, len(f.SubFields))
+		for _, sf := range f.SubFields {
+			subVal, subErr := validateFieldValue(sf, rowMap[sf.Name])
+			if subErr != "" {
+				return nil, fmt.Sprintf("%s #%d: %s", f.Label, idx+1, subErr)
+			}
+			cleanRow[sf.Name] = subVal
+		}
+		normalized = append(normalized, cleanRow)
+	}
+
+	encoded, err := json.Marshal(normalized)
+	if err != nil {
+		return nil, fmt.Sprintf("%s failed to serialize.", f.Label)
+	}
+	jsonStr := string(encoded)
+
+	if f.Validator != nil {
+		if msg := f.Validator(jsonStr); msg != "" {
+			return nil, msg
+		}
+	}
+
+	return jsonStr, ""
 }
 
 func extractFieldValues(res *Resource, payload map[string]any) ([]string, []string, []any, map[string]string) {
@@ -1182,6 +1259,14 @@ func queryRowsAsMaps(r *web.Request, conn *db.DB, query string, args ...any) ([]
 		for i, name := range colNames {
 			switch v := rawVals[i].(type) {
 			case []byte:
+				trimmed := bytes.TrimSpace(v)
+				if len(trimmed) > 0 && trimmed[0] == '[' {
+					var decoded []any
+					if err := json.Unmarshal(trimmed, &decoded); err == nil {
+						m[name] = decoded
+						continue
+					}
+				}
 				m[name] = string(v)
 			case time.Time:
 				if v.Hour() == 0 && v.Minute() == 0 && v.Second() == 0 {

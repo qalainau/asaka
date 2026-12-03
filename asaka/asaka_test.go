@@ -485,3 +485,81 @@ func TestSchemaTree_ExtractFieldValuesFromFormSchema(t *testing.T) {
 		t.Fatalf("expected int64(1500), got %#v", vals[1])
 	}
 }
+
+func TestRepeater_ExtractFieldValuesAndValidation(t *testing.T) {
+	res := &Resource{
+		FormSchema: Schema(
+			Tabs(
+				Tab("Line Items",
+					Repeater("line_items", "Order Line Items",
+						TextInput("sku", "SKU").MakeRequired(),
+						TextInput("name", "Item Name").MakeRequired(),
+						NumberInput("qty", "Qty").MakeRequired().WithMin(1),
+						NumberInput("unit_price", "Unit Price ($)").MakeRequired().WithMin(0),
+					).WithAddLabel("Add Line Item").Node(),
+				),
+			),
+		),
+	}
+
+	// 1. Valid slice of maps serializes cleanly to JSON string
+	cols, placeholders, vals, errs := extractFieldValues(res, map[string]any{
+		"line_items": []any{
+			map[string]any{"sku": "ALU-400", "name": "Aluminum Extrusion", "qty": float64(5), "unit_price": float64(120)},
+			map[string]any{"sku": "ACC-200", "name": "Calibration Kit", "qty": "1", "unit_price": "80"},
+		},
+	})
+	if len(errs) != 0 {
+		t.Fatalf("expected no errors, got %#v", errs)
+	}
+	if len(cols) != 1 || cols[0] != `"line_items"` || placeholders[0] != "$1" {
+		t.Fatalf("unexpected cols/placeholders: %v / %v", cols, placeholders)
+	}
+	jsonStr, ok := vals[0].(string)
+	if !ok {
+		t.Fatalf("expected JSON string value, got %T", vals[0])
+	}
+	var decoded []map[string]any
+	if err := json.Unmarshal([]byte(jsonStr), &decoded); err != nil {
+		t.Fatalf("failed to unmarshal serialized repeater JSON %q: %v", jsonStr, err)
+	}
+	if len(decoded) != 2 || decoded[0]["sku"] != "ALU-400" || decoded[0]["qty"] != float64(5) || decoded[1]["unit_price"] != float64(80) {
+		t.Fatalf("unexpected decoded repeater rows: %#v", decoded)
+	}
+
+	// 2. Empty/nil defaults to "[]"
+	_, _, emptyVals, emptyErrs := extractFieldValues(res, map[string]any{})
+	if len(emptyErrs) != 0 {
+		t.Fatalf("expected optional empty repeater to pass, got %#v", emptyErrs)
+	}
+	if emptyVals[0] != "[]" {
+		t.Fatalf("expected empty repeater to default to \"[]\", got %#v", emptyVals[0])
+	}
+
+	// 3. Valid JSON string input also works
+	_, _, strVals, strErrs := extractFieldValues(res, map[string]any{
+		"line_items": `[{"sku":"BOLT-10","name":"Hex Bolt","qty":10,"unit_price":5}]`,
+	})
+	if len(strErrs) != 0 {
+		t.Fatalf("expected JSON string repeater to pass, got %#v", strErrs)
+	}
+	if !strings.Contains(strVals[0].(string), `"BOLT-10"`) {
+		t.Fatalf("expected BOLT-10 in serialized JSON, got %#v", strVals[0])
+	}
+
+	// 4. Subfield validation failure reports row index and message
+	_, _, _, subErrs := extractFieldValues(res, map[string]any{
+		"line_items": []any{
+			map[string]any{"sku": "", "name": "Missing SKU", "qty": 2, "unit_price": 50},
+		},
+	})
+	if !strings.Contains(subErrs["line_items"], "#1") || !strings.Contains(subErrs["line_items"], "SKU is required") {
+		t.Fatalf("expected subfield required error for row #1, got %#v", subErrs)
+	}
+
+	// 5. MakeSearchable fluent sets Searchable=true
+	sel := SelectInput("status", "Status", []Option{{Value: "pending", Label: "Pending"}}).MakeSearchable()
+	if !sel.Searchable {
+		t.Fatalf("expected MakeSearchable to set Searchable=true")
+	}
+}

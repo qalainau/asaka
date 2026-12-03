@@ -158,9 +158,10 @@ func NumberRangeFilter(name, label string) Filter {
 type Field struct {
 	Name             string               `json:"name"`
 	Label            string               `json:"label"`
-	Type             string               `json:"type"` // text, email, number, select, date, textarea, belongs_to
+	Type             string               `json:"type"` // text, email, number, select, date, textarea, belongs_to, repeater
 	Required         bool                 `json:"required"`
 	Unique           bool                 `json:"unique,omitempty"`
+	Searchable       bool                 `json:"searchable,omitempty"`
 	Min              *int64               `json:"min,omitempty"`
 	Max              *int64               `json:"max,omitempty"`
 	Validator        func(val any) string `json:"-"`
@@ -171,6 +172,8 @@ type Field struct {
 	Section          string               `json:"section,omitempty"`
 	RelationTable    string               `json:"relation_table,omitempty"`
 	RelationLabelCol string               `json:"relation_label_col,omitempty"`
+	SubFields        []Field              `json:"sub_fields,omitempty"`
+	AddLabel         string               `json:"add_label,omitempty"`
 }
 
 func TextInput(name, label string) Field {
@@ -211,6 +214,17 @@ func BelongsToSelect(name, label, relTable, relLabelCol string) Field {
 	}
 }
 
+func Repeater(name, label string, subFields ...Field) Field {
+	return Field{
+		Name:      name,
+		Label:     label,
+		Type:      "repeater",
+		SpanFull:  true,
+		SubFields: subFields,
+		AddLabel:  "Add item",
+	}
+}
+
 func (f Field) MakeRequired() Field {
 	f.Required = true
 	return f
@@ -218,6 +232,16 @@ func (f Field) MakeRequired() Field {
 
 func (f Field) MakeUnique() Field {
 	f.Unique = true
+	return f
+}
+
+func (f Field) MakeSearchable() Field {
+	f.Searchable = true
+	return f
+}
+
+func (f Field) WithAddLabel(label string) Field {
+	f.AddLabel = label
 	return f
 }
 

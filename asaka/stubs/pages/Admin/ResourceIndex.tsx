@@ -25,7 +25,12 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import GlobalSearchModal from '@/components/GlobalSearchModal';
-import SchemaRenderer, { collectFieldsFromSchema, type SchemaNode } from '@/components/SchemaRenderer';
+import SchemaRenderer, {
+    collectFieldsFromSchema,
+    parseRepeaterItems,
+    type SchemaField,
+    type SchemaNode,
+} from '@/components/SchemaRenderer';
 import { useI18n } from '@/lib/i18n';
 
 type Option = {
@@ -63,19 +68,7 @@ type Filter = {
     options?: Option[];
 };
 
-type Field = {
-    name: string;
-    label: string;
-    type: 'text' | 'email' | 'number' | 'select' | 'date' | 'textarea' | 'belongs_to';
-    required: boolean;
-    placeholder?: string;
-    default?: string | number;
-    options?: Option[];
-    span_full?: boolean;
-    section?: string;
-    relation_table?: string;
-    relation_label_col?: string;
-};
+type Field = SchemaField;
 
 type RelationTab = {
     slug: string;
@@ -235,7 +228,7 @@ export default function ResourceIndex({
         originalValue: string;
     } | null>(null);
     const cancelInlineRef = useRef(false);
-    const [formValues, setFormValues] = useState<Record<string, string | number>>({});
+    const [formValues, setFormValues] = useState<Record<string, unknown>>({});
     const [formErrors, setFormErrors] = useState<Record<string, string>>({});
     const [submitting, setSubmitting] = useState(false);
     const [importOpen, setImportOpen] = useState(false);
@@ -525,11 +518,13 @@ export default function ResourceIndex({
     }
 
     function openCreate() {
-        const defaults: Record<string, string | number> = {};
+        const defaults: Record<string, unknown> = {};
         for (const f of effectiveFields) {
             if (f.type === 'belongs_to') {
                 const opts = relationOptions[f.name] ?? [];
                 defaults[f.name] = opts.length > 0 ? opts[0].value : '';
+            } else if (f.type === 'repeater') {
+                defaults[f.name] = [];
             } else {
                 defaults[f.name] = f.default !== undefined ? f.default : '';
             }
@@ -544,11 +539,13 @@ export default function ResourceIndex({
 
     function openEdit(row: Record<string, unknown>) {
         const recordId = Number(row.id);
-        const vals: Record<string, string | number> = {};
+        const vals: Record<string, unknown> = {};
         for (const f of effectiveFields) {
             const raw = row[f.name];
             if (f.type === 'belongs_to') {
                 vals[f.name] = raw === null || raw === undefined ? '' : String(raw);
+            } else if (f.type === 'repeater') {
+                vals[f.name] = parseRepeaterItems(raw);
             } else {
                 vals[f.name] = raw === null || raw === undefined ? '' : (raw as string | number);
             }
@@ -575,7 +572,7 @@ export default function ResourceIndex({
         const url = editingId ? `${baseUrl}/${editingId}` : baseUrl;
         const method = editingId ? 'put' : 'post';
 
-        router[method](url, formValues, {
+        router[method](url, formValues as Record<string, never>, {
             preserveScroll: true,
             onSuccess: () => {
                 setDrawerOpen(false);
@@ -679,6 +676,9 @@ export default function ResourceIndex({
         if (!effectiveFields || effectiveFields.length === 0) return '';
         const headers = effectiveFields.map((f) => f.name);
         const sampleRow = effectiveFields.map((f) => {
+            if (f.type === 'repeater') {
+                return '[]';
+            }
             if (f.type === 'belongs_to') {
                 const opts = relationOptions[f.name] ?? [];
                 return opts.length > 0 ? opts[0].value : '1';
