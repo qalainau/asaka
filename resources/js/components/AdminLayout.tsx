@@ -1,6 +1,7 @@
 import { Link, router } from '@inertiajs/react';
 import {
     Activity,
+    BookOpen,
     Building2,
     ChevronDown,
     ChevronRight,
@@ -11,10 +12,13 @@ import {
     Menu,
     Moon,
     Package,
+    PanelLeftClose,
+    PanelLeftOpen,
     Plus,
     Search,
     Settings,
     ShoppingCart,
+    Sliders,
     Sparkles,
     Sun,
     User,
@@ -114,14 +118,34 @@ function NavIcon({ name }: { name?: string }) {
             return <Activity className="h-4 w-4 shrink-0" />;
         case 'settings':
             return <Settings className="h-4 w-4 shrink-0" />;
+        case 'sliders':
+        case 'sliders-horizontal':
+            return <Sliders className="h-4 w-4 shrink-0" />;
+        case 'book-open':
+            return <BookOpen className="h-4 w-4 shrink-0" />;
         case 'sparkles':
             return <Sparkles className="h-4 w-4 shrink-0" />;
         case 'folder':
             return <FolderKanban className="h-4 w-4 shrink-0" />;
+        case 'file-text':
         default:
             return <FileText className="h-4 w-4 shrink-0" />;
     }
 }
+
+export type AdminLayoutProps = {
+    panel: PanelMeta;
+    nav: NavItemDef[];
+    activeSlug?: string;
+    activeCluster?: string;
+    flash?: string | null;
+    notifications?: AsakaNotification[] | null;
+    headerLeft?: ReactNode;
+    headerRight?: ReactNode;
+    sidebarExtra?: ReactNode;
+    sidebarFooterExtra?: ReactNode;
+    children: ReactNode;
+};
 
 export default function AdminLayout({
     panel,
@@ -130,20 +154,17 @@ export default function AdminLayout({
     activeCluster,
     flash,
     notifications,
+    headerLeft,
+    headerRight,
+    sidebarExtra,
+    sidebarFooterExtra,
     children,
-}: {
-    panel: PanelMeta;
-    nav: NavItemDef[];
-    activeSlug?: string;
-    activeCluster?: string;
-    flash?: string | null;
-    notifications?: AsakaNotification[] | null;
-    children: ReactNode;
-}) {
+}: AdminLayoutProps) {
     const { lang, toggleLang, t, tLabel } = useI18n();
     const [dark, setDark] = useState(false);
     const [searchOpen, setSearchOpen] = useState(false);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+    const [sidebarOpen, setSidebarOpen] = useState(true);
     const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
     const [newTenantOpen, setNewTenantOpen] = useState(false);
     const [newTenantName, setNewTenantName] = useState('');
@@ -152,9 +173,13 @@ export default function AdminLayout({
 
     useEffect(() => {
         const stored = window.localStorage.getItem('asaka_theme');
-        if (stored === 'dark') {
+        if (stored === 'dark' || (!stored && document.documentElement.classList.contains('dark'))) {
             document.documentElement.classList.add('dark');
             setDark(true);
+        }
+        const storedSidebar = window.localStorage.getItem('asaka_sidebar');
+        if (storedSidebar === 'closed') {
+            setSidebarOpen(false);
         }
     }, []);
 
@@ -174,6 +199,14 @@ export default function AdminLayout({
         setDark(next);
         document.documentElement.classList.toggle('dark', next);
         window.localStorage.setItem('asaka_theme', next ? 'dark' : 'light');
+    };
+
+    const toggleSidebar = () => {
+        setSidebarOpen((prev) => {
+            const next = !prev;
+            window.localStorage.setItem('asaka_sidebar', next ? 'open' : 'closed');
+            return next;
+        });
     };
 
     const groupedNav = useMemo(() => {
@@ -226,9 +259,11 @@ export default function AdminLayout({
                         : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/70'
                 }`}
             >
-                <LayoutDashboard className="h-4 w-4" />
-                <span>Dashboard</span>
+                <LayoutDashboard className="h-4 w-4 shrink-0" />
+                <span>{t('dashboard')}</span>
             </Link>
+
+            {sidebarExtra}
 
             {groupedNav.map(([group, items]) => {
                 const isCollapsed = Boolean(collapsedGroups[group]);
@@ -242,7 +277,7 @@ export default function AdminLayout({
                             }
                             className="mb-1 flex w-full items-center justify-between px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                         >
-                            <span>{group}</span>
+                            <span>{tLabel(group)}</span>
                             {panel.collapsible_nav_groups !== false &&
                                 (isCollapsed ? <ChevronRight className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
                         </button>
@@ -263,7 +298,7 @@ export default function AdminLayout({
                                         >
                                             <span className="flex min-w-0 items-center gap-2.5">
                                                 <NavIcon name={item.icon} />
-                                                <span className="truncate">{item.label}</span>
+                                                <span className="truncate">{tLabel(item.label)}</span>
                                             </span>
                                             {badgeText && (
                                                 <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${accent.badge}`}>
@@ -281,8 +316,41 @@ export default function AdminLayout({
         </nav>
     );
 
+    const renderTenancySwitcher = () =>
+        panel.tenancy && panel.tenancy.tenants ? (
+            <div className="border-b border-slate-200 px-3 py-2.5 dark:border-slate-800">
+                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    {panel.tenancy.label}
+                </label>
+                <div className="flex items-center gap-1.5">
+                    <select
+                        value={panel.tenancy.current_id}
+                        onChange={(e) => switchTenant(e.target.value)}
+                        className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-medium text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                        {panel.tenancy.tenants.map((tenant) => (
+                            <option key={tenant.id} value={tenant.id}>
+                                {tenant.name}
+                            </option>
+                        ))}
+                    </select>
+                    {panel.tenancy.can_create && (
+                        <button
+                            type="button"
+                            onClick={() => setNewTenantOpen(true)}
+                            className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                            title={`New ${panel.tenancy.label}`}
+                        >
+                            <Plus className="h-3.5 w-3.5" />
+                        </button>
+                    )}
+                </div>
+            </div>
+        ) : null;
+
     const renderSidebarFooter = () => (
         <div className="space-y-2 border-t border-slate-200 p-3 dark:border-slate-800">
+            {sidebarFooterExtra}
             {panel.sibling_panels && panel.sibling_panels.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                     {panel.sibling_panels.map((sp) => (
@@ -296,7 +364,7 @@ export default function AdminLayout({
                     ))}
                 </div>
             )}
-            {panel.user && (
+            {panel.user ? (
                 <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-2 dark:bg-slate-800/60">
                     <Link
                         href={panel.profile_enabled ? `${panel.prefix}/profile` : panel.prefix}
@@ -321,6 +389,13 @@ export default function AdminLayout({
                         <LogOut className="h-3.5 w-3.5" />
                     </button>
                 </div>
+            ) : (
+                !sidebarFooterExtra && (
+                    <div className="px-1 text-xs text-slate-500">
+                        <div className="font-semibold text-slate-700 dark:text-slate-300">{t('asakaAdminPanel')}</div>
+                        <div className="mt-0.5">{t('builtInAsaka')}</div>
+                    </div>
+                )
             )}
         </div>
     );
@@ -339,12 +414,16 @@ export default function AdminLayout({
 
             <div className="flex min-h-screen">
                 {!panel.top_navigation && (
-                    <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex dark:border-slate-800 dark:bg-slate-900">
+                    <aside
+                        className={`hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 ${
+                            sidebarOpen ? 'lg:flex' : 'lg:hidden'
+                        }`}
+                    >
                         <div className="flex h-14 items-center gap-2.5 border-b border-slate-200 px-4 dark:border-slate-800">
                             {panel.brand_logo ? (
                                 <img src={panel.brand_logo} alt={panel.title} className="h-7 w-auto" />
                             ) : (
-                                <span className={`flex h-7 w-7 items-center justify-center rounded-lg text-xs font-bold text-white ${accent.bg}`}>
+                                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white ${accent.bg}`}>
                                     {panel.title.slice(0, 1).toUpperCase()}
                                 </span>
                             )}
@@ -353,37 +432,7 @@ export default function AdminLayout({
                             </Link>
                         </div>
 
-                        {panel.tenancy && panel.tenancy.tenants && (
-                            <div className="border-b border-slate-200 px-3 py-2.5 dark:border-slate-800">
-                                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                                    {panel.tenancy.label}
-                                </label>
-                                <div className="flex items-center gap-1.5">
-                                    <select
-                                        value={panel.tenancy.current_id}
-                                        onChange={(e) => switchTenant(e.target.value)}
-                                        className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-medium text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                                    >
-                                        {panel.tenancy.tenants.map((t) => (
-                                            <option key={t.id} value={t.id}>
-                                                {t.name}
-                                            </option>
-                                        ))}
-                                    </select>
-                                    {panel.tenancy.can_create && (
-                                        <button
-                                            type="button"
-                                            onClick={() => setNewTenantOpen(true)}
-                                            className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                                            title={`New ${panel.tenancy.label}`}
-                                        >
-                                            <Plus className="h-3.5 w-3.5" />
-                                        </button>
-                                    )}
-                                </div>
-                            </div>
-                        )}
-
+                        {renderTenancySwitcher()}
                         {renderNavList()}
                         {renderSidebarFooter()}
                     </aside>
@@ -394,11 +443,12 @@ export default function AdminLayout({
                         <div className="fixed inset-0 bg-slate-950/50" onClick={() => setMobileMenuOpen(false)} />
                         <div className="relative flex w-64 flex-col bg-white shadow-xl dark:bg-slate-900">
                             <div className="flex h-14 items-center justify-between border-b border-slate-200 px-4 dark:border-slate-800">
-                                <span className="text-sm font-bold">{panel.title}</span>
+                                <span className="truncate text-sm font-bold">{panel.title}</span>
                                 <button type="button" onClick={() => setMobileMenuOpen(false)}>
                                     <X className="h-4 w-4" />
                                 </button>
                             </div>
+                            {renderTenancySwitcher()}
                             {renderNavList()}
                             {renderSidebarFooter()}
                         </div>
@@ -406,16 +456,33 @@ export default function AdminLayout({
                 )}
 
                 <div className="flex min-w-0 flex-1 flex-col">
-                    <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
-                        <div className="flex items-center gap-3">
+                    <header className="sticky top-0 z-30 flex min-h-14 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white/90 px-4 py-2 backdrop-blur sm:px-6 dark:border-slate-800 dark:bg-slate-900/90">
+                        <div className="flex min-w-0 items-center gap-2.5">
                             {!panel.top_navigation && (
-                                <button
-                                    type="button"
-                                    onClick={() => setMobileMenuOpen(true)}
-                                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 lg:hidden dark:hover:bg-slate-800"
-                                >
-                                    <Menu className="h-5 w-5" />
-                                </button>
+                                <>
+                                    <button
+                                        type="button"
+                                        onClick={() => setMobileMenuOpen(true)}
+                                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 lg:hidden dark:hover:bg-slate-800"
+                                        title="Open navigation"
+                                        aria-label="Open navigation"
+                                    >
+                                        <Menu className="h-5 w-5" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={toggleSidebar}
+                                        className="hidden rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 lg:inline-flex dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+                                        title={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+                                        aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+                                    >
+                                        {sidebarOpen ? (
+                                            <PanelLeftClose className="h-4 w-4" />
+                                        ) : (
+                                            <PanelLeftOpen className="h-4 w-4" />
+                                        )}
+                                    </button>
+                                </>
                             )}
                             {panel.top_navigation && (
                                 <div className="flex items-center gap-4">
@@ -433,51 +500,60 @@ export default function AdminLayout({
                                                         : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
                                                 }`}
                                             >
-                                                {item.label}
+                                                {tLabel(item.label)}
                                             </Link>
                                         ))}
                                     </div>
                                 </div>
                             )}
+                            {headerLeft}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
                             <button
                                 type="button"
                                 onClick={() => setSearchOpen(true)}
-                                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-500 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+                                className="inline-flex h-8 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-500 transition hover:border-slate-300 hover:bg-white hover:text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                             >
                                 <Search className="h-3.5 w-3.5" />
-                                <span className="hidden sm:inline">Search…</span>
-                                <kbd className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 shadow-2xs dark:bg-slate-900">
+                                <span className="hidden sm:inline">{t('searchTrigger')}</span>
+                                <kbd className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-400 shadow-2xs dark:bg-slate-900">
                                     ⌘K
                                 </kbd>
                             </button>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                            <NotificationBell prefix={panel.prefix} />
                             <button
                                 type="button"
                                 onClick={toggleLang}
-                                className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                                title="Switch language (EN / JA)"
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 font-mono text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                             >
-                                {lang === 'en' ? '日本語' : 'EN'}
+                                <span className={lang === 'en' ? 'text-cyan-600 dark:text-cyan-400' : 'opacity-45'}>
+                                    EN
+                                </span>
+                                <span className="opacity-30">/</span>
+                                <span className={lang === 'ja' ? 'text-cyan-600 dark:text-cyan-400' : 'opacity-45'}>
+                                    JA
+                                </span>
                             </button>
+                            <NotificationBell prefix={panel.prefix} />
                             <button
                                 type="button"
                                 onClick={toggleDark}
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                                title="Toggle theme"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                                title={dark ? t('switchLight') : t('switchDark')}
                             >
                                 {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
                             </button>
                             {panel.user && panel.profile_enabled && (
                                 <Link
                                     href={`${panel.prefix}/profile`}
-                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                                     title="Profile"
                                 >
                                     <User className="h-4 w-4" />
                                 </Link>
                             )}
+                            {headerRight}
                         </div>
                     </header>
 
@@ -494,7 +570,7 @@ export default function AdminLayout({
                                                 : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
                                         }`}
                                     >
-                                        {ci.label}
+                                        {tLabel(ci.label)}
                                     </Link>
                                 ))}
                             </div>

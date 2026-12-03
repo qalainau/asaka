@@ -60,13 +60,16 @@ Usage:
 
 Commands:
   install                                      Copy Asaka Core React/TypeScript UI files into resources/js/
-  make:resource <Name> [--table=...]           Generate a new asaka.Resource Go file
+  make:resource <Name> [--from-db] [--table=...] [--dsn=...] [--dir=admin]
+                                               Generate a new asaka.Resource Go file (optionally from PostgreSQL)
   make:page <Name>                             Generate a new custom asaka.Page Go file
   make:widget <Name> [--type=stats|chart|table] Generate a new asaka.Widget Go file
   make:relation-manager <Resource> <Relation>  Generate a new CRUD asaka.RelationTab Go file
 
 Flags:
-  --force, -f    Overwrite existing files`)
+  --force, -f    Overwrite existing files
+  --from-db      Introspect PostgreSQL table schema for make:resource
+  --dsn=...      PostgreSQL connection string (defaults to DATABASE_URL or .env)`)
 }
 
 func runInstall(args []string) error {

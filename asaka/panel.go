@@ -44,6 +44,7 @@ type Panel struct {
 	NotificationRecipient func(*web.Request) string
 	EnableActivityLog     bool
 	QueryTimeout          time.Duration
+	AsyncRunner           func(ctx context.Context, fn func(context.Context))
 }
 
 const defaultQueryTimeout = 10 * time.Second
@@ -208,6 +209,7 @@ func (p *Panel) Mount(route *routing.Router) {
 	route.Post(p.Prefix+"/notifications/read-all", p.withGuard(func(r *web.Request) *web.Response { return p.handleNotificationsMarkAllRead(r) }))
 	route.Post(p.Prefix+"/notifications/{id}/read", p.withGuard(func(r *web.Request) *web.Response { return p.handleNotificationMarkRead(r) }))
 	route.Delete(p.Prefix+"/notifications/{id}", p.withGuard(func(r *web.Request) *web.Response { return p.handleNotificationDelete(r) }))
+	route.Get(p.Prefix+"/exports/{filename}", p.withGuard(func(r *web.Request) *web.Response { return p.handleServeExport(r) }))
 
 	// Multi-Tenancy switcher routes
 	if p.Tenancy != nil {
@@ -231,6 +233,7 @@ func (p *Panel) Mount(route *routing.Router) {
 		route.Get(base, p.withGuard(func(r *web.Request) *web.Response { return p.handleIndex(r, res) }))
 		route.Get(base+"/create", p.withGuard(func(r *web.Request) *web.Response { return p.handleCreatePage(r, res) }))
 		route.Get(base+"/export.csv", p.withGuard(func(r *web.Request) *web.Response { return p.handleExportCSV(r, res) }))
+		route.Post(base+"/export-async", p.withGuard(func(r *web.Request) *web.Response { return p.handleAsyncExportCSV(r, res) }))
 		route.Post(base+"/import.csv", p.withGuard(func(r *web.Request) *web.Response { return p.handleImportCSV(r, res) }))
 		route.Post(base+"/actions/{action}", p.withGuard(func(r *web.Request) *web.Response { return p.handleAction(r, res) }))
 		route.Post(base+"/bulk-delete", p.withGuard(func(r *web.Request) *web.Response { return p.handleBulkDelete(r, res) }))

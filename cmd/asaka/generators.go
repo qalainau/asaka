@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -59,22 +61,55 @@ func writeGeneratedFile(path, content string, force bool) error {
 	return os.WriteFile(path, []byte(content), 0o644)
 }
 
+// reorderFlagArgs moves flag tokens before positional arguments so Go's
+// standard flag.FlagSet can parse flags regardless of position.
+func reorderFlagArgs(args []string, valueFlags map[string]bool) []string {
+	var flags, positionals []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			positionals = append(positionals, args[i:]...)
+			break
+		}
+		if strings.HasPrefix(arg, "-") && len(arg) > 1 {
+			flags = append(flags, arg)
+			if !strings.Contains(arg, "=") {
+				name := strings.TrimLeft(arg, "-")
+				if valueFlags[name] && i+1 < len(args) {
+					i++
+					flags = append(flags, args[i])
+				}
+			}
+			continue
+		}
+		positionals = append(positionals, arg)
+	}
+	return append(flags, positionals...)
+}
+
 func runMakeResource(args []string) error {
 	fsFlags := flag.NewFlagSet("make:resource", flag.ContinueOnError)
-	var table, dir string
-	var force bool
+	var table, dir, dsn string
+	var force, fromDB bool
 	fsFlags.StringVar(&table, "table", "", "PostgreSQL table name (defaults to plural snake_case)")
 	fsFlags.StringVar(&dir, "dir", "admin", "target package directory")
 	fsFlags.BoolVar(&force, "force", false, "overwrite existing file")
+	fsFlags.BoolVar(&fromDB, "from-db", false, "introspect a live PostgreSQL table to generate Columns, Filters, FormSchema, and InfolistSchema")
+	fsFlags.StringVar(&dsn, "dsn", "", "PostgreSQL connection string (defaults to DATABASE_URL env or .env)")
 
-	if err := fsFlags.Parse(args); err != nil {
+	reordered := reorderFlagArgs(args, map[string]bool{
+		"table": true,
+		"dir":   true,
+		"dsn":   true,
+	})
+	if err := fsFlags.Parse(reordered); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return err
 	}
 	if fsFlags.NArg() < 1 {
-		return fmt.Errorf("usage: asaka make:resource <Name> [--table=...] [--dir=admin]")
+		return fmt.Errorf("usage: asaka make:resource <Name> [--from-db] [--table=...] [--dsn=...] [--dir=admin] [--force]")
 	}
 
 	rawName := fsFlags.Arg(0)
@@ -87,7 +122,22 @@ func runMakeResource(args []string) error {
 	}
 	pkg := filepath.Base(dir)
 
-	content := fmt.Sprintf(`package %s
+	var content string
+	if fromDB {
+		resolvedDSN := resolveDSN(dsn)
+		if resolvedDSN == "" {
+			return fmt.Errorf("no PostgreSQL DSN found: pass --dsn, set DATABASE_URL, or add DATABASE_URL to .env")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+
+		cols, fks, err := introspectPostgresTable(ctx, resolvedDSN, table)
+		if err != nil {
+			return err
+		}
+		content = renderResourceFromDBSchema(pkg, singular, plural, slug, table, cols, fks)
+	} else {
+		content = fmt.Sprintf(`package %s
 
 import (
 	"context"
@@ -129,6 +179,7 @@ func %sResource() *asaka.Resource {
 	}
 }
 `, pkg, plural, slug, table, plural, singular, singular, singular, plural)
+	}
 
 	outPath := filepath.Join(dir, toSnakeCase(plural)+"_resource.go")
 	if err := writeGeneratedFile(outPath, content, force); err != nil {
