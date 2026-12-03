@@ -1,0 +1,506 @@
+package asaka
+
+import (
+	"bufio"
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.laravel.com/db"
+	"go.laravel.com/web"
+)
+
+const (
+	asyncImportMaxRows      = 50000
+	asyncImportMaxBodyBytes = 10 << 20 // 10 MB
+	asyncImportTimeout      = 2 * time.Minute
+)
+
+type mappedCSVRow struct {
+	Line    int
+	Raw     []string
+	Payload map[string]any
+}
+
+type failedImportRow struct {
+	Line  int
+	Error string
+	Raw   []string
+}
+
+type asyncImportJob struct {
+	res        *Resource
+	csvText    string
+	mapping    map[string]string
+	tenantCol  string
+	tenantVal  any
+	hasTenant  bool
+	recipient  string
+	conn       *db.DB
+	storageDir string
+}
+
+func generateImportErrorFilename(slug string, now time.Time) string {
+	return fmt.Sprintf("%s-import-errors-%s-%s.csv", sanitizeExportSlug(slug), now.UTC().Format("20060102-150405"), randomHex(4))
+}
+
+func parseMappedCSV(res *Resource, reader io.Reader, mapping map[string]string, maxRows int) ([]mappedCSVRow, error) {
+	_, rows, err := parseMappedCSVWithHeaders(res, reader, mapping, maxRows)
+	return rows, err
+}
+
+func parseMappedCSVWithHeaders(res *Resource, reader io.Reader, mapping map[string]string, maxRows int) ([]string, []mappedCSVRow, error) {
+	cr := csv.NewReader(reader)
+	cr.FieldsPerRecord = -1
+	cr.TrimLeadingSpace = true
+
+	headers, err := cr.Read()
+	if err != nil {
+		return nil, nil, fmt.Errorf("empty or unreadable CSV")
+	}
+	if len(headers) == 0 {
+		return nil, nil, fmt.Errorf("missing CSV header row")
+	}
+	headers[0] = strings.TrimPrefix(headers[0], "\xEF\xBB\xBF")
+
+	cleanHeaders := make([]string, len(headers))
+	for i, h := range headers {
+		cleanHeaders[i] = strings.TrimSpace(h)
+	}
+
+	fields := res.EffectiveFields()
+	fieldLookup := make(map[string]string, len(fields)*2)
+	for _, f := range fields {
+		fieldLookup[strings.ToLower(strings.TrimSpace(f.Name))] = f.Name
+		if lbl := strings.ToLower(strings.TrimSpace(f.Label)); lbl != "" {
+			fieldLookup[lbl] = f.Name
+		}
+	}
+
+	colIndexToField := make(map[int]string)
+	if len(mapping) > 0 {
+		for idx, h := range headers {
+			target, ok := mapping[h]
+			if !ok {
+				target, ok = mapping[cleanHeaders[idx]]
+			}
+			if !ok {
+				continue
+			}
+			target = strings.TrimSpace(target)
+			if target == "" {
+				continue
+			}
+			colIndexToField[idx] = target
+		}
+	} else {
+		for idx, h := range cleanHeaders {
+			key := strings.ToLower(h)
+			if fieldName, ok := fieldLookup[key]; ok {
+				colIndexToField[idx] = fieldName
+			}
+		}
+	}
+
+	if len(colIndexToField) == 0 {
+		return cleanHeaders, nil, fmt.Errorf("no CSV headers matched resource fields")
+	}
+
+	var rows []mappedCSVRow
+	lineNum := 1 // header is line 1
+	for {
+		rec, err := cr.Read()
+		if err == io.EOF {
+			break
+		}
+		lineNum++
+		if err != nil {
+			continue
+		}
+
+		allBlank := true
+		for _, cell := range rec {
+			if strings.TrimSpace(cell) != "" {
+				allBlank = false
+				break
+			}
+		}
+		if allBlank {
+			continue
+		}
+		if maxRows > 0 && len(rows) >= maxRows {
+			break
+		}
+
+		payload := make(map[string]any, len(fields))
+		for _, f := range fields {
+			if f.Default != nil {
+				payload[f.Name] = f.Default
+			}
+		}
+		for idx, fieldName := range colIndexToField {
+			if idx < len(rec) {
+				cell := strings.TrimSpace(rec[idx])
+				if cell != "" {
+					payload[fieldName] = cell
+				}
+			}
+		}
+
+		rawCopy := make([]string, len(rec))
+		copy(rawCopy, rec)
+		rows = append(rows, mappedCSVRow{
+			Line:    lineNum,
+			Raw:     rawCopy,
+			Payload: payload,
+		})
+	}
+
+	return cleanHeaders, rows, nil
+}
+
+func formatFieldErrorsSummary(errs map[string]string) string {
+	keys := make([]string, 0, len(errs))
+	for k := range errs {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("%s: %s", k, errs[k]))
+	}
+	return strings.Join(parts, "; ")
+}
+
+func writeImportErrorsCSV(destPath string, headers []string, failed []failedImportRow) error {
+	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+		return err
+	}
+
+	tmpPath := destPath + ".tmp"
+	f, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	cleanup := func() {
+		_ = f.Close()
+		_ = os.Remove(tmpPath)
+	}
+
+	bw := bufio.NewWriterSize(f, 64*1024)
+	if _, err := bw.WriteString("\xEF\xBB\xBF"); err != nil {
+		cleanup()
+		return err
+	}
+
+	cw := csv.NewWriter(bw)
+	outHeaders := make([]string, 0, len(headers)+2)
+	outHeaders = append(outHeaders, "Line", "Error")
+	for _, h := range headers {
+		outHeaders = append(outHeaders, neutralizeCSVCell(h))
+	}
+	if err := cw.Write(outHeaders); err != nil {
+		cleanup()
+		return err
+	}
+
+	rowBuf := make([]string, len(headers)+2)
+	for _, fr := range failed {
+		rowBuf[0] = strconv.Itoa(fr.Line)
+		rowBuf[1] = neutralizeCSVCell(fr.Error)
+		for i := range headers {
+			if i < len(fr.Raw) {
+				rowBuf[i+2] = neutralizeCSVCell(fr.Raw[i])
+			} else {
+				rowBuf[i+2] = ""
+			}
+		}
+		if err := cw.Write(rowBuf); err != nil {
+			cleanup()
+			return err
+		}
+	}
+
+	cw.Flush()
+	if err := cw.Error(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := bw.Flush(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Rename(tmpPath, destPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
+}
+
+func (p *Panel) handleAsyncImportCSV(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsCreate(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
+	rawBody, err := io.ReadAll(io.LimitReader(r.Body, asyncImportMaxBodyBytes+1))
+	if err != nil {
+		return web.JSON(map[string]any{"error": "Unable to read request body."}).WithStatus(http.StatusBadRequest)
+	}
+	if len(rawBody) > asyncImportMaxBodyBytes {
+		return web.JSON(map[string]any{"error": "CSV payload exceeds 10 MB limit."}).WithStatus(http.StatusRequestEntityTooLarge)
+	}
+
+	var body struct {
+		CSV     string            `json:"csv"`
+		Mapping map[string]string `json:"mapping"`
+	}
+	if err := json.Unmarshal(rawBody, &body); err != nil {
+		return web.JSON(map[string]any{"error": "Invalid JSON payload."}).WithStatus(http.StatusBadRequest)
+	}
+	if strings.TrimSpace(body.CSV) == "" {
+		return web.JSON(map[string]any{"error": "CSV content is required."}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	mappingCopy := make(map[string]string, len(body.Mapping))
+	for k, v := range body.Mapping {
+		mappingCopy[k] = v
+	}
+
+	tCol, tVal, hasTenant := p.tenantScope(r, res)
+	job := asyncImportJob{
+		res:        res,
+		csvText:    body.CSV,
+		mapping:    mappingCopy,
+		tenantCol:  tCol,
+		tenantVal:  tVal,
+		hasTenant:  hasTenant,
+		recipient:  p.notificationRecipient(r),
+		conn:       db.From(r),
+		storageDir: exportStorageDir(),
+	}
+
+	run := func(bgCtx context.Context) {
+		p.runAsyncImport(bgCtx, job)
+	}
+	if p.AsyncRunner != nil {
+		p.AsyncRunner(context.Background(), run)
+	} else {
+		go func() {
+			bgCtx, cancel := context.WithTimeout(context.Background(), asyncImportTimeout)
+			defer cancel()
+			run(bgCtx)
+		}()
+	}
+
+	return web.JSON(map[string]any{
+		"ok":      true,
+		"message": "Import queued. You will be notified when it completes.",
+	}).WithStatus(http.StatusAccepted)
+}
+
+func (p *Panel) runAsyncImport(bgCtx context.Context, job asyncImportJob) {
+	if bgCtx == nil {
+		bgCtx = context.Background()
+	}
+
+	notify := func(n *Notification) {
+		notifyCtx := bgCtx
+		var cancel context.CancelFunc
+		if notifyCtx.Err() != nil {
+			notifyCtx, cancel = context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+		}
+		_ = sendNotificationWithDB(notifyCtx, job.conn, n, job.recipient)
+	}
+
+	if job.conn == nil {
+		notify(Notify(fmt.Sprintf("%s Import Failed", job.res.Label)).
+			Danger().
+			WithBody("Could not import CSV: database connection unavailable."))
+		return
+	}
+
+	headers, rows, err := parseMappedCSVWithHeaders(job.res, strings.NewReader(job.csvText), job.mapping, asyncImportMaxRows)
+	if err != nil {
+		notify(Notify(fmt.Sprintf("%s Import Failed", job.res.Label)).
+			Danger().
+			WithBody(fmt.Sprintf("Could not parse CSV: %v", err)))
+		return
+	}
+
+	imported := 0
+	var failedRows []failedImportRow
+
+	if len(rows) > 0 {
+		tx, err := job.conn.Begin(bgCtx)
+		if err != nil {
+			notify(Notify(fmt.Sprintf("%s Import Failed", job.res.Label)).
+				Danger().
+				WithBody(fmt.Sprintf("Could not start transaction: %v", err)))
+			return
+		}
+		committed := false
+		defer func() {
+			if !committed {
+				_ = tx.Rollback(bgCtx)
+			}
+		}()
+
+		for _, row := range rows {
+			if bgCtx.Err() != nil {
+				failedRows = append(failedRows, failedImportRow{
+					Line:  row.Line,
+					Error: "import timed out",
+					Raw:   row.Raw,
+				})
+				continue
+			}
+
+			payload := row.Payload
+			if job.res.Hooks.BeforeCreate != nil {
+				var hookErr error
+				payload, hookErr = job.res.Hooks.BeforeCreate(bgCtx, payload)
+				if hookErr != nil {
+					failedRows = append(failedRows, failedImportRow{
+						Line:  row.Line,
+						Error: hookErr.Error(),
+						Raw:   row.Raw,
+					})
+					continue
+				}
+			}
+
+			cols, placeholders, vals, fieldErrs := extractFieldValuesForOp(job.res, payload, "create")
+			if len(fieldErrs) > 0 {
+				failedRows = append(failedRows, failedImportRow{
+					Line:  row.Line,
+					Error: formatFieldErrorsSummary(fieldErrs),
+					Raw:   row.Raw,
+				})
+				continue
+			}
+
+			sp, err := tx.Begin(bgCtx)
+			if err != nil {
+				failedRows = append(failedRows, failedImportRow{
+					Line:  row.Line,
+					Error: err.Error(),
+					Raw:   row.Raw,
+				})
+				continue
+			}
+
+			if uniqueErrs, err := p.checkUniqueFields(bgCtx, sp, job.res, cols, vals, 0); err != nil {
+				_ = sp.Rollback(bgCtx)
+				failedRows = append(failedRows, failedImportRow{
+					Line:  row.Line,
+					Error: err.Error(),
+					Raw:   row.Raw,
+				})
+				continue
+			} else if len(uniqueErrs) > 0 {
+				_ = sp.Rollback(bgCtx)
+				failedRows = append(failedRows, failedImportRow{
+					Line:  row.Line,
+					Error: formatFieldErrorsSummary(uniqueErrs),
+					Raw:   row.Raw,
+				})
+				continue
+			}
+
+			if job.hasTenant && job.tenantCol != "" {
+				quotedTenant := quoteIdent(job.tenantCol)
+				hasTenantCol := false
+				for _, c := range cols {
+					if c == quotedTenant {
+						hasTenantCol = true
+						break
+					}
+				}
+				if !hasTenantCol {
+					cols = append(cols, quotedTenant)
+					vals = append(vals, job.tenantVal)
+					placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)))
+				}
+			}
+
+			now := time.Now()
+			cols = append(cols, `"created_at"`, `"updated_at"`)
+			placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)+1), fmt.Sprintf("$%d", len(vals)+2))
+			vals = append(vals, now, now)
+
+			sqlStr := fmt.Sprintf(
+				`INSERT INTO %s (%s) VALUES (%s) RETURNING "id"`,
+				quoteIdent(job.res.Table), strings.Join(cols, ", "), strings.Join(placeholders, ", "),
+			)
+			var insertedID int64
+			if err := sp.QueryRowContext(bgCtx, sqlStr, vals...).Scan(&insertedID); err != nil {
+				_ = sp.Rollback(bgCtx)
+				failedRows = append(failedRows, failedImportRow{
+					Line:  row.Line,
+					Error: err.Error(),
+					Raw:   row.Raw,
+				})
+				continue
+			}
+			if err := sp.Commit(bgCtx); err != nil {
+				_ = sp.Rollback(bgCtx)
+				failedRows = append(failedRows, failedImportRow{
+					Line:  row.Line,
+					Error: err.Error(),
+					Raw:   row.Raw,
+				})
+				continue
+			}
+
+			if job.res.Hooks.AfterCreate != nil {
+				_ = job.res.Hooks.AfterCreate(bgCtx, insertedID, payload)
+			}
+			imported++
+		}
+
+		if err := tx.Commit(bgCtx); err != nil {
+			notify(Notify(fmt.Sprintf("%s Import Failed", job.res.Label)).
+				Danger().
+				WithBody(fmt.Sprintf("Could not commit import transaction: %v", err)))
+			return
+		}
+		committed = true
+	}
+
+	errorFile := ""
+	if len(failedRows) > 0 {
+		destDir := job.storageDir
+		if destDir == "" {
+			destDir = exportStorageDir()
+		}
+		candidate := generateImportErrorFilename(job.res.Slug, time.Now())
+		if err := writeImportErrorsCSV(filepath.Join(destDir, candidate), headers, failedRows); err == nil {
+			errorFile = candidate
+		}
+	}
+
+	notif := Notify(fmt.Sprintf("%s Import Complete", job.res.Label)).
+		WithBody(fmt.Sprintf("Imported %d row(s), %d failed.", imported, len(failedRows)))
+	if errorFile != "" {
+		notif.Warning().WithAction("Download Error Rows CSV", fmt.Sprintf("%s/exports/%s", p.Prefix, errorFile), true)
+	} else if len(failedRows) > 0 {
+		notif.Warning()
+	} else {
+		notif.Success()
+	}
+	notify(notif)
+}

@@ -1,0 +1,425 @@
+package asaka
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// Dialect identifies the SQL database dialect used by an Asaka panel.
+type Dialect string
+
+const (
+	// DialectPostgres targets PostgreSQL (the default production dialect).
+	DialectPostgres Dialect = "postgres"
+	// DialectSQLite targets SQLite for zero-setup local development and testing.
+	DialectSQLite Dialect = "sqlite"
+)
+
+// Normalized returns the canonical Dialect value, defaulting to DialectPostgres.
+func (d Dialect) Normalized() Dialect {
+	switch strings.ToLower(strings.TrimSpace(string(d))) {
+	case string(DialectSQLite), "sqlite3":
+		return DialectSQLite
+	default:
+		return DialectPostgres
+	}
+}
+
+// IsSQLite reports whether the dialect resolves to SQLite.
+func (d Dialect) IsSQLite() bool {
+	return d.Normalized() == DialectSQLite
+}
+
+// ILIKE returns a dialect-appropriate case-insensitive pattern match expression.
+func (d Dialect) ILIKE(expr, placeholder string) string {
+	if d.IsSQLite() {
+		return fmt.Sprintf("LOWER(CAST(%s AS TEXT)) LIKE LOWER(%s)", expr, placeholder)
+	}
+	return fmt.Sprintf("CAST(%s AS TEXT) ILIKE %s", expr, placeholder)
+}
+
+// CastFloat casts expr to a 64-bit floating-point value for the dialect.
+func (d Dialect) CastFloat(expr string) string {
+	if d.IsSQLite() {
+		return fmt.Sprintf("CAST(%s AS REAL)", expr)
+	}
+	return fmt.Sprintf("(%s)::float8", expr)
+}
+
+// CastText casts expr to a text value for the dialect.
+func (d Dialect) CastText(expr string) string {
+	if d.IsSQLite() {
+		return fmt.Sprintf("CAST(%s AS TEXT)", expr)
+	}
+	return fmt.Sprintf("(%s)::text", expr)
+}
+
+// NowExpr returns the current-timestamp SQL expression for the dialect.
+func (d Dialect) NowExpr() string {
+	if d.IsSQLite() {
+		return "CURRENT_TIMESTAMP"
+	}
+	return "NOW()"
+}
+
+// SupportsUnnest reports whether the dialect supports PostgreSQL's unnest().
+func (d Dialect) SupportsUnnest() bool {
+	return !d.IsSQLite()
+}
+
+// SupportsToRegclass reports whether the dialect supports PostgreSQL's to_regclass().
+func (d Dialect) SupportsToRegclass() bool {
+	return !d.IsSQLite()
+}
+
+var (
+	reBigSerialPK = regexp.MustCompile(`(?i)\bBIGSERIAL\s+PRIMARY\s+KEY\b`)
+	reNowCall     = regexp.MustCompile(`(?i)\bNOW\s*\(\s*\)`)
+	reTimestamptz = regexp.MustCompile(`(?i)\bTIMESTAMPTZ\b`)
+	reJSONB       = regexp.MustCompile(`(?i)\bJSONB\b`)
+	reILIKE       = regexp.MustCompile(`(?i)\bILIKE\b`)
+)
+
+// RewriteSQL translates common PostgreSQL DDL/DML/query constructs to SQLite
+// equivalents when d is DialectSQLite. For DialectPostgres it returns pgSQL
+// unchanged with zero overhead.
+func (d Dialect) RewriteSQL(pgSQL string) string {
+	if !d.IsSQLite() || pgSQL == "" {
+		return pgSQL
+	}
+
+	// Pass 1: rewrite ::jsonb, ::text, and ::float8 casts outside quoted literals.
+	out := rewriteSQLiteCasts(pgSQL)
+
+	// Pass 2: rewrite PostgreSQL keywords/functions outside single- and double-quoted segments.
+	return rewriteUnquotedSegments(out, func(seg string) string {
+		seg = reBigSerialPK.ReplaceAllString(seg, "INTEGER PRIMARY KEY AUTOINCREMENT")
+		seg = reNowCall.ReplaceAllString(seg, "CURRENT_TIMESTAMP")
+		seg = reTimestamptz.ReplaceAllString(seg, "DATETIME")
+		seg = reJSONB.ReplaceAllString(seg, "TEXT")
+		seg = reILIKE.ReplaceAllString(seg, "LIKE")
+		return seg
+	})
+}
+
+// rewriteSQLiteCasts rewrites PostgreSQL ::jsonb, ::text, and ::float8 casts
+// that appear outside single-quoted string literals and double-quoted identifiers.
+func rewriteSQLiteCasts(sql string) string {
+	var b strings.Builder
+	b.Grow(len(sql))
+
+	inSingle := false
+	inDouble := false
+
+	for i := 0; i < len(sql); {
+		ch := sql[i]
+
+		if inSingle {
+			b.WriteByte(ch)
+			i++
+			if ch == '\'' {
+				if i < len(sql) && sql[i] == '\'' {
+					b.WriteByte(sql[i])
+					i++
+				} else {
+					inSingle = false
+				}
+			}
+			continue
+		}
+
+		if inDouble {
+			b.WriteByte(ch)
+			i++
+			if ch == '"' {
+				if i < len(sql) && sql[i] == '"' {
+					b.WriteByte(sql[i])
+					i++
+				} else {
+					inDouble = false
+				}
+			}
+			continue
+		}
+
+		if ch == '\'' {
+			inSingle = true
+			b.WriteByte(ch)
+			i++
+			continue
+		}
+		if ch == '"' {
+			inDouble = true
+			b.WriteByte(ch)
+			i++
+			continue
+		}
+
+		if ch == ':' && i+1 < len(sql) && sql[i+1] == ':' {
+			castType, endIdx := matchCastType(sql, i+2)
+			switch castType {
+			case "jsonb":
+				// SQLite stores JSON as TEXT; strip ::jsonb (keeps DEFAULT '[]' valid).
+				i = endIdx
+				continue
+			case "text":
+				if rewritePrecedingExpr(&b, "TEXT") {
+					i = endIdx
+					continue
+				}
+			case "float8":
+				if rewritePrecedingExpr(&b, "REAL") {
+					i = endIdx
+					continue
+				}
+			}
+		}
+
+		b.WriteByte(ch)
+		i++
+	}
+
+	return b.String()
+}
+
+// matchCastType checks whether sql[start:] begins with a supported PostgreSQL
+// cast type name (terminated by a non-identifier character) and returns the
+// lowercased type name along with the index immediately following it.
+func matchCastType(sql string, start int) (string, int) {
+	end := start
+	for end < len(sql) && isIdentChar(sql[end]) {
+		end++
+	}
+	if end == start {
+		return "", start
+	}
+	name := strings.ToLower(sql[start:end])
+	switch name {
+	case "jsonb", "text", "float8":
+		return name, end
+	default:
+		return "", start
+	}
+}
+
+// rewritePrecedingExpr wraps the SQL expression immediately at the end of b
+// in CAST(<expr> AS <targetType>).
+func rewritePrecedingExpr(b *strings.Builder, targetType string) bool {
+	s := b.String()
+	exprStart := findPrecedingExprStart(s)
+	if exprStart < 0 || exprStart >= len(s) {
+		return false
+	}
+	prefix := s[:exprStart]
+	expr := strings.TrimSpace(s[exprStart:])
+	if expr == "" {
+		return false
+	}
+	b.Reset()
+	b.WriteString(prefix)
+	b.WriteString("CAST(")
+	b.WriteString(expr)
+	b.WriteString(" AS ")
+	b.WriteString(targetType)
+	b.WriteByte(')')
+	return true
+}
+
+// findPrecedingExprStart finds the starting byte index of the SQL expression
+// immediately preceding the end of s (e.g., an identifier, qualified column,
+// quoted literal, parameter placeholder, or parenthesized/function call).
+func findPrecedingExprStart(s string) int {
+	i := len(s) - 1
+	for i >= 0 && (s[i] == ' ' || s[i] == '\t') {
+		i--
+	}
+	if i < 0 {
+		return -1
+	}
+
+	switch s[i] {
+	case ')':
+		depth := 0
+		inSingle := false
+		inDouble := false
+		for i >= 0 {
+			ch := s[i]
+			if inSingle {
+				if ch == '\'' {
+					if i > 0 && s[i-1] == '\'' {
+						i -= 2
+						continue
+					}
+					inSingle = false
+				}
+				i--
+				continue
+			}
+			if inDouble {
+				if ch == '"' {
+					if i > 0 && s[i-1] == '"' {
+						i -= 2
+						continue
+					}
+					inDouble = false
+				}
+				i--
+				continue
+			}
+			switch ch {
+			case '\'':
+				inSingle = true
+			case '"':
+				inDouble = true
+			case ')':
+				depth++
+			case '(':
+				depth--
+				if depth == 0 {
+					// Include any function name immediately preceding '('.
+					j := i - 1
+					for j >= 0 && (isIdentChar(s[j]) || s[j] == '.') {
+						j--
+					}
+					return j + 1
+				}
+			}
+			i--
+		}
+		return -1
+
+	case '\'':
+		i--
+		for i >= 0 {
+			if s[i] == '\'' {
+				if i > 0 && s[i-1] == '\'' {
+					i -= 2
+					continue
+				}
+				return i
+			}
+			i--
+		}
+		return -1
+
+	default:
+		// Qualified identifier (e.g., base."col", "col", $1, col).
+		return scanQualifiedIdentBackwards(s, i)
+	}
+}
+
+func scanQualifiedIdentBackwards(s string, i int) int {
+	for i >= 0 {
+		if s[i] == '"' {
+			i--
+			for i >= 0 {
+				if s[i] == '"' {
+					if i > 0 && s[i-1] == '"' {
+						i -= 2
+						continue
+					}
+					break
+				}
+				i--
+			}
+			if i < 0 {
+				return -1
+			}
+			// Check for a preceding qualifier separated by '.'.
+			if i > 0 && s[i-1] == '.' {
+				i -= 2
+				continue
+			}
+			return i
+		}
+		if isIdentChar(s[i]) || s[i] == '$' {
+			for i >= 0 && (isIdentChar(s[i]) || s[i] == '$') {
+				i--
+			}
+			if i >= 0 && s[i] == '.' {
+				i--
+				continue
+			}
+			return i + 1
+		}
+		return i + 1
+	}
+	return 0
+}
+
+func isIdentChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') ||
+		(c >= 'A' && c <= 'Z') ||
+		(c >= '0' && c <= '9') ||
+		c == '_'
+}
+
+// rewriteUnquotedSegments applies fn only to SQL text outside single-quoted
+// string literals and double-quoted identifiers.
+func rewriteUnquotedSegments(sql string, fn func(string) string) string {
+	var b strings.Builder
+	b.Grow(len(sql))
+
+	segStart := 0
+	inSingle := false
+	inDouble := false
+
+	for i := 0; i < len(sql); {
+		ch := sql[i]
+
+		if inSingle {
+			i++
+			if ch == '\'' {
+				if i < len(sql) && sql[i] == '\'' {
+					i++
+				} else {
+					inSingle = false
+					b.WriteString(sql[segStart:i])
+					segStart = i
+				}
+			}
+			continue
+		}
+
+		if inDouble {
+			i++
+			if ch == '"' {
+				if i < len(sql) && sql[i] == '"' {
+					i++
+				} else {
+					inDouble = false
+					b.WriteString(sql[segStart:i])
+					segStart = i
+				}
+			}
+			continue
+		}
+
+		if ch == '\'' || ch == '"' {
+			if i > segStart {
+				b.WriteString(fn(sql[segStart:i]))
+			}
+			segStart = i
+			if ch == '\'' {
+				inSingle = true
+			} else {
+				inDouble = true
+			}
+			i++
+			continue
+		}
+
+		i++
+	}
+
+	if segStart < len(sql) {
+		if inSingle || inDouble {
+			b.WriteString(sql[segStart:])
+		} else {
+			b.WriteString(fn(sql[segStart:]))
+		}
+	}
+
+	return b.String()
+}

@@ -45,6 +45,8 @@ type Panel struct {
 	EnableActivityLog     bool
 	QueryTimeout          time.Duration
 	AsyncRunner           func(ctx context.Context, fn func(context.Context))
+	RBAC                  *RBACConfig
+	Dialect               Dialect
 }
 
 const defaultQueryTimeout = 10 * time.Second
@@ -108,6 +110,35 @@ func (p *Panel) WithQueryTimeout(d time.Duration) *Panel {
 	return p
 }
 
+func (p *Panel) WithRBAC(cfg RBACConfig) *Panel {
+	cfg.Enabled = true
+	if strings.TrimSpace(cfg.SuperAdminRole) == "" {
+		cfg.SuperAdminRole = defaultSuperAdminRole
+	}
+	p.RBAC = &cfg
+	for _, res := range p.Resources {
+		applyRBACPolicy(p, p.RBAC, res)
+	}
+	if cfg.RegisterRolesResource {
+		hasRoles := false
+		for _, res := range p.Resources {
+			if res.Slug == "roles" {
+				hasRoles = true
+				break
+			}
+		}
+		if !hasRoles {
+			p.Register(BuildRolesResource())
+		}
+	}
+	return p
+}
+
+func (p *Panel) WithDialect(d Dialect) *Panel {
+	p.Dialect = d.Normalized()
+	return p
+}
+
 func (p *Panel) queryCtx(ctx context.Context) (context.Context, context.CancelFunc) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -129,6 +160,9 @@ func (p *Panel) Register(resources ...*Resource) *Panel {
 		}
 		if res.DefaultDir == "" {
 			res.DefaultDir = "desc"
+		}
+		if p.RBAC != nil && p.RBAC.Enabled {
+			applyRBACPolicy(p, p.RBAC, res)
 		}
 		p.Resources = append(p.Resources, res)
 	}
@@ -206,6 +240,7 @@ func (p *Panel) Mount(route *routing.Router) {
 
 	// Database Notifications routes
 	route.Get(p.Prefix+"/notifications", p.withGuard(func(r *web.Request) *web.Response { return p.handleNotificationsIndex(r) }))
+	route.Get(p.Prefix+"/notifications/stream", p.withGuard(func(r *web.Request) *web.Response { return p.handleNotificationsStream(r) }))
 	route.Post(p.Prefix+"/notifications/read-all", p.withGuard(func(r *web.Request) *web.Response { return p.handleNotificationsMarkAllRead(r) }))
 	route.Post(p.Prefix+"/notifications/{id}/read", p.withGuard(func(r *web.Request) *web.Response { return p.handleNotificationMarkRead(r) }))
 	route.Delete(p.Prefix+"/notifications/{id}", p.withGuard(func(r *web.Request) *web.Response { return p.handleNotificationDelete(r) }))
@@ -235,6 +270,7 @@ func (p *Panel) Mount(route *routing.Router) {
 		route.Get(base+"/export.csv", p.withGuard(func(r *web.Request) *web.Response { return p.handleExportCSV(r, res) }))
 		route.Post(base+"/export-async", p.withGuard(func(r *web.Request) *web.Response { return p.handleAsyncExportCSV(r, res) }))
 		route.Post(base+"/import.csv", p.withGuard(func(r *web.Request) *web.Response { return p.handleImportCSV(r, res) }))
+		route.Post(base+"/import-async", p.withGuard(func(r *web.Request) *web.Response { return p.handleAsyncImportCSV(r, res) }))
 		route.Post(base+"/actions/{action}", p.withGuard(func(r *web.Request) *web.Response { return p.handleAction(r, res) }))
 		route.Post(base+"/bulk-delete", p.withGuard(func(r *web.Request) *web.Response { return p.handleBulkDelete(r, res) }))
 		route.Post(base+"/reorder", p.withGuard(func(r *web.Request) *web.Response { return p.handleReorder(r, res) }))

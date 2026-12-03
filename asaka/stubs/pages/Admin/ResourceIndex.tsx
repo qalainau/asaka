@@ -246,6 +246,44 @@ function getXsrfToken(): string {
     return m ? decodeURIComponent(m[1]) : '';
 }
 
+function parseCSVHeaderLine(text: string): string[] {
+    const cleaned = text.replace(/^\uFEFF/, '');
+    const headers: string[] = [];
+    let current = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < cleaned.length; i++) {
+        const ch = cleaned[i];
+        if (inQuotes) {
+            if (ch === '"') {
+                if (cleaned[i + 1] === '"') {
+                    current += '"';
+                    i++;
+                } else {
+                    inQuotes = false;
+                }
+            } else {
+                current += ch;
+            }
+        } else if (ch === '"') {
+            inQuotes = true;
+        } else if (ch === ',') {
+            headers.push(current.trim());
+            current = '';
+        } else if (ch === '\r' || ch === '\n') {
+            break;
+        } else {
+            current += ch;
+        }
+    }
+
+    if (current.length > 0 || headers.length > 0) {
+        headers.push(current.trim());
+    }
+
+    return headers.filter((h) => h.length > 0);
+}
+
 export default function ResourceIndex({
     panelTitle,
     prefix,
@@ -291,7 +329,11 @@ export default function ResourceIndex({
     const [importOpen, setImportOpen] = useState(false);
     const [importFile, setImportFile] = useState<File | null>(null);
     const [importText, setImportText] = useState('');
+    const [importHeaders, setImportHeaders] = useState<string[]>([]);
+    const [importMapping, setImportMapping] = useState<Record<string, string>>({});
+    const [importCsvRaw, setImportCsvRaw] = useState('');
     const [importing, setImporting] = useState(false);
+    const [importingAsync, setImportingAsync] = useState(false);
     const [rangeDraft, setRangeDraft] = useState<Record<string, string>>(() => ({ ...(query.filters || {}) }));
     const rangeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [toast, setToast] = useState<string | null>(flash ?? null);
@@ -824,6 +866,65 @@ export default function ResourceIndex({
         return `${headers.join(',')}\n${sampleRow.map(escapeCell).join(',')}`;
     }, [effectiveFields, relationOptions]);
 
+    function initImportHeadersFromCsv(text: string) {
+        const headers = parseCSVHeaderLine(text);
+        setImportHeaders(headers);
+        if (headers.length === 0) {
+            setImportMapping({});
+            return;
+        }
+        const mapping: Record<string, string> = {};
+        for (const h of headers) {
+            const lower = h.toLowerCase();
+            const match = effectiveFields.find(
+                (f) => f.name.toLowerCase() === lower || f.label.toLowerCase() === lower,
+            );
+            mapping[h] = match ? match.name : '';
+        }
+        setImportMapping(mapping);
+    }
+
+    async function handleImportAsync() {
+        const csvPayload = importCsvRaw || importText;
+        if (!csvPayload.trim()) return;
+        setImportingAsync(true);
+        try {
+            const resp = await fetch(`${baseUrl}/import-async`, {
+                method: 'POST',
+                headers: asakaHeaders(true),
+                body: JSON.stringify({ csv: csvPayload, mapping: importMapping }),
+            });
+            if (resp.ok) {
+                let data: { message?: string } = {};
+                try {
+                    data = (await resp.json()) as { message?: string };
+                } catch {
+                    // ignore empty/non-JSON body
+                }
+                setImportOpen(false);
+                setImportFile(null);
+                setImportText('');
+                setImportCsvRaw('');
+                setImportHeaders([]);
+                setImportMapping({});
+                setToast(data.message || 'Import queued! Watch the Notifications bell for results.');
+            } else {
+                let msg = 'Failed to queue background import.';
+                try {
+                    const data = (await resp.json()) as { error?: string; message?: string };
+                    if (data.error || data.message) msg = data.error || data.message || msg;
+                } catch {
+                    // ignore
+                }
+                setToast(msg);
+            }
+        } catch {
+            setToast('Network error while queuing background import.');
+        } finally {
+            setImportingAsync(false);
+        }
+    }
+
     function handleImportSubmit(e: React.FormEvent) {
         e.preventDefault();
         if (!importFile && !importText.trim()) return;
@@ -839,6 +940,9 @@ export default function ResourceIndex({
                     setImportOpen(false);
                     setImportFile(null);
                     setImportText('');
+                    setImportCsvRaw('');
+                    setImportHeaders([]);
+                    setImportMapping({});
                     setImporting(false);
                 },
                 onFinish: () => setImporting(false),
@@ -852,6 +956,9 @@ export default function ResourceIndex({
                     onSuccess: () => {
                         setImportOpen(false);
                         setImportText('');
+                        setImportCsvRaw('');
+                        setImportHeaders([]);
+                        setImportMapping({});
                         setImporting(false);
                     },
                     onFinish: () => setImporting(false),
@@ -1185,6 +1292,9 @@ export default function ResourceIndex({
                                 onClick={() => {
                                     setImportFile(null);
                                     setImportText('');
+                                    setImportCsvRaw('');
+                                    setImportHeaders([]);
+                                    setImportMapping({});
                                     setImportOpen(true);
                                 }}
                                 className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
@@ -2610,7 +2720,18 @@ export default function ResourceIndex({
                                 <input
                                     type="file"
                                     accept=".csv,text/csv"
-                                    onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
+                                    onChange={async (e) => {
+                                        const file = e.target.files?.[0] ?? null;
+                                        setImportFile(file);
+                                        if (file) {
+                                            const text = await file.text();
+                                            setImportCsvRaw(text);
+                                            initImportHeadersFromCsv(text);
+                                        } else {
+                                            setImportCsvRaw('');
+                                            initImportHeadersFromCsv(importText);
+                                        }
+                                    }}
                                     className="block w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-cyan-600 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white hover:file:bg-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                 />
                             </div>
@@ -2622,11 +2743,69 @@ export default function ResourceIndex({
                                 <textarea
                                     rows={5}
                                     value={importText}
-                                    onChange={(e) => setImportText(e.target.value)}
+                                    onChange={(e) => {
+                                        const val = e.target.value;
+                                        setImportText(val);
+                                        if (!importFile) {
+                                            setImportCsvRaw(val);
+                                            initImportHeadersFromCsv(val);
+                                        }
+                                    }}
                                     placeholder={t('importCsvPastePlaceholder')}
                                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
                                 />
                             </div>
+
+                            {importHeaders.length > 0 && (
+                                <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
+                                    <div className="mb-2.5 flex items-center justify-between">
+                                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                                            Column Mapping
+                                        </span>
+                                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                            {Object.values(importMapping).filter(Boolean).length} /{' '}
+                                            {importHeaders.length} mapped
+                                        </span>
+                                    </div>
+                                    <div className="max-h-48 space-y-2 overflow-y-auto pr-1">
+                                        {importHeaders.map((header) => (
+                                            <div
+                                                key={header}
+                                                className="grid grid-cols-12 items-center gap-2 text-xs"
+                                            >
+                                                <div
+                                                    className="col-span-5 truncate rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                                                    title={header}
+                                                >
+                                                    {header}
+                                                </div>
+                                                <div className="col-span-1 text-center text-slate-400 dark:text-slate-500">
+                                                    →
+                                                </div>
+                                                <div className="col-span-6">
+                                                    <select
+                                                        value={importMapping[header] ?? ''}
+                                                        onChange={(e) =>
+                                                            setImportMapping((prev) => ({
+                                                                ...prev,
+                                                                [header]: e.target.value,
+                                                            }))
+                                                        }
+                                                        className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                                                    >
+                                                        <option value="">— Skip column —</option>
+                                                        {effectiveFields.map((f) => (
+                                                            <option key={f.name} value={f.name}>
+                                                                {tLabel(f.label)} ({f.name})
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
 
                             {sampleCsv && (
                                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-800/50">
@@ -2639,6 +2818,8 @@ export default function ResourceIndex({
                                             onClick={() => {
                                                 setImportFile(null);
                                                 setImportText(sampleCsv);
+                                                setImportCsvRaw(sampleCsv);
+                                                initImportHeadersFromCsv(sampleCsv);
                                             }}
                                             className="rounded-md bg-cyan-500/12 px-2 py-0.5 text-[11px] font-semibold text-cyan-700 hover:bg-cyan-500/20 dark:text-cyan-300"
                                         >
@@ -2651,17 +2832,32 @@ export default function ResourceIndex({
                                 </div>
                             )}
 
-                            <div className="flex items-center justify-end gap-2.5 border-t border-slate-200 pt-4 dark:border-slate-800">
+                            <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-200 pt-4 dark:border-slate-800">
                                 <button
                                     type="button"
                                     onClick={() => setImportOpen(false)}
-                                    className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                                    className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                                 >
                                     {t('cancel')}
                                 </button>
                                 <button
+                                    type="button"
+                                    disabled={
+                                        importing ||
+                                        importingAsync ||
+                                        (!importCsvRaw.trim() && !importText.trim())
+                                    }
+                                    onClick={() => void handleImportAsync()}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-300 bg-cyan-50 px-4 py-2 text-sm font-semibold text-cyan-800 transition hover:bg-cyan-100 disabled:opacity-50 dark:border-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-300 dark:hover:bg-cyan-900/60"
+                                >
+                                    <Zap className="h-4 w-4" />
+                                    {importingAsync ? 'Queuing…' : 'Background Import (Async)'}
+                                </button>
+                                <button
                                     type="submit"
-                                    disabled={importing || (!importFile && !importText.trim())}
+                                    disabled={
+                                        importing || importingAsync || (!importFile && !importText.trim())
+                                    }
                                     className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-5 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
                                 >
                                     <Upload className="h-4 w-4" />

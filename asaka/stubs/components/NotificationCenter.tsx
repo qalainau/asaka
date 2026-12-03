@@ -10,7 +10,7 @@ import {
     X,
     XCircle,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { asakaHeaders } from '@/lib/csrf';
@@ -165,6 +165,9 @@ export function NotificationBell({ prefix }: { prefix: string }) {
     const [items, setItems] = useState<AsakaNotification[]>([]);
     const [unread, setUnread] = useState(0);
     const [loading, setLoading] = useState(false);
+    const [liveToasts, setLiveToasts] = useState<(AsakaNotification & { _key: string })[]>([]);
+    const toastTimersRef = useRef<number[]>([]);
+    const seenIdsRef = useRef<Set<number>>(new Set());
 
     const fetchNotifications = useCallback(async () => {
         setLoading(true);
@@ -174,7 +177,11 @@ export function NotificationBell({ prefix }: { prefix: string }) {
             });
             if (res.ok) {
                 const data = await res.json();
-                setItems(data.notifications ?? []);
+                const list: AsakaNotification[] = data.notifications ?? [];
+                seenIdsRef.current = new Set(
+                    list.map((n) => n.id).filter((id): id is number => id != null),
+                );
+                setItems(list);
                 setUnread(data.unread_count ?? 0);
             }
         } catch {
@@ -187,6 +194,49 @@ export function NotificationBell({ prefix }: { prefix: string }) {
     useEffect(() => {
         fetchNotifications();
     }, [fetchNotifications]);
+
+    useEffect(() => {
+        if (typeof EventSource === 'undefined') return;
+
+        const es = new EventSource(`${prefix}/notifications/stream`);
+        const onNotification = (event: MessageEvent) => {
+            let incoming: AsakaNotification;
+            try {
+                incoming = JSON.parse(event.data) as AsakaNotification;
+            } catch {
+                return;
+            }
+            if (!incoming || !incoming.title) return;
+
+            if (incoming.id != null) {
+                if (seenIdsRef.current.has(incoming.id)) {
+                    return;
+                }
+                seenIdsRef.current.add(incoming.id);
+            }
+
+            setItems((prev) => [incoming, ...prev]);
+            if (!incoming.read_at) {
+                setUnread((u) => u + 1);
+            }
+
+            const key = `${Date.now()}-${Math.random().toString(36).slice(2)}-${incoming.id ?? incoming.title}`;
+            setLiveToasts((prev) => [...prev, { ...incoming, _key: key }]);
+            const timer = window.setTimeout(() => {
+                setLiveToasts((prev) => prev.filter((t) => t._key !== key));
+            }, 5000);
+            toastTimersRef.current.push(timer);
+        };
+
+        es.addEventListener('notification', onNotification as EventListener);
+
+        return () => {
+            es.removeEventListener('notification', onNotification as EventListener);
+            es.close();
+            toastTimersRef.current.forEach((t) => window.clearTimeout(t));
+            toastTimersRef.current = [];
+        };
+    }, [prefix]);
 
     const markRead = async (id: number) => {
         await fetch(`${prefix}/notifications/${id}/read`, { method: 'POST', headers: asakaHeaders(false) });
@@ -281,12 +331,12 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                 </div>
                             ) : (
                                 <div className="space-y-2.5">
-                                    {items.map((n) => {
+                                    {items.map((n, idx) => {
                                         const st = TONE_STYLES[n.tone] ?? TONE_STYLES.info;
                                         const isUnread = !n.read_at;
                                         return (
                                             <div
-                                                key={n.id}
+                                                key={n.id ?? `${idx}-${n.title}`}
                                                 className={`rounded-xl border p-3.5 transition ${
                                                     isUnread
                                                         ? 'border-cyan-500/30 bg-cyan-50/40 dark:bg-cyan-950/20'
@@ -357,6 +407,64 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                             )}
                         </div>
                         </div>
+                    </div>,
+                    document.body,
+                )}
+
+            {liveToasts.length > 0 &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                    <div className="pointer-events-none fixed right-4 top-4 z-50 flex w-full max-w-sm flex-col gap-2">
+                        {liveToasts.map((item) => {
+                            const st = TONE_STYLES[item.tone] ?? TONE_STYLES.info;
+                            return (
+                                <div
+                                    key={item._key}
+                                    className={`pointer-events-auto flex items-start gap-3 rounded-xl border bg-white/95 p-3.5 shadow-lg backdrop-blur dark:bg-slate-900/95 ${st.border}`}
+                                >
+                                    <div
+                                        className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${st.iconBg}`}
+                                    >
+                                        <ToneIcon tone={item.tone} />
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                        <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                                            {item.title}
+                                        </p>
+                                        {item.body && (
+                                            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                                                {item.body}
+                                            </p>
+                                        )}
+                                        {item.actions && item.actions.length > 0 && (
+                                            <div className="mt-2 flex flex-wrap gap-2">
+                                                {item.actions.map((act, i) => (
+                                                    <a
+                                                        key={i}
+                                                        href={act.url}
+                                                        target={act.open_in_new_tab ? '_blank' : undefined}
+                                                        rel={act.open_in_new_tab ? 'noreferrer' : undefined}
+                                                        className={`inline-flex items-center gap-1 text-xs font-medium underline-offset-2 hover:underline ${st.text}`}
+                                                    >
+                                                        {act.label}
+                                                        {act.open_in_new_tab && <ExternalLink className="h-3 w-3" />}
+                                                    </a>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setLiveToasts((prev) => prev.filter((x) => x._key !== item._key))
+                                        }
+                                        className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                                    >
+                                        <X className="h-3.5 w-3.5" />
+                                    </button>
+                                </div>
+                            );
+                        })}
                     </div>,
                     document.body,
                 )}

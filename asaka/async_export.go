@@ -363,11 +363,25 @@ func sendNotificationWithDB(ctx context.Context, conn *db.DB, n *Notification, r
 	if len(actionsJSON) == 0 || string(actionsJSON) == "null" {
 		actionsJSON = []byte("[]")
 	}
-	_, err := conn.ExecContext(ctx, `
+	now := time.Now()
+	var insertedID int64
+	err := conn.QueryRowContext(ctx, `
 		INSERT INTO "asaka_notifications" ("recipient_id", "title", "body", "tone", "icon", "actions_json", "created_at")
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
-	`, recipientID, n.Title, n.Body, n.Tone, n.Icon, string(actionsJSON), time.Now())
-	return err
+		RETURNING "id"
+	`, recipientID, n.Title, n.Body, n.Tone, n.Icon, string(actionsJSON), now).Scan(&insertedID)
+	if err != nil {
+		return err
+	}
+	published := *n
+	if insertedID > 0 {
+		published.ID = insertedID
+	}
+	if published.CreatedAt == "" {
+		published.CreatedAt = now.Format("2006-01-02 15:04")
+	}
+	defaultNotificationHub.publish(recipientID, published)
+	return nil
 }
 
 func (p *Panel) handleServeExport(r *web.Request) *web.Response {
