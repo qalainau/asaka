@@ -1,7 +1,8 @@
-package panel
+package asaka
 
 import (
 	"bytes"
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
@@ -68,6 +70,10 @@ func buildJoinSQL(joins []relationJoin) string {
 }
 
 func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsView(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
 	started := time.Now()
 	search := strings.TrimSpace(r.URL.Query().Get("search"))
 	sortCol := r.URL.Query().Get("sort")
@@ -109,6 +115,9 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	whereParts := []string{"1=1"}
 	args := []any{}
 	argIdx := 1
+
+	// Multi-tenant scoping
+	whereParts, args, argIdx = p.appendTenantWhere(r, res, "base", whereParts, args, argIdx)
 
 	// Whitelist filters
 	for _, f := range res.Filters {
@@ -192,6 +201,11 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		"panelTitle": p.Title,
 		"prefix":     p.Prefix,
 		"navigation": nav,
+		"permissions": map[string]bool{
+			"create": res.Policy.AllowsCreate(r),
+			"update": res.Policy.AllowsUpdate(r),
+			"delete": res.Policy.AllowsDelete(r),
+		},
 		"schema": ResourceSchema{
 			Slug:          res.Slug,
 			Label:         res.Label,
@@ -225,6 +239,10 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 }
 
 func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsCreate(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
 	payload, err := readJSONBody(r)
 	if err != nil {
 		return web.Fail(err)
@@ -233,6 +251,30 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 	cols, placeholders, vals, fieldErrs := extractFieldValues(res, payload)
 	if len(fieldErrs) > 0 {
 		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	conn := db.From(r)
+	if uniqueErrs, err := p.checkUniqueFields(r, conn, res, cols, vals, 0); err != nil {
+		return web.Fail(err)
+	} else if len(uniqueErrs) > 0 {
+		return web.JSON(map[string]any{"errors": uniqueErrs}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	// Inject tenant column on INSERT when scoped
+	if tCol, tVal, ok := p.tenantScope(r, res); ok {
+		quotedTenant := fmt.Sprintf(`"%s"`, tCol)
+		hasTenantCol := false
+		for _, c := range cols {
+			if c == quotedTenant {
+				hasTenantCol = true
+				break
+			}
+		}
+		if !hasTenantCol {
+			cols = append(cols, quotedTenant)
+			vals = append(vals, tVal)
+			placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)))
+		}
 	}
 
 	now := time.Now()
@@ -244,7 +286,7 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 		`INSERT INTO "%s" (%s) VALUES (%s)`,
 		res.Table, strings.Join(cols, ", "), strings.Join(placeholders, ", "),
 	)
-	if _, err := db.From(r).ExecContext(r, sqlStr, vals...); err != nil {
+	if _, err := conn.ExecContext(r, sqlStr, vals...); err != nil {
 		return web.Fail(err)
 	}
 
@@ -253,6 +295,10 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 }
 
 func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsUpdate(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		return web.Abort(http.StatusNotFound)
@@ -268,6 +314,13 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
+	conn := db.From(r)
+	if uniqueErrs, err := p.checkUniqueFields(r, conn, res, cols, vals, id); err != nil {
+		return web.Fail(err)
+	} else if len(uniqueErrs) > 0 {
+		return web.JSON(map[string]any{"errors": uniqueErrs}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
 	setParts := make([]string, 0, len(cols)+1)
 	for i, col := range cols {
 		setParts = append(setParts, fmt.Sprintf("%s = $%d", col, i+1))
@@ -275,11 +328,14 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 	setParts = append(setParts, fmt.Sprintf(`"updated_at" = $%d`, len(vals)+1))
 	vals = append(vals, time.Now(), id)
 
+	whereParts := []string{fmt.Sprintf(`"id" = $%d`, len(vals))}
+	whereParts, vals, _ = p.appendTenantWhere(r, res, "", whereParts, vals, len(vals)+1)
+
 	sqlStr := fmt.Sprintf(
-		`UPDATE "%s" SET %s WHERE "id" = $%d`,
-		res.Table, strings.Join(setParts, ", "), len(vals),
+		`UPDATE "%s" SET %s WHERE %s`,
+		res.Table, strings.Join(setParts, ", "), strings.Join(whereParts, " AND "),
 	)
-	if _, err := db.From(r).ExecContext(r, sqlStr, vals...); err != nil {
+	if _, err := conn.ExecContext(r, sqlStr, vals...); err != nil {
 		return web.Fail(err)
 	}
 
@@ -288,6 +344,10 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 }
 
 func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsUpdate(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
 	started := time.Now()
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
@@ -314,40 +374,30 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 		return web.Abort(http.StatusUnprocessableEntity)
 	}
 
-	var dbVal any
-	switch targetField.Type {
-	case "number":
-		n, ok := parseNumericValue(body.Value)
-		if !ok {
-			return web.JSON(map[string]any{"error": fmt.Sprintf("%s must be a valid number.", targetField.Label)}).WithStatus(http.StatusUnprocessableEntity)
-		}
-		dbVal = n
-	case "belongs_to":
-		if body.Value == nil || strings.TrimSpace(fmt.Sprint(body.Value)) == "" {
-			if targetField.Required {
-				return web.JSON(map[string]any{"error": fmt.Sprintf("%s is required.", targetField.Label)}).WithStatus(http.StatusUnprocessableEntity)
-			}
-			dbVal = nil
-		} else {
-			n, ok := parseNumericValue(body.Value)
-			if !ok {
-				return web.JSON(map[string]any{"error": fmt.Sprintf("%s must be a valid selection.", targetField.Label)}).WithStatus(http.StatusUnprocessableEntity)
-			}
-			dbVal = n
-		}
-	default:
-		strVal := ""
-		if body.Value != nil {
-			strVal = strings.TrimSpace(fmt.Sprint(body.Value))
-		}
-		if targetField.Required && strVal == "" {
-			return web.JSON(map[string]any{"error": fmt.Sprintf("%s is required.", targetField.Label)}).WithStatus(http.StatusUnprocessableEntity)
-		}
-		dbVal = strVal
+	dbVal, errMsg := validateFieldValue(*targetField, body.Value)
+	if errMsg != "" {
+		return web.JSON(map[string]any{"error": errMsg}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
-	sqlStr := fmt.Sprintf(`UPDATE "%s" SET "%s" = $1, "updated_at" = $2 WHERE "id" = $3`, res.Table, body.Field)
-	if _, err := db.From(r).ExecContext(r, sqlStr, dbVal, time.Now(), id); err != nil {
+	conn := db.From(r)
+	if targetField.Unique {
+		dup, err := p.checkUnique(r, conn, res, targetField.Name, dbVal, id)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if dup {
+			return web.JSON(map[string]any{
+				"error": fmt.Sprintf("%s has already been taken.", targetField.Label),
+			}).WithStatus(http.StatusUnprocessableEntity)
+		}
+	}
+
+	whereParts := []string{`"id" = $3`}
+	args := []any{dbVal, time.Now(), id}
+	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 4)
+
+	sqlStr := fmt.Sprintf(`UPDATE "%s" SET "%s" = $1, "updated_at" = $2 WHERE %s`, res.Table, body.Field, strings.Join(whereParts, " AND "))
+	if _, err := conn.ExecContext(r, sqlStr, args...); err != nil {
 		return web.Fail(err)
 	}
 
@@ -356,6 +406,10 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 }
 
 func (p *Panel) handleRelated(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsView(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
 	started := time.Now()
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
@@ -374,10 +428,15 @@ func (p *Panel) handleRelated(r *web.Request, res *Resource) *web.Response {
 		return web.Abort(http.StatusNotFound)
 	}
 
+	whereParts := []string{fmt.Sprintf(`"%s" = $1`, rel.ForeignKey)}
+	args := []any{id}
+	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 2)
+	whereSQL := strings.Join(whereParts, " AND ")
+
 	conn := db.From(r)
 	var total int64
-	countSQL := fmt.Sprintf(`SELECT COUNT(*) FROM "%s" WHERE "%s" = $1`, rel.Table, rel.ForeignKey)
-	if err := conn.QueryRowContext(r, countSQL, id).Scan(&total); err != nil {
+	countSQL := fmt.Sprintf(`SELECT COUNT(*) FROM "%s" WHERE %s`, rel.Table, whereSQL)
+	if err := conn.QueryRowContext(r, countSQL, args...).Scan(&total); err != nil {
 		return web.Fail(err)
 	}
 
@@ -391,10 +450,10 @@ func (p *Panel) handleRelated(r *web.Request, res *Resource) *web.Response {
 	}
 
 	querySQL := fmt.Sprintf(
-		`SELECT %s FROM "%s" WHERE "%s" = $1 ORDER BY "id" DESC LIMIT 50`,
-		strings.Join(selectCols, ", "), rel.Table, rel.ForeignKey,
+		`SELECT %s FROM "%s" WHERE %s ORDER BY "id" DESC LIMIT 50`,
+		strings.Join(selectCols, ", "), rel.Table, whereSQL,
 	)
-	rows, err := queryRowsAsMaps(r, conn, querySQL, id)
+	rows, err := queryRowsAsMaps(r, conn, querySQL, args...)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -408,12 +467,20 @@ func (p *Panel) handleRelated(r *web.Request, res *Resource) *web.Response {
 }
 
 func (p *Panel) handleDestroy(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsDelete(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		return web.Abort(http.StatusNotFound)
 	}
 
-	if _, err := db.From(r).ExecContext(r, fmt.Sprintf(`DELETE FROM "%s" WHERE "id" = $1`, res.Table), id); err != nil {
+	whereParts := []string{`"id" = $1`}
+	args := []any{id}
+	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 2)
+
+	if _, err := db.From(r).ExecContext(r, fmt.Sprintf(`DELETE FROM "%s" WHERE %s`, res.Table, strings.Join(whereParts, " AND ")), args...); err != nil {
 		return web.Fail(err)
 	}
 
@@ -422,6 +489,10 @@ func (p *Panel) handleDestroy(r *web.Request, res *Resource) *web.Response {
 }
 
 func (p *Panel) handleBulkDelete(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsDelete(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
 	var body struct {
 		IDs []int64 `json:"ids"`
 	}
@@ -440,7 +511,10 @@ func (p *Panel) handleBulkDelete(r *web.Request, res *Resource) *web.Response {
 		ph[i] = fmt.Sprintf("$%d", i+1)
 		args[i] = id
 	}
-	sqlStr := fmt.Sprintf(`DELETE FROM "%s" WHERE "id" IN (%s)`, res.Table, strings.Join(ph, ", "))
+	whereParts := []string{fmt.Sprintf(`"id" IN (%s)`, strings.Join(ph, ", "))}
+	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, len(args)+1)
+
+	sqlStr := fmt.Sprintf(`DELETE FROM "%s" WHERE %s`, res.Table, strings.Join(whereParts, " AND "))
 	if _, err := db.From(r).ExecContext(r, sqlStr, args...); err != nil {
 		return web.Fail(err)
 	}
@@ -450,11 +524,21 @@ func (p *Panel) handleBulkDelete(r *web.Request, res *Resource) *web.Response {
 }
 
 func (p *Panel) handleExportCSV(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsView(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
 	joins, _ := res.relationJoins()
 	joinSQL := buildJoinSQL(joins)
 	selectCols := res.selectColumnsAliased(joins)
-	sqlStr := fmt.Sprintf(`SELECT %s FROM "%s" AS base%s ORDER BY base."id" DESC LIMIT 5000`, strings.Join(selectCols, ", "), res.Table, joinSQL)
-	rows, err := queryRowsAsMaps(r, db.From(r), sqlStr)
+	whereParts, args, _ := p.appendTenantWhere(r, res, "base", nil, nil, 1)
+	whereClause := ""
+	if len(whereParts) > 0 {
+		whereClause = " WHERE " + strings.Join(whereParts, " AND ")
+	}
+
+	sqlStr := fmt.Sprintf(`SELECT %s FROM "%s" AS base%s%s ORDER BY base."id" DESC LIMIT 5000`, strings.Join(selectCols, ", "), res.Table, joinSQL, whereClause)
+	rows, err := queryRowsAsMaps(r, db.From(r), sqlStr, args...)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -584,6 +668,62 @@ func readJSONBody(r *web.Request) (map[string]any, error) {
 	return data, nil
 }
 
+// validateFieldValue parses and validates a single field value according to its schema rules.
+func validateFieldValue(f Field, raw any) (any, string) {
+	strVal := ""
+	if raw != nil {
+		strVal = strings.TrimSpace(fmt.Sprint(raw))
+	}
+
+	if f.Required && strVal == "" {
+		return nil, fmt.Sprintf("%s is required.", f.Label)
+	}
+
+	var val any = strVal
+	switch f.Type {
+	case "number":
+		if strVal == "" {
+			val = int64(0)
+		} else if n, ok := parseNumericValue(raw); ok {
+			if f.Min != nil && n < *f.Min {
+				return nil, fmt.Sprintf("%s must be at least %d.", f.Label, *f.Min)
+			}
+			if f.Max != nil && n > *f.Max {
+				return nil, fmt.Sprintf("%s must be at most %d.", f.Label, *f.Max)
+			}
+			val = n
+		} else {
+			return nil, fmt.Sprintf("%s must be a valid number.", f.Label)
+		}
+	case "belongs_to":
+		if strVal == "" {
+			val = nil
+		} else if n, ok := parseNumericValue(raw); ok {
+			val = n
+		} else {
+			return nil, fmt.Sprintf("%s must be a valid selection.", f.Label)
+		}
+	default:
+		if strVal != "" {
+			runeLen := int64(utf8.RuneCountInString(strVal))
+			if f.Min != nil && runeLen < *f.Min {
+				return nil, fmt.Sprintf("%s must be at least %d characters.", f.Label, *f.Min)
+			}
+			if f.Max != nil && runeLen > *f.Max {
+				return nil, fmt.Sprintf("%s must be at most %d characters.", f.Label, *f.Max)
+			}
+		}
+	}
+
+	if f.Validator != nil {
+		if msg := f.Validator(val); msg != "" {
+			return nil, msg
+		}
+	}
+
+	return val, ""
+}
+
 func extractFieldValues(res *Resource, payload map[string]any) ([]string, []string, []any, map[string]string) {
 	cols := make([]string, 0, len(res.Fields))
 	placeholders := make([]string, 0, len(res.Fields))
@@ -591,37 +731,10 @@ func extractFieldValues(res *Resource, payload map[string]any) ([]string, []stri
 	errs := make(map[string]string)
 
 	for _, f := range res.Fields {
-		raw := payload[f.Name]
-		strVal := strings.TrimSpace(fmt.Sprint(raw))
-		if raw == nil {
-			strVal = ""
-		}
-
-		if f.Required && strVal == "" {
-			errs[f.Name] = fmt.Sprintf("%s is required.", f.Label)
+		val, errMsg := validateFieldValue(f, payload[f.Name])
+		if errMsg != "" {
+			errs[f.Name] = errMsg
 			continue
-		}
-
-		var val any = strVal
-		switch f.Type {
-		case "number":
-			if strVal == "" {
-				val = int64(0)
-			} else if n, ok := parseNumericValue(raw); ok {
-				val = n
-			} else {
-				errs[f.Name] = fmt.Sprintf("%s must be a valid number.", f.Label)
-				continue
-			}
-		case "belongs_to":
-			if strVal == "" {
-				val = nil
-			} else if n, ok := parseNumericValue(raw); ok {
-				val = n
-			} else {
-				errs[f.Name] = fmt.Sprintf("%s must be a valid selection.", f.Label)
-				continue
-			}
 		}
 
 		cols = append(cols, fmt.Sprintf(`"%s"`, f.Name))
@@ -629,6 +742,56 @@ func extractFieldValues(res *Resource, payload map[string]any) ([]string, []stri
 		placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)))
 	}
 	return cols, placeholders, vals, errs
+}
+
+func (p *Panel) checkUnique(ctx context.Context, conn *db.DB, res *Resource, col string, val any, excludeID int64) (bool, error) {
+	if val == nil || strings.TrimSpace(fmt.Sprint(val)) == "" {
+		return false, nil
+	}
+	whereParts := []string{fmt.Sprintf(`"%s" = $1`, col)}
+	args := []any{val}
+	argIdx := 2
+	if excludeID > 0 {
+		whereParts = append(whereParts, fmt.Sprintf(`"id" != $%d`, argIdx))
+		args = append(args, excludeID)
+		argIdx++
+	}
+	whereParts, args, _ = p.appendTenantWhere(ctx, res, "", whereParts, args, argIdx)
+
+	q := fmt.Sprintf(`SELECT EXISTS(SELECT 1 FROM "%s" WHERE %s)`, res.Table, strings.Join(whereParts, " AND "))
+	var exists bool
+	if err := conn.QueryRowContext(ctx, q, args...).Scan(&exists); err != nil {
+		return false, err
+	}
+	return exists, nil
+}
+
+func (p *Panel) checkUniqueFields(ctx context.Context, conn *db.DB, res *Resource, cols []string, vals []any, excludeID int64) (map[string]string, error) {
+	fieldByQuotedCol := make(map[string]Field, len(res.Fields))
+	for _, f := range res.Fields {
+		if f.Unique {
+			fieldByQuotedCol[fmt.Sprintf(`"%s"`, f.Name)] = f
+		}
+	}
+	if len(fieldByQuotedCol) == 0 {
+		return nil, nil
+	}
+
+	errs := make(map[string]string)
+	for i, col := range cols {
+		f, ok := fieldByQuotedCol[col]
+		if !ok {
+			continue
+		}
+		dup, err := p.checkUnique(ctx, conn, res, f.Name, vals[i], excludeID)
+		if err != nil {
+			return nil, err
+		}
+		if dup {
+			errs[f.Name] = fmt.Sprintf("%s has already been taken.", f.Label)
+		}
+	}
+	return errs, nil
 }
 
 func queryRowsAsMaps(r *web.Request, conn *db.DB, query string, args ...any) ([]map[string]any, error) {
@@ -718,6 +881,10 @@ func (p *Panel) handleGlobalSearch(r *web.Request) *web.Response {
 		pattern := "%" + q + "%"
 
 		for _, res := range p.Resources {
+			if !res.Policy.AllowsView(r) {
+				continue
+			}
+
 			joins, joinMap := res.relationJoins()
 			joinSQL := buildJoinSQL(joins)
 
@@ -735,12 +902,16 @@ func (p *Panel) handleGlobalSearch(r *web.Request) *web.Response {
 				continue
 			}
 
+			whereParts := []string{"(" + strings.Join(searchCols, " OR ") + ")"}
+			args := []any{pattern}
+			whereParts, args, _ = p.appendTenantWhere(r, res, "base", whereParts, args, 2)
+
 			selectCols := res.selectColumnsAliased(joins)
 			querySQL := fmt.Sprintf(
-				`SELECT %s FROM "%s" AS base%s WHERE (%s) ORDER BY base."id" DESC LIMIT 5`,
-				strings.Join(selectCols, ", "), res.Table, joinSQL, strings.Join(searchCols, " OR "),
+				`SELECT %s FROM "%s" AS base%s WHERE %s ORDER BY base."id" DESC LIMIT 5`,
+				strings.Join(selectCols, ", "), res.Table, joinSQL, strings.Join(whereParts, " AND "),
 			)
-			rows, err := queryRowsAsMaps(r, conn, querySQL, pattern)
+			rows, err := queryRowsAsMaps(r, conn, querySQL, args...)
 			if err != nil || len(rows) == 0 {
 				continue
 			}

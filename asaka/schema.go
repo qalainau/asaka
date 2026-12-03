@@ -1,12 +1,53 @@
-package panel
+package asaka
 
-import "context"
+import (
+	"context"
+
+	"go.laravel.com/web"
+)
 
 // Option represents a label/value pair for selects, filters, and badges.
 type Option struct {
 	Value string `json:"value"`
 	Label string `json:"label"`
 	Color string `json:"color,omitempty"`
+}
+
+// Policy controls per-resource CRUD authorization.
+// Any nil callback defaults to allowed (true).
+type Policy struct {
+	CanView   func(*web.Request) bool
+	CanCreate func(*web.Request) bool
+	CanUpdate func(*web.Request) bool
+	CanDelete func(*web.Request) bool
+}
+
+func (p Policy) AllowsView(r *web.Request) bool {
+	if p.CanView == nil {
+		return true
+	}
+	return p.CanView(r)
+}
+
+func (p Policy) AllowsCreate(r *web.Request) bool {
+	if p.CanCreate == nil {
+		return true
+	}
+	return p.CanCreate(r)
+}
+
+func (p Policy) AllowsUpdate(r *web.Request) bool {
+	if p.CanUpdate == nil {
+		return true
+	}
+	return p.CanUpdate(r)
+}
+
+func (p Policy) AllowsDelete(r *web.Request) bool {
+	if p.CanDelete == nil {
+		return true
+	}
+	return p.CanDelete(r)
 }
 
 // Column defines a table column in Filament-like fluent style.
@@ -86,17 +127,21 @@ func SelectFilter(name, label string, options []Option) Filter {
 
 // Field defines a form input for create/edit modals.
 type Field struct {
-	Name             string   `json:"name"`
-	Label            string   `json:"label"`
-	Type             string   `json:"type"` // text, email, number, select, date, textarea, belongs_to
-	Required         bool     `json:"required"`
-	Placeholder      string   `json:"placeholder,omitempty"`
-	Default          any      `json:"default,omitempty"`
-	Options          []Option `json:"options,omitempty"`
-	SpanFull         bool     `json:"span_full,omitempty"`
-	Section          string   `json:"section,omitempty"`
-	RelationTable    string   `json:"relation_table,omitempty"`
-	RelationLabelCol string   `json:"relation_label_col,omitempty"`
+	Name             string               `json:"name"`
+	Label            string               `json:"label"`
+	Type             string               `json:"type"` // text, email, number, select, date, textarea, belongs_to
+	Required         bool                 `json:"required"`
+	Unique           bool                 `json:"unique,omitempty"`
+	Min              *int64               `json:"min,omitempty"`
+	Max              *int64               `json:"max,omitempty"`
+	Validator        func(val any) string `json:"-"`
+	Placeholder      string               `json:"placeholder,omitempty"`
+	Default          any                  `json:"default,omitempty"`
+	Options          []Option             `json:"options,omitempty"`
+	SpanFull         bool                 `json:"span_full,omitempty"`
+	Section          string               `json:"section,omitempty"`
+	RelationTable    string               `json:"relation_table,omitempty"`
+	RelationLabelCol string               `json:"relation_label_col,omitempty"`
 }
 
 func TextInput(name, label string) Field {
@@ -139,6 +184,28 @@ func BelongsToSelect(name, label, relTable, relLabelCol string) Field {
 
 func (f Field) MakeRequired() Field {
 	f.Required = true
+	return f
+}
+
+func (f Field) MakeUnique() Field {
+	f.Unique = true
+	return f
+}
+
+func (f Field) WithMin(n int64) Field {
+	v := n
+	f.Min = &v
+	return f
+}
+
+func (f Field) WithMax(n int64) Field {
+	v := n
+	f.Max = &v
+	return f
+}
+
+func (f Field) WithValidator(fn func(val any) string) Field {
+	f.Validator = fn
 	return f
 }
 
@@ -194,6 +261,8 @@ type Resource struct {
 	DefaultSort   string
 	DefaultDir    string // asc or desc
 	PerPage       int
+	SkipTenant    bool
+	Policy        Policy
 	Columns       []Column
 	Filters       []Filter
 	Fields        []Field

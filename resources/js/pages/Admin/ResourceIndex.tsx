@@ -97,6 +97,11 @@ type Props = {
     panelTitle: string;
     prefix: string;
     navigation: NavItem[];
+    permissions?: {
+        create: boolean;
+        update: boolean;
+        delete: boolean;
+    };
     schema: {
         slug: string;
         label: string;
@@ -166,6 +171,7 @@ export default function ResourceIndex({
     panelTitle,
     prefix,
     navigation,
+    permissions = { create: true, update: true, delete: true },
     schema,
     relationOptions = {},
     stats = [],
@@ -682,14 +688,16 @@ export default function ResourceIndex({
                                 <Download className="h-4 w-4" />
                                 {t('exportCsv')}
                             </a>
-                            <button
-                                type="button"
-                                onClick={openCreate}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-cyan-500"
-                            >
-                                <Plus className="h-4 w-4" />
-                                {t('newRecord', { label: tLabel(schema.singular_label) })}
-                            </button>
+                            {permissions.create && (
+                                <button
+                                    type="button"
+                                    onClick={openCreate}
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-cyan-500"
+                                >
+                                    <Plus className="h-4 w-4" />
+                                    {t('newRecord', { label: tLabel(schema.singular_label) })}
+                                </button>
+                            )}
                         </div>
                     </header>
 
@@ -783,7 +791,7 @@ export default function ResourceIndex({
                                     </div>
                                 </div>
 
-                                {selectedIds.length > 0 && (
+                                {permissions.delete && selectedIds.length > 0 && (
                                     <button
                                         type="button"
                                         onClick={handleBulkDelete}
@@ -800,16 +808,18 @@ export default function ResourceIndex({
                                 <table className="w-full border-collapse text-left text-sm">
                                     <thead>
                                         <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-800/50">
-                                            <th className="w-10 px-4 py-3">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={allSelected}
-                                                    onChange={(e) =>
-                                                        setSelectedIds(e.target.checked ? allRowIds : [])
-                                                    }
-                                                    className="h-4 w-4 rounded border-slate-300 text-cyan-600"
-                                                />
-                                            </th>
+                                            {permissions.delete && (
+                                                <th className="w-10 px-4 py-3">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={allSelected}
+                                                        onChange={(e) =>
+                                                            setSelectedIds(e.target.checked ? allRowIds : [])
+                                                        }
+                                                        className="h-4 w-4 rounded border-slate-300 text-cyan-600"
+                                                    />
+                                                </th>
+                                            )}
                                             {schema.columns.map((col) => (
                                                 <th
                                                     key={col.name}
@@ -837,14 +847,20 @@ export default function ResourceIndex({
                                                     )}
                                                 </th>
                                             ))}
-                                            <th className="px-4 py-3 text-right">{t('actions')}</th>
+                                            {(permissions.update || permissions.delete) && (
+                                                <th className="px-4 py-3 text-right">{t('actions')}</th>
+                                            )}
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                                         {rows.length === 0 ? (
                                             <tr>
                                                 <td
-                                                    colSpan={schema.columns.length + 2}
+                                                    colSpan={
+                                                        schema.columns.length +
+                                                        (permissions.delete ? 1 : 0) +
+                                                        (permissions.update || permissions.delete ? 1 : 0)
+                                                    }
                                                     className="px-4 py-12 text-center text-slate-400"
                                                 >
                                                     {t('noMatchingRecords')}
@@ -857,26 +873,28 @@ export default function ResourceIndex({
                                                 return (
                                                     <tr
                                                         key={id}
-                                                        onClick={() => openEdit(row)}
-                                                        className="cursor-pointer transition hover:bg-cyan-50/50 dark:hover:bg-slate-800/60"
+                                                        onClick={permissions.update ? () => openEdit(row) : undefined}
+                                                        className={`${permissions.update ? 'cursor-pointer ' : ''}transition hover:bg-cyan-50/50 dark:hover:bg-slate-800/60`}
                                                     >
-                                                        <td
-                                                            className="px-4 py-3"
-                                                            onClick={(e) => e.stopPropagation()}
-                                                        >
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={checked}
-                                                                onChange={(e) =>
-                                                                    setSelectedIds((prev) =>
-                                                                        e.target.checked
-                                                                            ? [...prev, id]
-                                                                            : prev.filter((x) => x !== id),
-                                                                    )
-                                                                }
-                                                                className="h-4 w-4 rounded border-slate-300 text-cyan-600"
-                                                            />
-                                                        </td>
+                                                        {permissions.delete && (
+                                                            <td
+                                                                className="px-4 py-3"
+                                                                onClick={(e) => e.stopPropagation()}
+                                                            >
+                                                                <input
+                                                                    type="checkbox"
+                                                                    checked={checked}
+                                                                    onChange={(e) =>
+                                                                        setSelectedIds((prev) =>
+                                                                            e.target.checked
+                                                                                ? [...prev, id]
+                                                                                : prev.filter((x) => x !== id),
+                                                                        )
+                                                                    }
+                                                                    className="h-4 w-4 rounded border-slate-300 text-cyan-600"
+                                                                />
+                                                            </td>
+                                                        )}
                                                         {schema.columns.map((col) => {
                                                             const val = row[col.name];
                                                             const isEditingThis =
@@ -889,19 +907,30 @@ export default function ResourceIndex({
                                                                 const label = col.labels?.[key] ?? key;
                                                                 return (
                                                                     <td key={col.name} className="px-4 py-3">
-                                                                        <button
-                                                                            type="button"
-                                                                            title={t('clickBadgeHint')}
-                                                                            onClick={(e) =>
-                                                                                cycleBadgeInline(e, id, col, key)
-                                                                            }
-                                                                            className={`inline-flex cursor-pointer rounded-full px-2.5 py-0.5 text-xs font-semibold transition hover:scale-105 ${
-                                                                                BADGE_CLASSES[color] ??
-                                                                                BADGE_CLASSES.default
-                                                                            }`}
-                                                                        >
-                                                                            {tLabel(label)}
-                                                                        </button>
+                                                                        {permissions.update ? (
+                                                                            <button
+                                                                                type="button"
+                                                                                title={t('clickBadgeHint')}
+                                                                                onClick={(e) =>
+                                                                                    cycleBadgeInline(e, id, col, key)
+                                                                                }
+                                                                                className={`inline-flex cursor-pointer rounded-full px-2.5 py-0.5 text-xs font-semibold transition hover:scale-105 ${
+                                                                                    BADGE_CLASSES[color] ??
+                                                                                    BADGE_CLASSES.default
+                                                                                }`}
+                                                                            >
+                                                                                {tLabel(label)}
+                                                                            </button>
+                                                                        ) : (
+                                                                            <span
+                                                                                className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                                                                    BADGE_CLASSES[color] ??
+                                                                                    BADGE_CLASSES.default
+                                                                                }`}
+                                                                            >
+                                                                                {tLabel(label)}
+                                                                            </span>
+                                                                        )}
                                                                     </td>
                                                                 );
                                                             }
@@ -919,11 +948,12 @@ export default function ResourceIndex({
                                                                 );
                                                             }
                                                             if (col.type === 'money') {
+                                                                const canInlineEdit = Boolean(col.editable && permissions.update);
                                                                 return (
                                                                     <td
                                                                         key={col.name}
                                                                         onClick={
-                                                                            col.editable
+                                                                            canInlineEdit
                                                                                 ? (e) => {
                                                                                       e.stopPropagation();
                                                                                       if (isEditingThis) return;
@@ -940,12 +970,12 @@ export default function ResourceIndex({
                                                                                 : undefined
                                                                         }
                                                                         title={
-                                                                            col.editable
+                                                                            canInlineEdit
                                                                                 ? 'Click to edit amount inline'
                                                                                 : undefined
                                                                         }
                                                                         className={`px-4 py-3 text-right font-mono font-semibold tabular-nums ${
-                                                                            col.editable
+                                                                            canInlineEdit
                                                                                 ? 'cursor-text hover:bg-cyan-50/70 dark:hover:bg-slate-800'
                                                                                 : ''
                                                                         }`}
@@ -982,7 +1012,7 @@ export default function ResourceIndex({
                                                                         ) : (
                                                                             <span
                                                                                 className={
-                                                                                    col.editable
+                                                                                    canInlineEdit
                                                                                         ? 'decoration-slate-300 decoration-dashed underline-offset-4 hover:underline dark:decoration-slate-600'
                                                                                         : ''
                                                                                 }
@@ -993,11 +1023,12 @@ export default function ResourceIndex({
                                                                     </td>
                                                                 );
                                                             }
+                                                            const canInlineEditText = Boolean(col.editable && permissions.update);
                                                             return (
                                                                 <td
                                                                     key={col.name}
                                                                     onClick={
-                                                                        col.editable
+                                                                        canInlineEditText
                                                                             ? (e) => {
                                                                                   e.stopPropagation();
                                                                                   if (isEditingThis) return;
@@ -1014,7 +1045,7 @@ export default function ResourceIndex({
                                                                             : undefined
                                                                     }
                                                                     title={
-                                                                        col.editable
+                                                                        canInlineEditText
                                                                             ? `Click to edit ${col.label.toLowerCase()} inline`
                                                                             : undefined
                                                                     }
@@ -1024,7 +1055,7 @@ export default function ResourceIndex({
                                                                             ? 'whitespace-nowrap font-mono text-xs'
                                                                             : ''
                                                                     } ${
-                                                                        col.editable
+                                                                        canInlineEditText
                                                                             ? 'cursor-text hover:bg-cyan-50/70 dark:hover:bg-slate-800'
                                                                             : ''
                                                                     }`}
@@ -1063,7 +1094,7 @@ export default function ResourceIndex({
                                                                     ) : (
                                                                         <span
                                                                             className={
-                                                                                col.editable
+                                                                                canInlineEditText
                                                                                     ? 'decoration-slate-300 decoration-dashed underline-offset-4 hover:underline dark:decoration-slate-600'
                                                                                     : ''
                                                                             }
@@ -1074,29 +1105,35 @@ export default function ResourceIndex({
                                                                 </td>
                                                             );
                                                         })}
-                                                        <td
-                                                            className="px-4 py-3 text-right"
-                                                            onClick={(e) => e.stopPropagation()}
-                                                        >
-                                                            <div className="inline-flex items-center gap-1">
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => openEdit(row)}
-                                                                    className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
-                                                                    title={t('edit')}
-                                                                >
-                                                                    <Pencil className="h-4 w-4" />
-                                                                </button>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => handleDelete(id)}
-                                                                    className="rounded-md p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950"
-                                                                    title={t('delete')}
-                                                                >
-                                                                    <Trash2 className="h-4 w-4" />
-                                                                </button>
-                                                            </div>
-                                                        </td>
+                                                        {(permissions.update || permissions.delete) && (
+                                                            <td
+                                                                className="px-4 py-3 text-right"
+                                                                onClick={(e) => e.stopPropagation()}
+                                                            >
+                                                                <div className="inline-flex items-center gap-1">
+                                                                    {permissions.update && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => openEdit(row)}
+                                                                            className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
+                                                                            title={t('edit')}
+                                                                        >
+                                                                            <Pencil className="h-4 w-4" />
+                                                                        </button>
+                                                                    )}
+                                                                    {permissions.delete && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => handleDelete(id)}
+                                                                            className="rounded-md p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950"
+                                                                            title={t('delete')}
+                                                                        >
+                                                                            <Trash2 className="h-4 w-4" />
+                                                                        </button>
+                                                                    )}
+                                                                </div>
+                                                            </td>
+                                                        )}
                                                     </tr>
                                                 );
                                             })

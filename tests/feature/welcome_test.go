@@ -3,13 +3,17 @@ package feature_test
 import (
 	"testing"
 
-	laravel "go.laravel.com"
-
 	"app/tests"
 )
 
-func TestTheWelcomePageRenders(t *testing.T) {
+func TestTheAdminDashboardRenders(t *testing.T) {
 	client := tests.New(t)
 
-	client.Get("/").AssertOK().AssertInertia("Welcome").AssertProp("laravelVersion", laravel.Version)
+	client.Get("/").AssertOK().AssertInertia("Admin/Dashboard").AssertProp("panelTitle", "Asaka")
+}
+
+func TestTheOrdersResourceRenders(t *testing.T) {
+	client := tests.New(t)
+
+	client.Get("/admin/orders").AssertOK().AssertInertia("Admin/ResourceIndex").AssertProp("panelTitle", "Asaka")
 }
