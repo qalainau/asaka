@@ -1,5 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { ArrowLeft, Pencil, Trash2 } from 'lucide-react';
+import { ArrowLeft, FileText, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 import ActionModal, { type ActionDef } from '@/components/ActionModal';
@@ -8,6 +8,7 @@ import InfolistRenderer, { type InfolistNode } from '@/components/InfolistRender
 import type { AsakaNotification } from '@/components/NotificationCenter';
 import RelationManagerPanel, { type RelationTabDef } from '@/components/RelationManagerPanel';
 import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer';
+import { useI18n } from '@/lib/i18n';
 
 type ResourceSchemaProp = {
     slug: string;
@@ -40,6 +41,7 @@ export default function ResourceView({
     flash?: string | null;
     notifications?: AsakaNotification[] | null;
 }) {
+    const { t } = useI18n();
     const id = Number(record.id);
     const [activeAction, setActiveAction] = useState<ActionDef | null>(null);
     const [activeRelIdx, setActiveRelIdx] = useState(0);
@@ -95,6 +97,15 @@ export default function ResourceView({
                                 {act.label}
                             </button>
                         ))}
+                        <a
+                            href={`${panel.prefix}/${resource.slug}/${id}/pdf`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                        >
+                            <FileText className="h-3.5 w-3.5" />
+                            {t('recordPdf')}
+                        </a>
                         {record_meta?.can_update !== false && (
                             <Link
                                 href={`${panel.prefix}/${resource.slug}/${id}/edit`}

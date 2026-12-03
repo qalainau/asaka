@@ -47,6 +47,11 @@ type Panel struct {
 	AsyncRunner           func(ctx context.Context, fn func(context.Context))
 	RBAC                  *RBACConfig
 	Dialect               Dialect
+	PDFRenderer           func(r *web.Request, res *Resource, records []map[string]any, single bool) ([]byte, error)
+	PDFFontPath           string
+	PDFFontBytes          []byte
+	PDFFontBoldPath       string
+	PDFFontBoldBytes      []byte
 }
 
 const defaultQueryTimeout = 10 * time.Second
@@ -136,6 +141,20 @@ func (p *Panel) WithRBAC(cfg RBACConfig) *Panel {
 
 func (p *Panel) WithDialect(d Dialect) *Panel {
 	p.Dialect = d.Normalized()
+	return p
+}
+
+// WithPDFFont configures an embedded TrueType font (TTF) byte slice for UTF-8
+// multilingual (e.g. Japanese/CJK) PDF exports.
+func (p *Panel) WithPDFFont(ttfBytes []byte) *Panel {
+	p.PDFFontBytes = ttfBytes
+	return p
+}
+
+// WithPDFFontFile configures a filesystem path to a TrueType font (.ttf) file
+// for UTF-8 multilingual (e.g. Japanese/CJK) PDF exports.
+func (p *Panel) WithPDFFontFile(path string) *Panel {
+	p.PDFFontPath = path
 	return p
 }
 
@@ -268,6 +287,7 @@ func (p *Panel) Mount(route *routing.Router) {
 		route.Get(base, p.withGuard(func(r *web.Request) *web.Response { return p.handleIndex(r, res) }))
 		route.Get(base+"/create", p.withGuard(func(r *web.Request) *web.Response { return p.handleCreatePage(r, res) }))
 		route.Get(base+"/export.csv", p.withGuard(func(r *web.Request) *web.Response { return p.handleExportCSV(r, res) }))
+		route.Get(base+"/export.pdf", p.withGuard(func(r *web.Request) *web.Response { return p.handleExportPDF(r, res) }))
 		route.Post(base+"/export-async", p.withGuard(func(r *web.Request) *web.Response { return p.handleAsyncExportCSV(r, res) }))
 		route.Post(base+"/import.csv", p.withGuard(func(r *web.Request) *web.Response { return p.handleImportCSV(r, res) }))
 		route.Post(base+"/import-async", p.withGuard(func(r *web.Request) *web.Response { return p.handleAsyncImportCSV(r, res) }))
@@ -281,6 +301,7 @@ func (p *Panel) Mount(route *routing.Router) {
 		route.Delete(base+"/_api/force-delete/{id}", p.withGuard(func(r *web.Request) *web.Response { return p.handleForceDelete(r, res) }))
 		route.Post(base, p.withGuard(func(r *web.Request) *web.Response { return p.handleStore(r, res) }))
 		route.Get(base+"/{id}", p.withGuard(func(r *web.Request) *web.Response { return p.handleViewPage(r, res) }))
+		route.Get(base+"/{id}/pdf", p.withGuard(func(r *web.Request) *web.Response { return p.handleRecordPDF(r, res) }))
 		route.Get(base+"/{id}/edit", p.withGuard(func(r *web.Request) *web.Response { return p.handleEditPage(r, res) }))
 		route.Put(base+"/{id}", p.withGuard(func(r *web.Request) *web.Response { return p.handleUpdate(r, res) }))
 		route.Patch(base+"/{id}/inline", p.withGuard(func(r *web.Request) *web.Response { return p.handleInlineUpdate(r, res) }))

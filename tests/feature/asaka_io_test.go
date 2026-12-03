@@ -314,3 +314,74 @@ func TestGlobalSearchAndDoctorAgainstPostgreSQL(t *testing.T) {
 		t.Fatalf("expected at least 2 Doctor issues, got %+v", brokenIssues)
 	}
 }
+
+func TestExportPDFOrders(t *testing.T) {
+	client := tests.New(t)
+	ctx := client.Context()
+
+	custID := seedCustomer(t, ctx, "PDF Export Corp", "Hana", "hana@pdf.test", "vip", 120000)
+	seedOrder(t, ctx, "ORD-PDF-001", custID, "Laser Welder L9", "shipped", 14500, "2026-12-10")
+	seedOrder(t, ctx, "ORD-PDF-002", custID, "Hydraulic Pump P4", "pending", 6200, "2026-12-18")
+
+	resp := client.Get("/admin/orders/export.pdf").
+		AssertOK().
+		AssertHeader("Content-Type", "application/pdf").
+		AssertHeader("X-Content-Type-Options", "nosniff").
+		AssertHeaderContains("Content-Disposition", `inline; filename="orders.pdf"`)
+
+	if !strings.HasPrefix(resp.Body, "%PDF-1.4") {
+		t.Fatalf("expected %%PDF-1.4 magic header, got %q", resp.Body[:min(24, len(resp.Body))])
+	}
+	if !strings.HasSuffix(strings.TrimSpace(resp.Body), "%%EOF") {
+		t.Fatal("expected EOF trailer in exported PDF")
+	}
+	if !strings.Contains(resp.Body, "ORD-PDF-001") || !strings.Contains(resp.Body, "ORD-PDF-002") || !strings.Contains(resp.Body, "PDF Export Corp") {
+		t.Fatal("exported PDF missing expected order/customer data")
+	}
+
+	// Filtered search + attachment download
+	filtered := client.Get("/admin/orders/export.pdf?search=Laser&download=1").
+		AssertOK().
+		AssertHeader("Content-Type", "application/pdf").
+		AssertHeaderContains("Content-Disposition", `attachment; filename="orders.pdf"`)
+
+	if !strings.HasPrefix(filtered.Body, "%PDF-1.4") || !strings.HasSuffix(strings.TrimSpace(filtered.Body), "%%EOF") {
+		t.Fatal("filtered PDF missing valid PDF 1.4 framing")
+	}
+	if !strings.Contains(filtered.Body, "ORD-PDF-001") || strings.Contains(filtered.Body, "ORD-PDF-002") {
+		t.Fatal("filtered PDF did not respect search query parameter")
+	}
+}
+
+func TestSingleRecordPDFOrder(t *testing.T) {
+	client := tests.New(t)
+	ctx := client.Context()
+
+	custID := seedCustomer(t, ctx, "Single Record PDF Ltd", "Ren", "ren@singlepdf.test", "vip", 85000)
+	orderID := seedOrder(t, ctx, "ORD-REC-777", custID, "Precision Optical Stage with Dual Encoders", "completed", 23400, "2026-12-22")
+
+	resp := client.Get(fmt.Sprintf("/admin/orders/%d/pdf", orderID)).
+		AssertOK().
+		AssertHeader("Content-Type", "application/pdf").
+		AssertHeader("X-Content-Type-Options", "nosniff").
+		AssertHeaderContains("Content-Disposition", fmt.Sprintf(`inline; filename="orders-%d.pdf"`, orderID))
+
+	if !strings.HasPrefix(resp.Body, "%PDF-1.4") {
+		t.Fatalf("expected %%PDF-1.4 magic header, got %q", resp.Body[:min(24, len(resp.Body))])
+	}
+	if !strings.HasSuffix(strings.TrimSpace(resp.Body), "%%EOF") {
+		t.Fatal("expected EOF trailer in single-record PDF")
+	}
+	if !strings.Contains(resp.Body, "ORD-REC-777") || !strings.Contains(resp.Body, "Single Record PDF Ltd") {
+		t.Fatal("single-record PDF missing expected order or customer data")
+	}
+
+	// Attachment download mode
+	client.Get(fmt.Sprintf("/admin/orders/%d/pdf?download=1", orderID)).
+		AssertOK().
+		AssertHeader("Content-Type", "application/pdf").
+		AssertHeaderContains("Content-Disposition", fmt.Sprintf(`attachment; filename="orders-%d.pdf"`, orderID))
+
+	// Nonexistent record ID returns 404
+	client.Get("/admin/orders/99999999/pdf").AssertNotFound()
+}

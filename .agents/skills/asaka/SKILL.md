@@ -43,6 +43,7 @@ panel := asaka.New("Admin", "/admin").
 		// ResolveUserID: func(r *web.Request) string { ... } // defaults to Auth CurrentUser ID
 	}).
 	WithDialect(asaka.DialectPostgres). // or asaka.DialectSQLite for local dev / lightweight tests
+	WithPDFFontFile("/path/to/NotoSansJP-Regular.ttf"). // or WithPDFFont(ttfBytes) for UTF-8/CJK PDF exports
 	RegisterClusters(asaka.Cluster{Slug: "settings", Label: "Settings", Icon: "settings"}).
 	Register(OrdersResource(), ProductsResource()).
 	RegisterPages(ReportsPage()).
@@ -51,7 +52,16 @@ panel := asaka.New("Admin", "/admin").
 panel.Mount(route)
 ```
 
-Additional `Panel` fields: `Guard func(*web.Request) *web.Response`, `TenantResolver func(context.Context) (any, bool)`, `NotificationRecipient func(*web.Request) string`, `AsyncRunner func(context.Context, func(context.Context))` (override background execution for async CSV jobs/tests), `DashboardFilters []Filter`, `DashboardPollSec int`, `CollapsibleNavGroups bool`, `EnableActivityLog bool`. Use `panel.CurrentUser(r)` and `panel.SelectedTenantID(r)` inside custom handlers or callbacks.
+Additional `Panel` fields: `Guard func(*web.Request) *web.Response`, `TenantResolver func(context.Context) (any, bool)`, `NotificationRecipient func(*web.Request) string`, `AsyncRunner func(context.Context, func(context.Context))` (override background execution for async CSV jobs/tests), `PDFRenderer func(r *web.Request, res *Resource, records []map[string]any, single bool) ([]byte, error)` (override built-in PDF output with custom templates), `PDFFontPath` / `PDFFontBytes` / `PDFFontBoldPath` / `PDFFontBoldBytes`, `DashboardFilters []Filter`, `DashboardPollSec int`, `CollapsibleNavGroups bool`, `EnableActivityLog bool`. Use `panel.CurrentUser(r)` and `panel.SelectedTenantID(r)` inside custom handlers or callbacks.
+
+### Native PDF Export (`export.pdf` & `{id}/pdf`)
+
+Every registered resource automatically exposes two policy-, tenancy-, filter-, search-, tab-, and sort-aware PDF endpoints:
+- `GET {prefix}/{slug}/export.pdf` — A4 Landscape multi-page table report (up to 1,000 rows; append `?download=1` for `Content-Disposition: attachment`).
+- `GET {prefix}/{slug}/{id}/pdf` — A4 Portrait single-record detail sheet (respects `AllowsView`, `AllowsViewRecord`, tenancy, and BelongsTo joins).
+- **Zero-config default**: pure-Go PDF 1.4 engine (Helvetica / WinAnsi) with no external dependencies.
+- **Multilingual UTF-8 / Japanese / CJK**: call `panel.WithPDFFont(ttfBytes)` or `panel.WithPDFFontFile(path)` (and optionally set `PDFFontBoldBytes` / `PDFFontBoldPath`) to embed a TrueType font with automatic glyph subsetting via `gopdf`.
+- **Custom templates**: set `panel.PDFRenderer` to completely override PDF bytes for table reports (`single=false`) or single records (`single=true`).
 
 ### Unified `AdminLayout`
 

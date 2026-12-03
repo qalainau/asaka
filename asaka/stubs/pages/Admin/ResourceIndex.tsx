@@ -10,6 +10,7 @@ import {
     Columns3,
     Download,
     Eye,
+    FileText,
     GripVertical,
     LayoutGrid,
     List,
@@ -1053,6 +1054,15 @@ export default function ResourceIndex({
                         <Eye className="h-4 w-4" />
                     </Link>
                 )}
+                <a
+                    href={`${baseUrl}/${id}/pdf`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
+                    title={t('recordPdf')}
+                >
+                    <FileText className="h-4 w-4" />
+                </a>
                 {permissions.update &&
                     inlineRowActions.map((act) => {
                         const rm = recordMeta[String(id)]?.actions?.[act.name];
@@ -1261,6 +1271,15 @@ export default function ResourceIndex({
                         >
                             <Download className="h-3.5 w-3.5" />
                             <span className="hidden sm:inline">{t('exportCsv')}</span>
+                        </a>
+                        <a
+                            href={`${baseUrl}/export.pdf${typeof window !== 'undefined' ? window.location.search : ''}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                        >
+                            <FileText className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">{t('exportPdf')}</span>
                         </a>
                         {meta.total > 1000 && (
                             <button
