@@ -8,3 +8,5 @@
 .env
 /storage/framework/air
 /storage/framework/air-queue
+/test-results
+/playwright-report

@@ -10,7 +10,7 @@
         "build:ssr": "vp build && vp build --ssr",
         "ssr": "node bootstrap/ssr/app.js",
         "types:check": "tsc --noEmit",
-        "test:e2e": "npx --yes playwright test",
+        "test:e2e": "playwright test",
         "check": "vp check",
         "check:fix": "vp check --fix"
     },
@@ -30,6 +30,7 @@
         "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
     },
     "devDependencies": {
+        "@playwright/test": "^1.65.2",
         "@types/node": "^22.13.5",
         "@vgpu/wgsl": "^0.6.0",
         "concurrently": "^10.0.6",
