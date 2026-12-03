@@ -155,6 +155,13 @@ func OrdersResource() *asaka.Resource {
 			asaka.SelectFilter("status", "Status", statuses),
 			asaka.DateRangeFilter("due_date", "Due Date"),
 			asaka.NumberRangeFilter("amount", "Amount"),
+			asaka.QueryBuilderFilter("qb", "Query Builder",
+				asaka.TextConstraint("order_number", "Order #"),
+				asaka.TextConstraint("item_summary", "Line Item"),
+				asaka.SelectConstraint("status", "Status", statuses),
+				asaka.NumberConstraint("amount", "Amount"),
+				asaka.DateConstraint("due_date", "Due Date"),
+			),
 		},
 		RowActions: []asaka.Action{
 			{

@@ -350,16 +350,17 @@ func (a Action) WithURLFunc(fn func(map[string]any) string, openInNewTab ...bool
 	return a
 }
 
-// Filter defines a dropdown, date range, number range, ternary, or custom filter above the table.
+// Filter defines a dropdown, date range, number range, ternary, custom, or query builder filter above the table.
 type Filter struct {
-	Name       string   `json:"name"`
-	Label      string   `json:"label"`
-	Type       string   `json:"type,omitempty"` // select (default), date_range, number_range, ternary, custom, trashed
-	Options    []Option `json:"options,omitempty"`
-	TrueLabel  string   `json:"true_label,omitempty"`
-	FalseLabel string   `json:"false_label,omitempty"`
-	WhereSQL   string   `json:"-"`
-	WhereArgs  []any    `json:"-"`
+	Name        string            `json:"name"`
+	Label       string            `json:"label"`
+	Type        string            `json:"type,omitempty"` // select (default), date_range, number_range, ternary, custom, trashed, query_builder
+	Options     []Option          `json:"options,omitempty"`
+	Constraints []QueryConstraint `json:"constraints,omitempty"`
+	TrueLabel   string            `json:"true_label,omitempty"`
+	FalseLabel  string            `json:"false_label,omitempty"`
+	WhereSQL    string            `json:"-"`
+	WhereArgs   []any             `json:"-"`
 }
 
 func SelectFilter(name, label string, options []Option) Filter {

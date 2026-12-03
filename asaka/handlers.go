@@ -974,7 +974,7 @@ func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 }
 
-// buildFilterWhere constructs parameterized SQL predicates for select, date_range, number_range, ternary, custom, and trashed filters.
+// buildFilterWhere constructs parameterized SQL predicates for select, date_range, number_range, ternary, custom, trashed, and query_builder filters.
 func buildFilterWhere(
 	res *Resource,
 	q url.Values,
@@ -986,6 +986,17 @@ func buildFilterWhere(
 	hasTrashedFilter := false
 	for _, f := range res.EffectiveFilters() {
 		switch f.Type {
+		case "query_builder":
+			raw := strings.TrimSpace(q.Get("filter_" + f.Name))
+			if raw != "" {
+				clause, qbArgs, nextIdx := buildQueryBuilderClause(f, raw, argIdx)
+				if clause != "" {
+					activeFilters[f.Name] = raw
+					whereParts = append(whereParts, clause)
+					args = append(args, qbArgs...)
+					argIdx = nextIdx
+				}
+			}
 		case "trashed":
 			hasTrashedFilter = true
 			val := strings.TrimSpace(q.Get("filter_" + f.Name))

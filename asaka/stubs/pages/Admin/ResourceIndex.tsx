@@ -36,6 +36,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import ActionModal, { type ActionDef } from '@/components/ActionModal';
 import GlobalSearchModal from '@/components/GlobalSearchModal';
 import { type AsakaNotification, NotificationBell, ToastStack } from '@/components/NotificationCenter';
+import QueryBuilderBar, { QueryBuilderTrigger, type QueryConstraint } from '@/components/QueryBuilderBar';
 import SchemaRenderer, {
     collectFieldsFromSchema,
     parseRepeaterItems,
@@ -93,8 +94,9 @@ type Action = ActionDef;
 type Filter = {
     name: string;
     label: string;
-    type?: 'select' | 'date_range' | 'number_range' | 'ternary' | 'custom' | 'trashed';
+    type?: 'select' | 'date_range' | 'number_range' | 'ternary' | 'custom' | 'trashed' | 'query_builder';
     options?: Option[];
+    constraints?: QueryConstraint[];
     true_label?: string;
     false_label?: string;
 };
@@ -332,6 +334,7 @@ export default function ResourceIndex({
         return init;
     });
     const [columnsMenuOpen, setColumnsMenuOpen] = useState(false);
+    const [qbOpen, setQbOpen] = useState(false);
     const columnsMenuRef = useRef<HTMLDivElement | null>(null);
     const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
     const [draggedId, setDraggedId] = useState<number | null>(null);
@@ -350,6 +353,7 @@ export default function ResourceIndex({
         }
         setHiddenCols(init);
         setColumnsMenuOpen(false);
+        setQbOpen(false);
         setCollapsedGroups({});
         setOpenActionGroup(null);
         setLayout(schema.table_layout === 'grid' ? 'grid' : 'table');
@@ -792,6 +796,10 @@ export default function ResourceIndex({
     );
     const rangeFilters = useMemo(
         () => schema.filters.filter((f) => f.type === 'date_range' || f.type === 'number_range'),
+        [schema.filters],
+    );
+    const qbFilter = useMemo(
+        () => schema.filters.find((f) => f.type === 'query_builder' && (f.constraints?.length ?? 0) > 0) ?? null,
         [schema.filters],
     );
 
@@ -1470,6 +1478,15 @@ export default function ResourceIndex({
                                         );
                                     })}
 
+                                    {qbFilter && (
+                                        <QueryBuilderTrigger
+                                            label={qbFilter.label}
+                                            value={query.filters?.[qbFilter.name] ?? ''}
+                                            open={qbOpen}
+                                            onToggle={() => setQbOpen((prev) => !prev)}
+                                        />
+                                    )}
+
                                     {schema.groups && schema.groups.length > 0 && (
                                         <select
                                             aria-label="Group by"
@@ -1681,6 +1698,19 @@ export default function ResourceIndex({
                                         </button>
                                     )}
                                 </div>
+                            )}
+
+                            {/* Query Builder Panel */}
+                            {qbFilter && (
+                                <QueryBuilderBar
+                                    constraints={qbFilter.constraints ?? []}
+                                    value={query.filters?.[qbFilter.name] ?? ''}
+                                    open={qbOpen}
+                                    onApply={(encoded) =>
+                                        visitWithParams({ [`filter_${qbFilter.name}`]: encoded, page: 1 })
+                                    }
+                                    onClose={() => setQbOpen(false)}
+                                />
                             )}
 
                             {/* Table / Grid */}
