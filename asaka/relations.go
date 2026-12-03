@@ -21,6 +21,27 @@ func findRelation(res *Resource, slug string) *RelationTab {
 	return nil
 }
 
+// verifyParentTenant verifies that parentID exists in res.Table under the active tenant scope
+// (and is not soft-deleted when res.SoftDeletes is enabled).
+func (p *Panel) verifyParentTenant(r *web.Request, conn *db.DB, res *Resource, parentID int64) bool {
+	if _, _, ok := p.tenantScope(r, res); !ok {
+		return true
+	}
+	whereParts := []string{`"id" = $1`}
+	args := []any{parentID}
+	argIdx := 2
+	if res.SoftDeletes {
+		whereParts = append(whereParts, `"deleted_at" IS NULL`)
+	}
+	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, argIdx)
+	q := fmt.Sprintf(`SELECT EXISTS(SELECT 1 FROM %s WHERE %s)`, quoteIdent(res.Table), strings.Join(whereParts, " AND "))
+	var exists bool
+	if err := conn.QueryRowContext(r, q, args...).Scan(&exists); err != nil {
+		return false
+	}
+	return exists
+}
+
 // handleRelatedList lists related records (supports has_many, has_one, belongs_to_many, search, and pagination).
 func (p *Panel) handleRelatedList(r *web.Request, res *Resource) *web.Response {
 	if !res.Policy.AllowsView(r) {
@@ -38,6 +59,9 @@ func (p *Panel) handleRelatedList(r *web.Request, res *Resource) *web.Response {
 
 	search := strings.TrimSpace(r.URL.Query().Get("search"))
 	conn := db.From(r)
+	if !p.verifyParentTenant(r, conn, res, id) {
+		return web.Abort(http.StatusNotFound)
+	}
 
 	if rel.Type == "belongs_to_many" && rel.PivotTable != "" {
 		return p.handleRelatedManyToManyList(r, conn, res, rel, id, search, started)
@@ -179,6 +203,10 @@ func (p *Panel) handleRelatedCreate(r *web.Request, res *Resource) *web.Response
 	if rel == nil || !rel.CanCreate {
 		return web.Abort(http.StatusForbidden)
 	}
+	conn := db.From(r)
+	if !p.verifyParentTenant(r, conn, res, parentID) {
+		return web.Abort(http.StatusNotFound)
+	}
 
 	payload, err := readJSONBody(r)
 	if err != nil {
@@ -220,7 +248,7 @@ func (p *Panel) handleRelatedCreate(r *web.Request, res *Resource) *web.Response
 		`INSERT INTO "%s" (%s) VALUES (%s) RETURNING "id"`,
 		rel.Table, strings.Join(cols, ", "), strings.Join(placeholders, ", "),
 	)
-	if err := db.From(r).QueryRowContext(r, sqlStr, vals...).Scan(&childID); err != nil {
+	if err := conn.QueryRowContext(r, sqlStr, vals...).Scan(&childID); err != nil {
 		return web.Fail(err)
 	}
 
@@ -244,6 +272,10 @@ func (p *Panel) handleRelatedUpdate(r *web.Request, res *Resource) *web.Response
 	rel := findRelation(res, r.PathValue("relSlug"))
 	if rel == nil || !rel.CanUpdate {
 		return web.Abort(http.StatusForbidden)
+	}
+	conn := db.From(r)
+	if !p.verifyParentTenant(r, conn, res, parentID) {
+		return web.Abort(http.StatusNotFound)
 	}
 
 	payload, err := readJSONBody(r)
@@ -277,7 +309,7 @@ func (p *Panel) handleRelatedUpdate(r *web.Request, res *Resource) *web.Response
 	whereParts, vals, _ = p.appendTenantWhere(r, res, "", whereParts, vals, len(vals)+1)
 
 	sqlStr := fmt.Sprintf(`UPDATE "%s" SET %s WHERE %s`, rel.Table, strings.Join(setParts, ", "), strings.Join(whereParts, " AND "))
-	if _, err := db.From(r).ExecContext(r, sqlStr, vals...); err != nil {
+	if _, err := conn.ExecContext(r, sqlStr, vals...); err != nil {
 		return web.Fail(err)
 	}
 
@@ -302,13 +334,17 @@ func (p *Panel) handleRelatedDestroy(r *web.Request, res *Resource) *web.Respons
 	if rel == nil || !rel.CanDelete {
 		return web.Abort(http.StatusForbidden)
 	}
+	conn := db.From(r)
+	if !p.verifyParentTenant(r, conn, res, parentID) {
+		return web.Abort(http.StatusNotFound)
+	}
 
 	whereParts := []string{`"id" = $1`, fmt.Sprintf(`"%s" = $2`, rel.ForeignKey)}
 	args := []any{childID, parentID}
 	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 3)
 
 	sqlStr := fmt.Sprintf(`DELETE FROM "%s" WHERE %s`, rel.Table, strings.Join(whereParts, " AND "))
-	if _, err := db.From(r).ExecContext(r, sqlStr, args...); err != nil {
+	if _, err := conn.ExecContext(r, sqlStr, args...); err != nil {
 		return web.Fail(err)
 	}
 
@@ -328,6 +364,10 @@ func (p *Panel) handleRelatedAttach(r *web.Request, res *Resource) *web.Response
 	rel := findRelation(res, r.PathValue("relSlug"))
 	if rel == nil || rel.Type != "belongs_to_many" || !rel.CanAttach || rel.PivotTable == "" {
 		return web.Abort(http.StatusForbidden)
+	}
+	conn := db.From(r)
+	if !p.verifyParentTenant(r, conn, res, parentID) {
+		return web.Abort(http.StatusNotFound)
 	}
 
 	var body struct {
@@ -358,7 +398,7 @@ func (p *Panel) handleRelatedAttach(r *web.Request, res *Resource) *web.Response
 		`INSERT INTO "%s" (%s) VALUES (%s)`,
 		rel.PivotTable, strings.Join(cols, ", "), strings.Join(placeholders, ", "),
 	)
-	if _, err := db.From(r).ExecContext(r, sqlStr, vals...); err != nil {
+	if _, err := conn.ExecContext(r, sqlStr, vals...); err != nil {
 		return web.Fail(err)
 	}
 
@@ -382,12 +422,16 @@ func (p *Panel) handleRelatedDetach(r *web.Request, res *Resource) *web.Response
 	if rel == nil || rel.Type != "belongs_to_many" || !rel.CanDetach || rel.PivotTable == "" {
 		return web.Abort(http.StatusForbidden)
 	}
+	conn := db.From(r)
+	if !p.verifyParentTenant(r, conn, res, parentID) {
+		return web.Abort(http.StatusNotFound)
+	}
 
 	sqlStr := fmt.Sprintf(
 		`DELETE FROM "%s" WHERE "%s" = $1 AND "%s" = $2`,
 		rel.PivotTable, rel.ParentPivotKey, rel.RelatedPivotKey,
 	)
-	if _, err := db.From(r).ExecContext(r, sqlStr, parentID, childID); err != nil {
+	if _, err := conn.ExecContext(r, sqlStr, parentID, childID); err != nil {
 		return web.Fail(err)
 	}
 	return web.JSON(map[string]any{"ok": true})
@@ -413,11 +457,13 @@ func (p *Panel) handleRelatedAttachableOptions(r *web.Request, res *Resource) *w
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	whereParts := []string{"1=1"}
 	args := []any{}
+	argIdx := 1
+	whereParts, args, argIdx = p.appendTenantWhere(r, res, "", whereParts, args, argIdx)
 	if q != "" {
-		whereParts = append(whereParts, fmt.Sprintf(`CAST("%s" AS TEXT) ILIKE $1`, titleCol))
+		whereParts = append(whereParts, fmt.Sprintf(`CAST(%s AS TEXT) ILIKE $%d`, quoteIdent(titleCol), argIdx))
 		args = append(args, "%"+q+"%")
 	}
-	sqlStr := fmt.Sprintf(`SELECT "id", "%s" FROM "%s" WHERE %s ORDER BY "%s" ASC LIMIT 50`, titleCol, rel.Table, strings.Join(whereParts, " AND "), titleCol)
+	sqlStr := fmt.Sprintf(`SELECT "id", %s FROM %s WHERE %s ORDER BY %s ASC LIMIT 50`, quoteIdent(titleCol), quoteIdent(rel.Table), strings.Join(whereParts, " AND "), quoteIdent(titleCol))
 	rows, err := db.From(r).QueryContext(r, sqlStr, args...)
 	if err != nil {
 		return web.Fail(err)

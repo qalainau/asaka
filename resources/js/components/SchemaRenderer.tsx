@@ -28,7 +28,7 @@ import {
     UploadCloud,
     X,
 } from 'lucide-react';
-import { type ComponentType, useEffect, useMemo, useRef, useState } from 'react';
+import { type ClipboardEvent, type ComponentType, useEffect, useMemo, useRef, useState } from 'react';
 
 export type SchemaOption = {
     value: string;
@@ -405,6 +405,100 @@ function escapeHtml(text: string): string {
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
+}
+
+const ALLOWED_RICH_TAGS = new Set([
+    'p',
+    'br',
+    'b',
+    'strong',
+    'i',
+    'em',
+    'u',
+    's',
+    'strike',
+    'h1',
+    'h2',
+    'h3',
+    'h4',
+    'ul',
+    'ol',
+    'li',
+    'blockquote',
+    'a',
+    'code',
+    'pre',
+    'span',
+    'div',
+]);
+
+const STRIP_SUBTREE_TAGS = new Set([
+    'script',
+    'style',
+    'iframe',
+    'object',
+    'embed',
+    'svg',
+    'math',
+    'form',
+    'noscript',
+    'template',
+]);
+
+export function sanitizeRichHTML(html: string): string {
+    if (!html) return '';
+    if (typeof DOMParser === 'undefined') {
+        return escapeHtml(html);
+    }
+
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+
+    const sanitizeNode = (node: Node): Node | DocumentFragment | null => {
+        if (node.nodeType === Node.TEXT_NODE) {
+            return doc.createTextNode(node.textContent ?? '');
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) {
+            return null;
+        }
+
+        const el = node as Element;
+        const tag = el.tagName.toLowerCase();
+
+        if (STRIP_SUBTREE_TAGS.has(tag)) {
+            return null;
+        }
+
+        if (!ALLOWED_RICH_TAGS.has(tag)) {
+            const frag = doc.createDocumentFragment();
+            for (const child of Array.from(el.childNodes)) {
+                const cleanChild = sanitizeNode(child);
+                if (cleanChild) frag.appendChild(cleanChild);
+            }
+            return frag;
+        }
+
+        const cleanEl = doc.createElement(tag);
+        if (tag === 'a') {
+            const rawHref = (el.getAttribute('href') ?? '').trim();
+            if (/^(?:https?:\/\/|mailto:|\/(?!\/))/i.test(rawHref)) {
+                cleanEl.setAttribute('href', rawHref);
+            }
+            cleanEl.setAttribute('rel', 'noopener noreferrer');
+        }
+
+        for (const child of Array.from(el.childNodes)) {
+            const cleanChild = sanitizeNode(child);
+            if (cleanChild) cleanEl.appendChild(cleanChild);
+        }
+        return cleanEl;
+    };
+
+    const out = doc.createElement('div');
+    for (const child of Array.from(doc.body.childNodes)) {
+        const cleanChild = sanitizeNode(child);
+        if (cleanChild) out.appendChild(cleanChild);
+    }
+    return out.innerHTML;
 }
 
 function renderInlineMarkdown(line: string): string {
@@ -1366,17 +1460,41 @@ function RichEditorField({
     const lastInternalHtml = useRef<string>('');
 
     useEffect(() => {
-        if (editorRef.current && value !== lastInternalHtml.current && editorRef.current.innerHTML !== value) {
-            editorRef.current.innerHTML = value;
-            lastInternalHtml.current = value;
+        const clean = sanitizeRichHTML(value);
+        if (editorRef.current && clean !== lastInternalHtml.current && editorRef.current.innerHTML !== clean) {
+            editorRef.current.innerHTML = clean;
+            lastInternalHtml.current = clean;
         }
     }, [value]);
 
     function emitHtml() {
         if (!editorRef.current) return;
-        const html = editorRef.current.innerHTML;
-        lastInternalHtml.current = html;
-        onChange(html);
+        const clean = sanitizeRichHTML(editorRef.current.innerHTML);
+        lastInternalHtml.current = clean;
+        onChange(clean);
+    }
+
+    function handleBlur() {
+        if (!editorRef.current) return;
+        const clean = sanitizeRichHTML(editorRef.current.innerHTML);
+        if (editorRef.current.innerHTML !== clean) {
+            editorRef.current.innerHTML = clean;
+        }
+        lastInternalHtml.current = clean;
+        onChange(clean);
+    }
+
+    function handlePaste(e: ClipboardEvent<HTMLDivElement>) {
+        e.preventDefault();
+        const htmlData = e.clipboardData.getData('text/html');
+        const textData = e.clipboardData.getData('text/plain');
+        if (htmlData) {
+            const clean = sanitizeRichHTML(htmlData);
+            document.execCommand('insertHTML', false, clean);
+        } else if (textData) {
+            document.execCommand('insertText', false, textData);
+        }
+        emitHtml();
     }
 
     function exec(cmd: string, arg?: string) {
@@ -1443,7 +1561,8 @@ function RichEditorField({
                 contentEditable
                 suppressContentEditableWarning
                 onInput={emitHtml}
-                onBlur={emitHtml}
+                onBlur={handleBlur}
+                onPaste={handlePaste}
                 className="min-h-[130px] px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none dark:text-slate-100 [&_blockquote]:border-l-2 [&_blockquote]:border-cyan-500 [&_blockquote]:pl-3 [&_h2]:text-base [&_h2]:font-bold [&_h3]:text-sm [&_h3]:font-semibold [&_ol]:list-decimal [&_ol]:pl-5 [&_pre]:rounded [&_pre]:bg-slate-900 [&_pre]:p-2 [&_pre]:font-mono [&_pre]:text-xs [&_pre]:text-slate-100 [&_ul]:list-disc [&_ul]:pl-5"
             />
         </div>

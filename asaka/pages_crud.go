@@ -136,7 +136,7 @@ func (p *Panel) handleCreatePage(r *web.Request, res *Resource) *web.Response {
 		return web.Abort(http.StatusForbidden)
 	}
 	conn := db.From(r)
-	relationOptions := loadRelationOptions(r, conn, res)
+	relationOptions := p.loadRelationOptions(r, conn, res)
 
 	props := p.sharedPageProps(r)
 	props["resource"] = res.toSchema()
@@ -197,7 +197,7 @@ func (p *Panel) handleEditPage(r *web.Request, res *Resource) *web.Response {
 	}
 
 	conn := db.From(r)
-	relationOptions := loadRelationOptions(r, conn, res)
+	relationOptions := p.loadRelationOptions(r, conn, res)
 
 	props := p.sharedPageProps(r)
 	props["resource"] = res.toSchema()

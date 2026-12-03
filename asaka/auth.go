@@ -247,6 +247,31 @@ func (p *Panel) handleProfilePage(r *web.Request) *web.Response {
 	return inertia.Render("Admin/Auth/Profile", inertia.Props(props))
 }
 
+func validateProfilePayload(payload map[string]any) (name, email, password string, errs map[string]string) {
+	if rawName, ok := payload["name"]; ok && rawName != nil {
+		name = strings.TrimSpace(fmt.Sprintf("%v", rawName))
+	}
+	if rawEmail, ok := payload["email"]; ok && rawEmail != nil {
+		email = strings.TrimSpace(fmt.Sprintf("%v", rawEmail))
+	}
+	// Preserve leading/trailing whitespace in passwords verbatim.
+	if rawPass, ok := payload["password"]; ok && rawPass != nil {
+		password = fmt.Sprintf("%v", rawPass)
+	}
+
+	errs = map[string]string{}
+	if name == "" {
+		errs["name"] = "Name is required."
+	}
+	if email == "" || !strings.Contains(email, "@") {
+		errs["email"] = "Valid email is required."
+	}
+	if password != "" && len(password) < 8 {
+		errs["password"] = "New password must be at least 8 characters."
+	}
+	return name, email, password, errs
+}
+
 func (p *Panel) handleProfileUpdate(r *web.Request) *web.Response {
 	user := p.CurrentUser(r)
 	if user == nil {
@@ -256,38 +281,35 @@ func (p *Panel) handleProfileUpdate(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	name := strings.TrimSpace(fmt.Sprintf("%v", payload["name"]))
-	email := strings.TrimSpace(fmt.Sprintf("%v", payload["email"]))
-	password := strings.TrimSpace(fmt.Sprintf("%v", payload["password"]))
-
-	errs := map[string]string{}
-	if name == "" || name == "<nil>" {
-		errs["name"] = "Name is required."
-	}
-	if email == "" || email == "<nil>" || !strings.Contains(email, "@") {
-		errs["email"] = "Valid email is required."
-	}
-	if password != "" && password != "<nil>" && len(password) < 8 {
-		errs["password"] = "New password must be at least 8 characters."
-	}
+	name, email, password, errs := validateProfilePayload(payload)
 	if len(errs) > 0 {
 		return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
 	conn := db.From(r)
-	if password != "" && password != "<nil>" {
+	var exists int64
+	checkQ := fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE LOWER(%s) = LOWER($1) AND "id" != $2`,
+		quoteIdent(p.Auth.table()), quoteIdent(p.Auth.emailCol()))
+	if err := conn.QueryRowContext(r, checkQ, email, user.ID).Scan(&exists); err != nil {
+		return web.Fail(err)
+	}
+	if exists > 0 {
+		return web.JSON(map[string]any{"errors": map[string]string{"email": "This email is already registered."}}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	if password != "" {
 		hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 		if err != nil {
 			return web.Fail(err)
 		}
-		q := fmt.Sprintf(`UPDATE "%s" SET "%s" = $1, "%s" = $2, "%s" = $3, "updated_at" = $4 WHERE "id" = $5`,
-			p.Auth.table(), p.Auth.nameCol(), p.Auth.emailCol(), p.Auth.passCol())
+		q := fmt.Sprintf(`UPDATE %s SET %s = $1, %s = $2, %s = $3, "updated_at" = $4 WHERE "id" = $5`,
+			quoteIdent(p.Auth.table()), quoteIdent(p.Auth.nameCol()), quoteIdent(p.Auth.emailCol()), quoteIdent(p.Auth.passCol()))
 		if _, err := conn.ExecContext(r, q, name, email, string(hash), time.Now(), user.ID); err != nil {
 			return web.Fail(err)
 		}
 	} else {
-		q := fmt.Sprintf(`UPDATE "%s" SET "%s" = $1, "%s" = $2, "updated_at" = $3 WHERE "id" = $4`,
-			p.Auth.table(), p.Auth.nameCol(), p.Auth.emailCol())
+		q := fmt.Sprintf(`UPDATE %s SET %s = $1, %s = $2, "updated_at" = $3 WHERE "id" = $4`,
+			quoteIdent(p.Auth.table()), quoteIdent(p.Auth.nameCol()), quoteIdent(p.Auth.emailCol()))
 		if _, err := conn.ExecContext(r, q, name, email, time.Now(), user.ID); err != nil {
 			return web.Fail(err)
 		}

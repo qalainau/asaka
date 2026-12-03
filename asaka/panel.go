@@ -179,7 +179,7 @@ func (p *Panel) Mount(route *routing.Router) {
 		}
 	}
 	if !hasUploadServe {
-		route.Get("/uploads/asaka/{filename}", func(r *web.Request) *web.Response { return p.handleServeUpload(r) })
+		route.Get("/uploads/asaka/{filename}", p.withGuard(func(r *web.Request) *web.Response { return p.handleServeUpload(r) }))
 	}
 
 	// Database Notifications routes
@@ -331,9 +331,9 @@ func (p *Panel) appendTenantWhere(
 		return whereParts, args, argIdx
 	}
 	if tableAlias != "" {
-		whereParts = append(whereParts, fmt.Sprintf(`%s."%s" = $%d`, tableAlias, col, argIdx))
+		whereParts = append(whereParts, fmt.Sprintf(`%s.%s = $%d`, tableAlias, quoteIdent(col), argIdx))
 	} else {
-		whereParts = append(whereParts, fmt.Sprintf(`"%s" = $%d`, col, argIdx))
+		whereParts = append(whereParts, fmt.Sprintf(`%s = $%d`, quoteIdent(col), argIdx))
 	}
 	args = append(args, val)
 	return whereParts, args, argIdx + 1

@@ -271,7 +271,7 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		}
 	}
 
-	relationOptions := loadRelationOptions(r, conn, res)
+	relationOptions := p.loadRelationOptions(r, conn, res)
 	resolvedTabs := p.resolveTableTabs(r, conn, res)
 
 	var stats []StatCard
@@ -497,6 +497,19 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 		return web.Abort(http.StatusNotFound)
 	}
 
+	if res.Policy.CanUpdateRecord != nil {
+		existing, err := p.fetchRecordByID(r, res, id, res.SoftDeletes)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if existing == nil {
+			return web.Abort(http.StatusNotFound)
+		}
+		if !res.Policy.AllowsUpdateRecord(r, existing) {
+			return web.Abort(http.StatusForbidden)
+		}
+	}
+
 	var body struct {
 		Field string `json:"field"`
 		Value any    `json:"value"`
@@ -518,7 +531,15 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 		return web.Abort(http.StatusUnprocessableEntity)
 	}
 
-	dbVal, errMsg := validateFieldValue(*targetField, body.Value)
+	payload := map[string]any{body.Field: body.Value}
+	if res.Hooks.BeforeUpdate != nil {
+		payload, err = res.Hooks.BeforeUpdate(r, id, payload)
+		if err != nil {
+			return web.Fail(err)
+		}
+	}
+
+	dbVal, errMsg := validateFieldValue(*targetField, payload[body.Field])
 	if errMsg != "" {
 		return web.JSON(map[string]any{"error": errMsg}).WithStatus(http.StatusUnprocessableEntity)
 	}
@@ -540,9 +561,13 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 	args := []any{dbVal, time.Now(), id}
 	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 4)
 
-	sqlStr := fmt.Sprintf(`UPDATE "%s" SET "%s" = $1, "updated_at" = $2 WHERE %s`, res.Table, body.Field, strings.Join(whereParts, " AND "))
+	sqlStr := fmt.Sprintf(`UPDATE %s SET %s = $1, "updated_at" = $2 WHERE %s`, quoteIdent(res.Table), quoteIdent(body.Field), strings.Join(whereParts, " AND "))
 	if _, err := conn.ExecContext(r, sqlStr, args...); err != nil {
 		return web.Fail(err)
+	}
+
+	if res.Hooks.AfterUpdate != nil {
+		_ = res.Hooks.AfterUpdate(r, id, payload)
 	}
 
 	p.recordActivity(r, res.Slug, &id, "inline_updated", fmt.Sprintf("Inline updated %s #%d (%s)", res.SingularLabel, id, body.Field))
@@ -625,9 +650,39 @@ func (p *Panel) handleBulkDelete(r *web.Request, res *Resource) *web.Response {
 		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 	}
 
-	ph := make([]string, len(body.IDs))
-	args := make([]any, len(body.IDs))
-	for i, id := range body.IDs {
+	targetIDs := body.IDs
+	if res.Policy.CanDeleteRecord != nil {
+		allowedIDs := make([]int64, 0, len(targetIDs))
+		for _, id := range targetIDs {
+			existing, err := p.fetchRecordByID(r, res, id, res.SoftDeletes)
+			if err != nil {
+				return web.Fail(err)
+			}
+			if existing == nil {
+				continue
+			}
+			if !res.Policy.AllowsDeleteRecord(r, existing) {
+				return web.Abort(http.StatusForbidden)
+			}
+			allowedIDs = append(allowedIDs, id)
+		}
+		targetIDs = allowedIDs
+		if len(targetIDs) == 0 {
+			return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+		}
+	}
+
+	if res.Hooks.BeforeDelete != nil {
+		for _, id := range targetIDs {
+			if err := res.Hooks.BeforeDelete(r, id); err != nil {
+				return web.Fail(err)
+			}
+		}
+	}
+
+	ph := make([]string, len(targetIDs))
+	args := make([]any, len(targetIDs))
+	for i, id := range targetIDs {
 		ph[i] = fmt.Sprintf("$%d", i+1)
 		args[i] = id
 	}
@@ -637,17 +692,23 @@ func (p *Panel) handleBulkDelete(r *web.Request, res *Resource) *web.Response {
 	var sqlStr string
 	if res.SoftDeletes {
 		args = append(args, time.Now())
-		sqlStr = fmt.Sprintf(`UPDATE "%s" SET "deleted_at" = $%d, "updated_at" = $%d WHERE %s`, res.Table, len(args), len(args), strings.Join(whereParts, " AND "))
+		sqlStr = fmt.Sprintf(`UPDATE %s SET "deleted_at" = $%d, "updated_at" = $%d WHERE %s`, quoteIdent(res.Table), len(args), len(args), strings.Join(whereParts, " AND "))
 	} else {
-		sqlStr = fmt.Sprintf(`DELETE FROM "%s" WHERE %s`, res.Table, strings.Join(whereParts, " AND "))
+		sqlStr = fmt.Sprintf(`DELETE FROM %s WHERE %s`, quoteIdent(res.Table), strings.Join(whereParts, " AND "))
 	}
 	if _, err := db.From(r).ExecContext(r, sqlStr, args...); err != nil {
 		return web.Fail(err)
 	}
 
-	p.recordActivity(r, res.Slug, nil, "bulk_deleted", fmt.Sprintf("Bulk deleted %d %s(s)", len(body.IDs), res.SingularLabel))
+	if res.Hooks.AfterDelete != nil {
+		for _, id := range targetIDs {
+			_ = res.Hooks.AfterDelete(r, id)
+		}
+	}
 
-	r.Session().Flash("flash", fmt.Sprintf("Deleted %d %s(s).", len(body.IDs), res.SingularLabel))
+	p.recordActivity(r, res.Slug, nil, "bulk_deleted", fmt.Sprintf("Bulk deleted %d %s(s)", len(targetIDs), res.SingularLabel))
+
+	r.Session().Flash("flash", fmt.Sprintf("Deleted %d %s(s).", len(targetIDs), res.SingularLabel))
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 }
 
@@ -713,14 +774,53 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 		formData = cleaned
 	}
 
+	ids := body.IDs
+	if _, _, scoped := p.tenantScope(r, res); scoped && len(ids) > 0 {
+		ph := make([]string, len(ids))
+		args := make([]any, len(ids))
+		for i, id := range ids {
+			ph[i] = fmt.Sprintf("$%d", i+1)
+			args[i] = id
+		}
+		whereParts := []string{fmt.Sprintf(`"id" IN (%s)`, strings.Join(ph, ", "))}
+		if res.SoftDeletes {
+			whereParts = append(whereParts, `"deleted_at" IS NULL`)
+		}
+		whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, len(args)+1)
+		q := fmt.Sprintf(`SELECT "id" FROM %s WHERE %s`, quoteIdent(res.Table), strings.Join(whereParts, " AND "))
+		sqlRows, err := db.From(r).QueryContext(r, q, args...)
+		if err != nil {
+			return web.Fail(err)
+		}
+		allowed := make(map[int64]bool, len(ids))
+		for sqlRows.Next() {
+			var allowedID int64
+			if err := sqlRows.Scan(&allowedID); err == nil {
+				allowed[allowedID] = true
+			}
+		}
+		_ = sqlRows.Close()
+
+		filtered := make([]int64, 0, len(allowed))
+		for _, id := range ids {
+			if allowed[id] {
+				filtered = append(filtered, id)
+			}
+		}
+		ids = filtered
+		if !isHeader && len(ids) == 0 {
+			return web.Abort(http.StatusForbidden)
+		}
+	}
+
 	var (
 		msg string
 		err error
 	)
 	if action.RunWithForm != nil {
-		msg, err = action.RunWithForm(r, body.IDs, formData)
+		msg, err = action.RunWithForm(r, ids, formData)
 	} else {
-		msg, err = action.Run(r, body.IDs)
+		msg, err = action.Run(r, ids)
 	}
 	if err != nil {
 		return web.Fail(err)
@@ -729,13 +829,13 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 		if isHeader {
 			msg = fmt.Sprintf("Executed %s.", action.Label)
 		} else {
-			msg = fmt.Sprintf("Executed %s on %d %s(s).", action.Label, len(body.IDs), res.SingularLabel)
+			msg = fmt.Sprintf("Executed %s on %d %s(s).", action.Label, len(ids), res.SingularLabel)
 		}
 	}
 
 	var recID *int64
-	if len(body.IDs) == 1 {
-		idCopy := body.IDs[0]
+	if len(ids) == 1 {
+		idCopy := ids[0]
 		recID = &idCopy
 	}
 	p.recordActivity(r, res.Slug, recID, "action:"+action.Name, msg)
@@ -1046,16 +1146,38 @@ func (p *Panel) handleExportCSV(r *web.Request, res *Resource) *web.Response {
 		return web.Abort(http.StatusForbidden)
 	}
 
-	joins, _ := res.relationJoins()
+	joins, joinMap := res.relationJoins()
 	joinSQL := buildJoinSQL(joins)
 	selectCols := res.selectColumnsAliased(joins)
-	whereParts, args, _ := p.appendTenantWhere(r, res, "base", nil, nil, 1)
-	whereClause := ""
-	if len(whereParts) > 0 {
-		whereClause = " WHERE " + strings.Join(whereParts, " AND ")
+
+	whereParts := []string{"1=1"}
+	args := []any{}
+	argIdx := 1
+
+	whereParts, args, argIdx = p.appendTenantWhere(r, res, "base", whereParts, args, argIdx)
+	_, whereParts, args, argIdx = buildFilterWhere(res, r.URL.Query(), whereParts, args, argIdx)
+
+	search := strings.TrimSpace(r.URL.Query().Get("search"))
+	if search != "" {
+		var searchCols []string
+		for _, c := range res.Columns {
+			if c.Searchable {
+				if rj, ok := joinMap[c.Name]; ok {
+					searchCols = append(searchCols, fmt.Sprintf(`CAST(%s.%s AS TEXT) ILIKE $%d`, rj.alias, quoteIdent(rj.labelCol), argIdx))
+				} else {
+					searchCols = append(searchCols, fmt.Sprintf(`CAST(base.%s AS TEXT) ILIKE $%d`, quoteIdent(c.Name), argIdx))
+				}
+			}
+		}
+		if len(searchCols) > 0 {
+			whereParts = append(whereParts, "("+strings.Join(searchCols, " OR ")+")")
+			args = append(args, "%"+search+"%")
+			argIdx++
+		}
 	}
 
-	sqlStr := fmt.Sprintf(`SELECT %s FROM "%s" AS base%s%s ORDER BY base."id" DESC LIMIT 5000`, strings.Join(selectCols, ", "), res.Table, joinSQL, whereClause)
+	whereClause := " WHERE " + strings.Join(whereParts, " AND ")
+	sqlStr := fmt.Sprintf(`SELECT %s FROM %s AS base%s%s ORDER BY base."id" DESC LIMIT 5000`, strings.Join(selectCols, ", "), quoteIdent(res.Table), joinSQL, whereClause)
 	rows, err := queryRowsAsMaps(r, db.From(r), sqlStr, args...)
 	if err != nil {
 		return web.Fail(err)
@@ -1068,13 +1190,13 @@ func (p *Panel) handleExportCSV(r *web.Request, res *Resource) *web.Response {
 	headers := make([]string, 0, len(res.Columns)+1)
 	headers = append(headers, "ID")
 	for _, c := range res.Columns {
-		headers = append(headers, c.Label)
+		headers = append(headers, neutralizeCSVCell(c.Label))
 	}
 	_ = w.Write(headers)
 
 	for _, row := range rows {
 		line := make([]string, 0, len(res.Columns)+1)
-		line = append(line, fmt.Sprint(row["id"]))
+		line = append(line, neutralizeCSVCell(fmt.Sprint(row["id"])))
 		for _, c := range res.Columns {
 			var v any
 			if c.RelationTable != "" {
@@ -1085,7 +1207,7 @@ func (p *Panel) handleExportCSV(r *web.Request, res *Resource) *web.Response {
 			if v == nil {
 				line = append(line, "")
 			} else {
-				line = append(line, fmt.Sprint(v))
+				line = append(line, neutralizeCSVCell(fmt.Sprint(v)))
 			}
 		}
 		_ = w.Write(line)
@@ -1117,14 +1239,19 @@ func (res *Resource) selectColumnsAliased(joins []relationJoin) []string {
 	return cols
 }
 
-func loadRelationOptions(r *web.Request, conn *db.DB, res *Resource) map[string][]Option {
+func (p *Panel) loadRelationOptions(r *web.Request, conn *db.DB, res *Resource) map[string][]Option {
 	out := make(map[string][]Option)
 	for _, f := range res.EffectiveFields() {
 		if f.RelationTable == "" || f.RelationLabelCol == "" {
 			continue
 		}
-		q := fmt.Sprintf(`SELECT "id", "%s" FROM "%s" ORDER BY "%s" ASC LIMIT 500`, f.RelationLabelCol, f.RelationTable, f.RelationLabelCol)
-		sqlRows, err := conn.QueryContext(r, q)
+		whereParts, args, _ := p.appendTenantWhere(r, res, "", nil, nil, 1)
+		whereClause := ""
+		if len(whereParts) > 0 {
+			whereClause = " WHERE " + strings.Join(whereParts, " AND ")
+		}
+		q := fmt.Sprintf(`SELECT "id", %s FROM %s%s ORDER BY %s ASC LIMIT 500`, quoteIdent(f.RelationLabelCol), quoteIdent(f.RelationTable), whereClause, quoteIdent(f.RelationLabelCol))
+		sqlRows, err := conn.QueryContext(r, q, args...)
 		if err != nil {
 			continue
 		}
@@ -1643,11 +1770,8 @@ func extractFieldValuesForOp(res *Resource, payload map[string]any, op string) (
 	return cols, placeholders, vals, errs
 }
 
-func (p *Panel) checkUnique(ctx context.Context, conn *db.DB, res *Resource, col string, val any, excludeID int64) (bool, error) {
-	if val == nil || strings.TrimSpace(fmt.Sprint(val)) == "" {
-		return false, nil
-	}
-	whereParts := []string{fmt.Sprintf(`"%s" = $1`, col)}
+func (p *Panel) buildCheckUniqueQuery(ctx context.Context, res *Resource, col string, val any, excludeID int64) (string, []any) {
+	whereParts := []string{fmt.Sprintf(`%s = $1`, quoteIdent(col))}
 	args := []any{val}
 	argIdx := 2
 	if excludeID > 0 {
@@ -1655,9 +1779,20 @@ func (p *Panel) checkUnique(ctx context.Context, conn *db.DB, res *Resource, col
 		args = append(args, excludeID)
 		argIdx++
 	}
+	if res.SoftDeletes {
+		whereParts = append(whereParts, `"deleted_at" IS NULL`)
+	}
 	whereParts, args, _ = p.appendTenantWhere(ctx, res, "", whereParts, args, argIdx)
 
-	q := fmt.Sprintf(`SELECT EXISTS(SELECT 1 FROM "%s" WHERE %s)`, res.Table, strings.Join(whereParts, " AND "))
+	q := fmt.Sprintf(`SELECT EXISTS(SELECT 1 FROM %s WHERE %s)`, quoteIdent(res.Table), strings.Join(whereParts, " AND "))
+	return q, args
+}
+
+func (p *Panel) checkUnique(ctx context.Context, conn *db.DB, res *Resource, col string, val any, excludeID int64) (bool, error) {
+	if val == nil || strings.TrimSpace(fmt.Sprint(val)) == "" {
+		return false, nil
+	}
+	q, args := p.buildCheckUniqueQuery(ctx, res, col, val, excludeID)
 	var exists bool
 	if err := conn.QueryRowContext(ctx, q, args...).Scan(&exists); err != nil {
 		return false, err
@@ -1823,6 +1958,9 @@ func (p *Panel) handleGlobalSearch(r *web.Request) *web.Response {
 
 			whereParts := []string{"(" + strings.Join(searchCols, " OR ") + ")"}
 			args := []any{pattern}
+			if res.SoftDeletes {
+				whereParts = append(whereParts, `base."deleted_at" IS NULL`)
+			}
 			whereParts, args, _ = p.appendTenantWhere(r, res, "base", whereParts, args, 2)
 
 			selectCols := res.selectColumnsAliased(joins)
