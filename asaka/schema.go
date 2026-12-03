@@ -59,6 +59,7 @@ type Column struct {
 	Searchable       bool              `json:"searchable"`
 	Editable         bool              `json:"editable,omitempty"`
 	Align            string            `json:"align,omitempty"`
+	Summarize        string            `json:"summarize,omitempty"` // sum, avg
 	Colors           map[string]string `json:"colors,omitempty"`
 	Labels           map[string]string `json:"labels,omitempty"`
 	RelationTable    string            `json:"relation_table,omitempty"`
@@ -114,15 +115,43 @@ func (c Column) MakeEditable() Column {
 	return c
 }
 
-// Filter defines a dropdown/pill filter above the table.
+func (c Column) SummarizeSum() Column {
+	c.Summarize = "sum"
+	return c
+}
+
+func (c Column) SummarizeAvg() Column {
+	c.Summarize = "avg"
+	return c
+}
+
+// Action defines a custom row or bulk action button.
+type Action struct {
+	Name           string                                               `json:"name"`
+	Label          string                                               `json:"label"`
+	Tone           string                                               `json:"tone,omitempty"` // default, emerald, sky, amber, rose
+	ConfirmMessage string                                               `json:"confirm_message,omitempty"`
+	Run            func(ctx context.Context, ids []int64) (string, error) `json:"-"`
+}
+
+// Filter defines a dropdown, date range, or number range filter above the table.
 type Filter struct {
 	Name    string   `json:"name"`
 	Label   string   `json:"label"`
-	Options []Option `json:"options"`
+	Type    string   `json:"type,omitempty"` // select (default), date_range, number_range
+	Options []Option `json:"options,omitempty"`
 }
 
 func SelectFilter(name, label string, options []Option) Filter {
-	return Filter{Name: name, Label: label, Options: options}
+	return Filter{Name: name, Label: label, Type: "select", Options: options}
+}
+
+func DateRangeFilter(name, label string) Filter {
+	return Filter{Name: name, Label: label, Type: "date_range"}
+}
+
+func NumberRangeFilter(name, label string) Filter {
+	return Filter{Name: name, Label: label, Type: "number_range"}
 }
 
 // Field defines a form input for create/edit modals.
@@ -266,6 +295,8 @@ type Resource struct {
 	Columns       []Column
 	Filters       []Filter
 	Fields        []Field
+	RowActions    []Action
+	BulkActions   []Action
 	Relations     []RelationTab
 	Stats         func(ctx context.Context) ([]StatCard, error)
 }

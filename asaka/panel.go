@@ -12,12 +12,13 @@ import (
 
 // Panel holds registered admin resources and mounts their routes.
 type Panel struct {
-	Title          string
-	Prefix         string
-	Resources      []*Resource
-	Guard          func(*web.Request) *web.Response
-	TenantColumn   string
-	TenantResolver func(context.Context) (any, bool)
+	Title             string
+	Prefix            string
+	Resources         []*Resource
+	Guard             func(*web.Request) *web.Response
+	TenantColumn      string
+	TenantResolver    func(context.Context) (any, bool)
+	EnableActivityLog bool
 }
 
 func New(title, prefix string) *Panel {
@@ -68,6 +69,8 @@ func (p *Panel) Mount(route *routing.Router) {
 		base := fmt.Sprintf("%s/%s", p.Prefix, res.Slug)
 		route.Get(base, p.withGuard(func(r *web.Request) *web.Response { return p.handleIndex(r, res) }))
 		route.Get(base+"/export.csv", p.withGuard(func(r *web.Request) *web.Response { return p.handleExportCSV(r, res) }))
+		route.Post(base+"/import.csv", p.withGuard(func(r *web.Request) *web.Response { return p.handleImportCSV(r, res) }))
+		route.Post(base+"/actions/{action}", p.withGuard(func(r *web.Request) *web.Response { return p.handleAction(r, res) }))
 		route.Post(base, p.withGuard(func(r *web.Request) *web.Response { return p.handleStore(r, res) }))
 		route.Put(base+"/{id}", p.withGuard(func(r *web.Request) *web.Response { return p.handleUpdate(r, res) }))
 		route.Patch(base+"/{id}/inline", p.withGuard(func(r *web.Request) *web.Response { return p.handleInlineUpdate(r, res) }))

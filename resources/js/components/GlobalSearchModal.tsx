@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { Building2, CornerDownLeft, Search, ShoppingCart, X, Zap } from 'lucide-react';
+import { Activity, Building2, CornerDownLeft, Search, ShoppingCart, X, Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 type SearchItem = {
@@ -33,6 +33,7 @@ type Props = {
 
 function GroupIcon({ name, className = 'h-3.5 w-3.5' }: { name: string; className?: string }) {
     if (name === 'building') return <Building2 className={className} />;
+    if (name === 'activity') return <Activity className={className} />;
     return <ShoppingCart className={className} />;
 }
 

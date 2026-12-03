@@ -1,5 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
+    Activity,
     ArrowDown,
     ArrowUp,
     ArrowUpDown,
@@ -17,6 +18,7 @@ import {
     Sparkles,
     Sun,
     Trash2,
+    Upload,
     X,
     Zap,
 } from 'lucide-react';
@@ -39,16 +41,25 @@ type Column = {
     searchable: boolean;
     editable?: boolean;
     align?: string;
+    summarize?: 'sum' | 'avg';
     colors?: Record<string, string>;
     labels?: Record<string, string>;
     relation_table?: string;
     relation_label_col?: string;
 };
 
+type Action = {
+    name: string;
+    label: string;
+    tone?: 'default' | 'emerald' | 'sky' | 'amber' | 'rose';
+    confirm_message?: string;
+};
+
 type Filter = {
     name: string;
     label: string;
-    options: Option[];
+    type?: 'select' | 'date_range' | 'number_range';
+    options?: Option[];
 };
 
 type Field = {
@@ -111,10 +122,13 @@ type Props = {
         columns: Column[];
         filters: Filter[];
         fields: Field[];
+        row_actions?: Action[];
+        bulk_actions?: Action[];
         relations?: RelationTab[];
     };
     relationOptions?: Record<string, Option[]>;
     stats?: StatCard[];
+    summaries?: Record<string, number>;
     records: Record<string, unknown>[];
     serverMs?: number;
     meta: {
@@ -151,8 +165,27 @@ const STAT_ACCENT: Record<string, string> = {
     default: 'text-slate-900 dark:text-white',
 };
 
+const ROW_ACTION_CLASSES: Record<string, string> = {
+    emerald:
+        'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60',
+    sky: 'border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60',
+    amber: 'border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-900/60',
+    rose: 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300 dark:hover:bg-rose-900/60',
+    default:
+        'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700',
+};
+
+const BULK_ACTION_CLASSES: Record<string, string> = {
+    emerald: 'bg-emerald-600 text-white hover:bg-emerald-500',
+    sky: 'bg-sky-600 text-white hover:bg-sky-500',
+    amber: 'bg-amber-600 text-white hover:bg-amber-500',
+    rose: 'bg-rose-600 text-white hover:bg-rose-500',
+    default: 'bg-slate-700 text-white hover:bg-slate-600',
+};
+
 function NavIcon({ name, className = 'h-4 w-4' }: { name: string; className?: string }) {
     if (name === 'building') return <Building2 className={className} />;
+    if (name === 'activity') return <Activity className={className} />;
     return <ShoppingCart className={className} />;
 }
 
@@ -175,6 +208,7 @@ export default function ResourceIndex({
     schema,
     relationOptions = {},
     stats = [],
+    summaries = {},
     records,
     serverMs = 0,
     meta,
@@ -202,6 +236,12 @@ export default function ResourceIndex({
     const [formValues, setFormValues] = useState<Record<string, string | number>>({});
     const [formErrors, setFormErrors] = useState<Record<string, string>>({});
     const [submitting, setSubmitting] = useState(false);
+    const [importOpen, setImportOpen] = useState(false);
+    const [importFile, setImportFile] = useState<File | null>(null);
+    const [importText, setImportText] = useState('');
+    const [importing, setImporting] = useState(false);
+    const [rangeDraft, setRangeDraft] = useState<Record<string, string>>(() => ({ ...(query.filters || {}) }));
+    const rangeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [toast, setToast] = useState<string | null>(flash ?? null);
     const [darkMode, setDarkMode] = useState(() =>
         typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : false,
@@ -273,13 +313,20 @@ export default function ResourceIndex({
     }, [schema.slug, query.search, meta.current_page]);
 
     useEffect(() => {
-        if (!drawerOpen) return;
+        setRangeDraft({ ...(query.filters || {}) });
+    }, [schema.slug, query.filters]);
+
+    useEffect(() => {
+        if (!drawerOpen && !importOpen) return;
         const onKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') setDrawerOpen(false);
+            if (e.key === 'Escape') {
+                setDrawerOpen(false);
+                setImportOpen(false);
+            }
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [drawerOpen]);
+    }, [drawerOpen, importOpen]);
 
     useEffect(() => {
         if (!flash) return;
@@ -551,6 +598,143 @@ export default function ResourceIndex({
         );
     }
 
+    function handleCustomAction(action: Action, ids: number[]) {
+        if (ids.length === 0) return;
+        if (action.confirm_message && !window.confirm(tLabel(action.confirm_message))) return;
+        router.post(
+            `${baseUrl}/actions/${action.name}`,
+            { ids },
+            {
+                preserveScroll: true,
+                onSuccess: () => setSelectedIds([]),
+            },
+        );
+    }
+
+    function handleRangeChange(filterKey: string, value: string, debounceMs = 0) {
+        setRangeDraft((prev) => ({ ...prev, [filterKey]: value }));
+        if (rangeTimerRef.current) {
+            clearTimeout(rangeTimerRef.current);
+            rangeTimerRef.current = null;
+        }
+        const apply = () => {
+            visitWithParams({ [`filter_${filterKey}`]: value.trim(), page: 1 });
+        };
+        if (debounceMs > 0) {
+            rangeTimerRef.current = setTimeout(apply, debounceMs);
+        } else {
+            apply();
+        }
+    }
+
+    const selectFilters = useMemo(
+        () => schema.filters.filter((f) => !f.type || f.type === 'select'),
+        [schema.filters],
+    );
+    const rangeFilters = useMemo(
+        () => schema.filters.filter((f) => f.type === 'date_range' || f.type === 'number_range'),
+        [schema.filters],
+    );
+
+    const hasActiveRangeFilters = useMemo(
+        () =>
+            rangeFilters.some((f) =>
+                f.type === 'date_range'
+                    ? Boolean(rangeDraft[`${f.name}_from`] || rangeDraft[`${f.name}_to`])
+                    : Boolean(rangeDraft[`${f.name}_min`] || rangeDraft[`${f.name}_max`]),
+            ),
+        [rangeFilters, rangeDraft],
+    );
+
+    function clearRangeFilters() {
+        const overrides: Record<string, string | number | undefined> = { page: 1 };
+        const nextDraft = { ...rangeDraft };
+        for (const f of rangeFilters) {
+            if (f.type === 'date_range') {
+                overrides[`filter_${f.name}_from`] = '';
+                overrides[`filter_${f.name}_to`] = '';
+                delete nextDraft[`${f.name}_from`];
+                delete nextDraft[`${f.name}_to`];
+            } else {
+                overrides[`filter_${f.name}_min`] = '';
+                overrides[`filter_${f.name}_max`] = '';
+                delete nextDraft[`${f.name}_min`];
+                delete nextDraft[`${f.name}_max`];
+            }
+        }
+        setRangeDraft(nextDraft);
+        visitWithParams(overrides);
+    }
+
+    const sampleCsv = useMemo(() => {
+        if (!schema.fields || schema.fields.length === 0) return '';
+        const headers = schema.fields.map((f) => f.name);
+        const sampleRow = schema.fields.map((f) => {
+            if (f.type === 'belongs_to') {
+                const opts = relationOptions[f.name] ?? [];
+                return opts.length > 0 ? opts[0].value : '1';
+            }
+            if (f.type === 'select') {
+                return f.options && f.options.length > 0 ? f.options[0].value : '';
+            }
+            if (f.type === 'number') {
+                return String(f.default ?? 2500);
+            }
+            if (f.type === 'date') {
+                return String(f.default ?? '2026-12-25');
+            }
+            if (f.type === 'email') {
+                return `import-${Math.floor(Math.random() * 9000 + 1000)}@example.com`;
+            }
+            if (f.name === 'order_number') {
+                return `ORD-2026-IMP-${Math.floor(Math.random() * 900 + 100)}`;
+            }
+            return f.placeholder || `Sample ${f.label}`;
+        });
+        const escapeCell = (s: string) => (s.includes(',') || s.includes('"') ? `"${s.replaceAll('"', '""')}"` : s);
+        return `${headers.join(',')}\n${sampleRow.map(escapeCell).join(',')}`;
+    }, [schema.fields, relationOptions]);
+
+    function handleImportSubmit(e: React.FormEvent) {
+        e.preventDefault();
+        if (!importFile && !importText.trim()) return;
+        setImporting(true);
+
+        if (importFile) {
+            const fd = new FormData();
+            fd.append('file', importFile);
+            router.post(`${baseUrl}/import.csv`, fd, {
+                forceFormData: true,
+                preserveScroll: true,
+                onSuccess: () => {
+                    setImportOpen(false);
+                    setImportFile(null);
+                    setImportText('');
+                    setImporting(false);
+                },
+                onFinish: () => setImporting(false),
+            });
+        } else {
+            router.post(
+                `${baseUrl}/import.csv`,
+                { csv: importText },
+                {
+                    preserveScroll: true,
+                    onSuccess: () => {
+                        setImportOpen(false);
+                        setImportText('');
+                        setImporting(false);
+                    },
+                    onFinish: () => setImporting(false),
+                },
+            );
+        }
+    }
+
+    const rowActions = schema.row_actions ?? [];
+    const bulkActions = schema.bulk_actions ?? [];
+    const hasCheckboxes = permissions.delete || (permissions.update && bulkActions.length > 0);
+    const hasSummaries = Object.keys(summaries).length > 0;
     const allRowIds = records.map((r) => Number(r.id));
     const allSelected = allRowIds.length > 0 && allRowIds.every((id) => selectedIds.includes(id));
 
@@ -691,6 +875,20 @@ export default function ResourceIndex({
                             {permissions.create && (
                                 <button
                                     type="button"
+                                    onClick={() => {
+                                        setImportFile(null);
+                                        setImportText('');
+                                        setImportOpen(true);
+                                    }}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                                >
+                                    <Upload className="h-4 w-4" />
+                                    {t('importCsv')}
+                                </button>
+                            )}
+                            {permissions.create && (
+                                <button
+                                    type="button"
                                     onClick={openCreate}
                                     className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-cyan-500"
                                 >
@@ -755,7 +953,7 @@ export default function ResourceIndex({
                                         />
                                     </form>
 
-                                    {schema.filters.map((f) => (
+                                    {selectFilters.map((f) => (
                                         <select
                                             key={f.name}
                                             value={query.filters?.[f.name] ?? ''}
@@ -765,7 +963,7 @@ export default function ResourceIndex({
                                             className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                         >
                                             <option value="">{t('filterAll', { label: tLabel(f.label) })}</option>
-                                            {f.options.map((opt) => (
+                                            {(f.options ?? []).map((opt) => (
                                                 <option key={opt.value} value={opt.value}>
                                                     {tLabel(opt.label)}
                                                 </option>
@@ -791,24 +989,116 @@ export default function ResourceIndex({
                                     </div>
                                 </div>
 
-                                {permissions.delete && selectedIds.length > 0 && (
-                                    <button
-                                        type="button"
-                                        onClick={handleBulkDelete}
-                                        className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
-                                    >
-                                        <Trash2 className="h-3.5 w-3.5" />
-                                        {t('deleteSelected', { count: selectedIds.length })}
-                                    </button>
+                                {selectedIds.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        {permissions.update &&
+                                            bulkActions.map((act) => (
+                                                <button
+                                                    key={act.name}
+                                                    type="button"
+                                                    onClick={() => handleCustomAction(act, selectedIds)}
+                                                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold shadow-xs transition ${
+                                                        BULK_ACTION_CLASSES[act.tone ?? 'default'] ??
+                                                        BULK_ACTION_CLASSES.default
+                                                    }`}
+                                                >
+                                                    {tLabel(act.label)} ({selectedIds.length})
+                                                </button>
+                                            ))}
+                                        {permissions.delete && (
+                                            <button
+                                                type="button"
+                                                onClick={handleBulkDelete}
+                                                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
+                                            >
+                                                <Trash2 className="h-3.5 w-3.5" />
+                                                {t('deleteSelected', { count: selectedIds.length })}
+                                            </button>
+                                        )}
+                                    </div>
                                 )}
                             </div>
+
+                            {/* Range Filters Bar */}
+                            {rangeFilters.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50/60 px-4 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-800/30">
+                                    {rangeFilters.map((f) => {
+                                        if (f.type === 'date_range') {
+                                            return (
+                                                <div key={f.name} className="flex items-center gap-1.5">
+                                                    <span className="font-semibold text-slate-500 dark:text-slate-400">
+                                                        {tLabel(f.label)}:
+                                                    </span>
+                                                    <input
+                                                        type="date"
+                                                        aria-label={`${f.label} ${t('from')}`}
+                                                        value={rangeDraft[`${f.name}_from`] ?? ''}
+                                                        onChange={(e) =>
+                                                            handleRangeChange(`${f.name}_from`, e.target.value)
+                                                        }
+                                                        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                                    />
+                                                    <span className="text-slate-400">–</span>
+                                                    <input
+                                                        type="date"
+                                                        aria-label={`${f.label} ${t('to')}`}
+                                                        value={rangeDraft[`${f.name}_to`] ?? ''}
+                                                        onChange={(e) =>
+                                                            handleRangeChange(`${f.name}_to`, e.target.value)
+                                                        }
+                                                        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                                    />
+                                                </div>
+                                            );
+                                        }
+                                        return (
+                                            <div key={f.name} className="flex items-center gap-1.5">
+                                                <span className="font-semibold text-slate-500 dark:text-slate-400">
+                                                    {tLabel(f.label)}:
+                                                </span>
+                                                <input
+                                                    type="number"
+                                                    placeholder={t('min')}
+                                                    aria-label={`${f.label} ${t('min')}`}
+                                                    value={rangeDraft[`${f.name}_min`] ?? ''}
+                                                    onChange={(e) =>
+                                                        handleRangeChange(`${f.name}_min`, e.target.value, 300)
+                                                    }
+                                                    className="w-24 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                                />
+                                                <span className="text-slate-400">–</span>
+                                                <input
+                                                    type="number"
+                                                    placeholder={t('max')}
+                                                    aria-label={`${f.label} ${t('max')}`}
+                                                    value={rangeDraft[`${f.name}_max`] ?? ''}
+                                                    onChange={(e) =>
+                                                        handleRangeChange(`${f.name}_max`, e.target.value, 300)
+                                                    }
+                                                    className="w-24 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                                />
+                                            </div>
+                                        );
+                                    })}
+                                    {hasActiveRangeFilters && (
+                                        <button
+                                            type="button"
+                                            onClick={clearRangeFilters}
+                                            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                                        >
+                                            <X className="h-3 w-3" />
+                                            {t('clearFilters')}
+                                        </button>
+                                    )}
+                                </div>
+                            )}
 
                             {/* Table */}
                             <div className="overflow-x-auto">
                                 <table className="w-full border-collapse text-left text-sm">
                                     <thead>
                                         <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-800/50">
-                                            {permissions.delete && (
+                                            {hasCheckboxes && (
                                                 <th className="w-10 px-4 py-3">
                                                     <input
                                                         type="checkbox"
@@ -858,7 +1148,7 @@ export default function ResourceIndex({
                                                 <td
                                                     colSpan={
                                                         schema.columns.length +
-                                                        (permissions.delete ? 1 : 0) +
+                                                        (hasCheckboxes ? 1 : 0) +
                                                         (permissions.update || permissions.delete ? 1 : 0)
                                                     }
                                                     className="px-4 py-12 text-center text-slate-400"
@@ -876,7 +1166,7 @@ export default function ResourceIndex({
                                                         onClick={permissions.update ? () => openEdit(row) : undefined}
                                                         className={`${permissions.update ? 'cursor-pointer ' : ''}transition hover:bg-cyan-50/50 dark:hover:bg-slate-800/60`}
                                                     >
-                                                        {permissions.delete && (
+                                                        {hasCheckboxes && (
                                                             <td
                                                                 className="px-4 py-3"
                                                                 onClick={(e) => e.stopPropagation()}
@@ -1111,6 +1401,23 @@ export default function ResourceIndex({
                                                                 onClick={(e) => e.stopPropagation()}
                                                             >
                                                                 <div className="inline-flex items-center gap-1">
+                                                                    {permissions.update &&
+                                                                        rowActions.map((act) => (
+                                                                            <button
+                                                                                key={act.name}
+                                                                                type="button"
+                                                                                onClick={() =>
+                                                                                    handleCustomAction(act, [id])
+                                                                                }
+                                                                                className={`rounded-md border px-2 py-1 text-xs font-semibold whitespace-nowrap transition ${
+                                                                                    ROW_ACTION_CLASSES[
+                                                                                        act.tone ?? 'default'
+                                                                                    ] ?? ROW_ACTION_CLASSES.default
+                                                                                }`}
+                                                                            >
+                                                                                {tLabel(act.label)}
+                                                                            </button>
+                                                                        ))}
                                                                     {permissions.update && (
                                                                         <button
                                                                             type="button"
@@ -1139,6 +1446,57 @@ export default function ResourceIndex({
                                             })
                                         )}
                                     </tbody>
+                                    {hasSummaries && (
+                                        <tfoot>
+                                            <tr className="border-t-2 border-slate-200 bg-slate-50/90 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200">
+                                                {hasCheckboxes && <td className="px-4 py-3" />}
+                                                {schema.columns.map((col, idx) => {
+                                                    const hasVal = Object.prototype.hasOwnProperty.call(
+                                                        summaries,
+                                                        col.name,
+                                                    );
+                                                    if (hasVal) {
+                                                        const numVal = summaries[col.name] ?? 0;
+                                                        const formatted =
+                                                            col.type === 'money'
+                                                                ? formatMoney(Math.round(numVal))
+                                                                : numVal.toLocaleString('en-US', {
+                                                                      maximumFractionDigits: 2,
+                                                                  });
+                                                        return (
+                                                            <td
+                                                                key={col.name}
+                                                                className={`px-4 py-3 font-mono tabular-nums ${
+                                                                    col.align === 'right' ? 'text-right' : ''
+                                                                }`}
+                                                            >
+                                                                <span className="mr-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                                                                    {col.summarize === 'avg'
+                                                                        ? t('summaryAvg')
+                                                                        : t('summaryTotal')}
+                                                                </span>
+                                                                <span className="text-emerald-700 dark:text-emerald-300">
+                                                                    {formatted}
+                                                                </span>
+                                                            </td>
+                                                        );
+                                                    }
+                                                    return (
+                                                        <td key={col.name} className="px-4 py-3">
+                                                            {idx === 0 ? (
+                                                                <span className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+                                                                    {t('summaryTotal')} ({meta.total.toLocaleString('en-US')})
+                                                                </span>
+                                                            ) : null}
+                                                        </td>
+                                                    );
+                                                })}
+                                                {(permissions.update || permissions.delete) && (
+                                                    <td className="px-4 py-3" />
+                                                )}
+                                            </tr>
+                                        </tfoot>
+                                    )}
                                 </table>
                             </div>
 
@@ -1486,6 +1844,105 @@ export default function ResourceIndex({
                                 );
                             })()
                         )}
+                    </div>
+                </div>
+            )}
+
+            {/* CSV Import Modal */}
+            {importOpen && (
+                <div
+                    onClick={() => setImportOpen(false)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+                    >
+                        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 dark:border-slate-800">
+                            <div>
+                                <h2 className="text-lg font-bold">
+                                    {t('importCsvTitle', { label: tLabel(schema.label) })}
+                                </h2>
+                                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                                    {t('importCsvSubtitle')}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setImportOpen(false)}
+                                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                            >
+                                <X className="h-5 w-5" />
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleImportSubmit} className="space-y-4 overflow-y-auto p-6">
+                            <div>
+                                <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                    {t('importCsvFileLabel')}
+                                </label>
+                                <input
+                                    type="file"
+                                    accept=".csv,text/csv"
+                                    onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
+                                    className="block w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-cyan-600 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white hover:file:bg-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                    {t('importCsvPasteLabel')}
+                                </label>
+                                <textarea
+                                    rows={5}
+                                    value={importText}
+                                    onChange={(e) => setImportText(e.target.value)}
+                                    placeholder={t('importCsvPastePlaceholder')}
+                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                />
+                            </div>
+
+                            {sampleCsv && (
+                                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-800/50">
+                                    <div className="mb-1.5 flex items-center justify-between">
+                                        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                            {t('importCsvSampleLabel', { label: tLabel(schema.label) })}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setImportFile(null);
+                                                setImportText(sampleCsv);
+                                            }}
+                                            className="rounded-md bg-cyan-500/12 px-2 py-0.5 text-[11px] font-semibold text-cyan-700 hover:bg-cyan-500/20 dark:text-cyan-300"
+                                        >
+                                            {t('importCsvUseSample')}
+                                        </button>
+                                    </div>
+                                    <pre className="overflow-x-auto font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                                        {sampleCsv}
+                                    </pre>
+                                </div>
+                            )}
+
+                            <div className="flex items-center justify-end gap-2.5 border-t border-slate-200 pt-4 dark:border-slate-800">
+                                <button
+                                    type="button"
+                                    onClick={() => setImportOpen(false)}
+                                    className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                                >
+                                    {t('cancel')}
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={importing || (!importFile && !importText.trim())}
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-5 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
+                                >
+                                    <Upload className="h-4 w-4" />
+                                    {importing ? t('importing') : t('importCsvSubmit')}
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             )}

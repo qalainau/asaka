@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -27,6 +28,8 @@ type ResourceSchema struct {
 	Columns       []Column      `json:"columns"`
 	Filters       []Filter      `json:"filters"`
 	Fields        []Field       `json:"fields"`
+	RowActions    []Action      `json:"row_actions,omitempty"`
+	BulkActions   []Action      `json:"bulk_actions,omitempty"`
 	Relations     []RelationTab `json:"relations,omitempty"`
 }
 
@@ -111,7 +114,6 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	joins, joinMap := res.relationJoins()
 	joinSQL := buildJoinSQL(joins)
 
-	activeFilters := make(map[string]string)
 	whereParts := []string{"1=1"}
 	args := []any{}
 	argIdx := 1
@@ -119,16 +121,8 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	// Multi-tenant scoping
 	whereParts, args, argIdx = p.appendTenantWhere(r, res, "base", whereParts, args, argIdx)
 
-	// Whitelist filters
-	for _, f := range res.Filters {
-		val := strings.TrimSpace(r.URL.Query().Get("filter_" + f.Name))
-		if val != "" {
-			activeFilters[f.Name] = val
-			whereParts = append(whereParts, fmt.Sprintf(`base."%s" = $%d`, f.Name, argIdx))
-			args = append(args, val)
-			argIdx++
-		}
-	}
+	// Whitelist filters (select, date_range, number_range)
+	activeFilters, whereParts, args, argIdx := buildFilterWhere(res, r.URL.Query(), whereParts, args, argIdx)
 
 	// Search across searchable columns (PostgreSQL ILIKE)
 	if search != "" {
@@ -160,6 +154,34 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	countSQL := fmt.Sprintf(`SELECT COUNT(*) FROM "%s" AS base%s WHERE %s`, res.Table, countJoinSQL, whereSQL)
 	if err := conn.QueryRowContext(r, countSQL, args...).Scan(&total); err != nil {
 		return web.Fail(err)
+	}
+
+	// Compute filtered column summaries (SUM / AVG) in PostgreSQL
+	summaries := make(map[string]float64)
+	var sumExprs []string
+	var sumCols []string
+	for _, c := range res.Columns {
+		switch strings.ToLower(c.Summarize) {
+		case "sum":
+			sumExprs = append(sumExprs, fmt.Sprintf(`COALESCE(SUM(base."%s"), 0)::float8`, c.Name))
+			sumCols = append(sumCols, c.Name)
+		case "avg":
+			sumExprs = append(sumExprs, fmt.Sprintf(`COALESCE(AVG(base."%s"), 0)::float8`, c.Name))
+			sumCols = append(sumCols, c.Name)
+		}
+	}
+	if len(sumExprs) > 0 {
+		sumSQL := fmt.Sprintf(`SELECT %s FROM "%s" AS base%s WHERE %s`, strings.Join(sumExprs, ", "), res.Table, countJoinSQL, whereSQL)
+		vals := make([]float64, len(sumCols))
+		ptrs := make([]any, len(sumCols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := conn.QueryRowContext(r, sumSQL, args...).Scan(ptrs...); err == nil {
+			for i, colName := range sumCols {
+				summaries[colName] = vals[i]
+			}
+		}
 	}
 
 	selectCols := res.selectColumnsAliased(joins)
@@ -215,10 +237,13 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 			Columns:       res.Columns,
 			Filters:       res.Filters,
 			Fields:        res.Fields,
+			RowActions:    res.RowActions,
+			BulkActions:   res.BulkActions,
 			Relations:     res.Relations,
 		},
 		"relationOptions": relationOptions,
 		"stats":           stats,
+		"summaries":       summaries,
 		"records":         rows,
 		"serverMs":        serverMs,
 		"meta": map[string]any{
@@ -283,11 +308,19 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 	vals = append(vals, now, now)
 
 	sqlStr := fmt.Sprintf(
-		`INSERT INTO "%s" (%s) VALUES (%s)`,
+		`INSERT INTO "%s" (%s) VALUES (%s) RETURNING "id"`,
 		res.Table, strings.Join(cols, ", "), strings.Join(placeholders, ", "),
 	)
-	if _, err := conn.ExecContext(r, sqlStr, vals...); err != nil {
+	var insertedID int64
+	if err := conn.QueryRowContext(r, sqlStr, vals...).Scan(&insertedID); err != nil {
 		return web.Fail(err)
+	}
+
+	if insertedID > 0 {
+		idCopy := insertedID
+		p.recordActivity(r, res.Slug, &idCopy, "created", fmt.Sprintf("Created %s #%d", res.SingularLabel, insertedID))
+	} else {
+		p.recordActivity(r, res.Slug, nil, "created", fmt.Sprintf("Created %s", res.SingularLabel))
 	}
 
 	r.Session().Flash("flash", fmt.Sprintf("Created %s successfully.", res.SingularLabel))
@@ -338,6 +371,8 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 	if _, err := conn.ExecContext(r, sqlStr, vals...); err != nil {
 		return web.Fail(err)
 	}
+
+	p.recordActivity(r, res.Slug, &id, "updated", fmt.Sprintf("Updated %s #%d", res.SingularLabel, id))
 
 	r.Session().Flash("flash", fmt.Sprintf("Updated %s #%d.", res.SingularLabel, id))
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
@@ -400,6 +435,8 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 	if _, err := conn.ExecContext(r, sqlStr, args...); err != nil {
 		return web.Fail(err)
 	}
+
+	p.recordActivity(r, res.Slug, &id, "inline_updated", fmt.Sprintf("Inline updated %s #%d (%s)", res.SingularLabel, id, body.Field))
 
 	ms := float64(time.Since(started).Microseconds()) / 1000.0
 	return web.JSON(map[string]any{"ok": true, "server_ms": ms})
@@ -484,6 +521,8 @@ func (p *Panel) handleDestroy(r *web.Request, res *Resource) *web.Response {
 		return web.Fail(err)
 	}
 
+	p.recordActivity(r, res.Slug, &id, "deleted", fmt.Sprintf("Deleted %s #%d", res.SingularLabel, id))
+
 	r.Session().Flash("flash", fmt.Sprintf("Deleted %s #%d.", res.SingularLabel, id))
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 }
@@ -519,8 +558,325 @@ func (p *Panel) handleBulkDelete(r *web.Request, res *Resource) *web.Response {
 		return web.Fail(err)
 	}
 
+	p.recordActivity(r, res.Slug, nil, "bulk_deleted", fmt.Sprintf("Bulk deleted %d %s(s)", len(body.IDs), res.SingularLabel))
+
 	r.Session().Flash("flash", fmt.Sprintf("Deleted %d %s(s).", len(body.IDs), res.SingularLabel))
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+}
+
+func findAction(res *Resource, name string) *Action {
+	for i := range res.RowActions {
+		if res.RowActions[i].Name == name {
+			return &res.RowActions[i]
+		}
+	}
+	for i := range res.BulkActions {
+		if res.BulkActions[i].Name == name {
+			return &res.BulkActions[i]
+		}
+	}
+	return nil
+}
+
+func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsUpdate(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
+	actionName := r.PathValue("action")
+	action := findAction(res, actionName)
+	if action == nil || action.Run == nil {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	var body struct {
+		IDs []int64 `json:"ids"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.IDs) == 0 {
+		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+	}
+
+	if len(body.IDs) > 100 {
+		r.Session().Flash("flash", "Demo guard: custom actions are limited to 100 rows at once.")
+		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+	}
+
+	msg, err := action.Run(r, body.IDs)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if strings.TrimSpace(msg) == "" {
+		msg = fmt.Sprintf("Executed %s on %d %s(s).", action.Label, len(body.IDs), res.SingularLabel)
+	}
+
+	var recID *int64
+	if len(body.IDs) == 1 {
+		idCopy := body.IDs[0]
+		recID = &idCopy
+	}
+	p.recordActivity(r, res.Slug, recID, "action:"+action.Name, msg)
+
+	r.Session().Flash("flash", msg)
+	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+}
+
+func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsCreate(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
+	var reader io.Reader
+	ct := strings.ToLower(r.Header.Get("Content-Type"))
+	if strings.Contains(ct, "application/json") {
+		var body struct {
+			CSV string `json:"csv"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			r.Session().Flash("flash", "Import failed: invalid JSON payload.")
+			return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+		}
+		reader = strings.NewReader(body.CSV)
+	} else {
+		if err := r.ParseMultipartForm(10 << 20); err != nil {
+			r.Session().Flash("flash", "Import failed: unable to read uploaded file.")
+			return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+		}
+		file, _, err := r.FormFile("file")
+		if err != nil {
+			if csvText := r.FormValue("csv"); strings.TrimSpace(csvText) != "" {
+				reader = strings.NewReader(csvText)
+			} else {
+				r.Session().Flash("flash", "Import failed: please provide a CSV file or CSV text.")
+				return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+			}
+		} else {
+			defer file.Close()
+			reader = file
+		}
+	}
+
+	const maxImportRows = 200
+	parsedRows, parseSkipped, err := parseCSVRows(res, reader, maxImportRows)
+	if err != nil {
+		r.Session().Flash("flash", fmt.Sprintf("Import failed: %s", err.Error()))
+		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+	}
+
+	conn := db.From(r)
+	imported := 0
+	skipped := parseSkipped
+
+	for _, payload := range parsedRows {
+		cols, placeholders, vals, fieldErrs := extractFieldValues(res, payload)
+		if len(fieldErrs) > 0 {
+			skipped++
+			continue
+		}
+
+		if uniqueErrs, err := p.checkUniqueFields(r, conn, res, cols, vals, 0); err != nil || len(uniqueErrs) > 0 {
+			skipped++
+			continue
+		}
+
+		if tCol, tVal, ok := p.tenantScope(r, res); ok {
+			quotedTenant := fmt.Sprintf(`"%s"`, tCol)
+			hasTenantCol := false
+			for _, c := range cols {
+				if c == quotedTenant {
+					hasTenantCol = true
+					break
+				}
+			}
+			if !hasTenantCol {
+				cols = append(cols, quotedTenant)
+				vals = append(vals, tVal)
+				placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)))
+			}
+		}
+
+		now := time.Now()
+		cols = append(cols, `"created_at"`, `"updated_at"`)
+		placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)+1), fmt.Sprintf("$%d", len(vals)+2))
+		vals = append(vals, now, now)
+
+		sqlStr := fmt.Sprintf(
+			`INSERT INTO "%s" (%s) VALUES (%s)`,
+			res.Table, strings.Join(cols, ", "), strings.Join(placeholders, ", "),
+		)
+		if _, err := conn.ExecContext(r, sqlStr, vals...); err != nil {
+			skipped++
+			continue
+		}
+		imported++
+	}
+
+	msg := fmt.Sprintf("Imported %d rows (%d skipped)", imported, skipped)
+	p.recordActivity(r, res.Slug, nil, "import_csv", msg)
+	r.Session().Flash("flash", msg)
+	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+}
+
+// buildFilterWhere constructs parameterized SQL predicates for select, date_range, and number_range filters.
+func buildFilterWhere(
+	res *Resource,
+	q url.Values,
+	whereParts []string,
+	args []any,
+	argIdx int,
+) (map[string]string, []string, []any, int) {
+	activeFilters := make(map[string]string)
+	for _, f := range res.Filters {
+		switch f.Type {
+		case "date_range":
+			from := strings.TrimSpace(q.Get("filter_" + f.Name + "_from"))
+			to := strings.TrimSpace(q.Get("filter_" + f.Name + "_to"))
+			if from != "" {
+				activeFilters[f.Name+"_from"] = from
+				whereParts = append(whereParts, fmt.Sprintf(`base."%s" >= $%d`, f.Name, argIdx))
+				args = append(args, from)
+				argIdx++
+			}
+			if to != "" {
+				activeFilters[f.Name+"_to"] = to
+				whereParts = append(whereParts, fmt.Sprintf(`base."%s" <= $%d`, f.Name, argIdx))
+				args = append(args, to)
+				argIdx++
+			}
+		case "number_range":
+			minStr := strings.TrimSpace(q.Get("filter_" + f.Name + "_min"))
+			maxStr := strings.TrimSpace(q.Get("filter_" + f.Name + "_max"))
+			if minStr != "" {
+				if minVal, err := strconv.ParseFloat(minStr, 64); err == nil {
+					activeFilters[f.Name+"_min"] = minStr
+					whereParts = append(whereParts, fmt.Sprintf(`base."%s" >= $%d`, f.Name, argIdx))
+					args = append(args, minVal)
+					argIdx++
+				}
+			}
+			if maxStr != "" {
+				if maxVal, err := strconv.ParseFloat(maxStr, 64); err == nil {
+					activeFilters[f.Name+"_max"] = maxStr
+					whereParts = append(whereParts, fmt.Sprintf(`base."%s" <= $%d`, f.Name, argIdx))
+					args = append(args, maxVal)
+					argIdx++
+				}
+			}
+		default:
+			val := strings.TrimSpace(q.Get("filter_" + f.Name))
+			if val != "" {
+				activeFilters[f.Name] = val
+				whereParts = append(whereParts, fmt.Sprintf(`base."%s" = $%d`, f.Name, argIdx))
+				args = append(args, val)
+				argIdx++
+			}
+		}
+	}
+	return activeFilters, whereParts, args, argIdx
+}
+
+// parseCSVRows reads CSV content matching headers to resource field names or labels.
+// Returns parsed payload maps (capped at maxRows), count of skipped rows (malformed/excess), and any header error.
+func parseCSVRows(res *Resource, reader io.Reader, maxRows int) ([]map[string]any, int, error) {
+	cr := csv.NewReader(reader)
+	cr.FieldsPerRecord = -1
+	cr.TrimLeadingSpace = true
+
+	headers, err := cr.Read()
+	if err != nil {
+		return nil, 0, fmt.Errorf("empty or unreadable CSV")
+	}
+	if len(headers) == 0 {
+		return nil, 0, fmt.Errorf("missing CSV header row")
+	}
+	// Strip UTF-8 BOM from first header cell if present
+	headers[0] = strings.TrimPrefix(headers[0], "\xEF\xBB\xBF")
+
+	fieldLookup := make(map[string]Field, len(res.Fields)*2)
+	for _, f := range res.Fields {
+		fieldLookup[strings.ToLower(strings.TrimSpace(f.Name))] = f
+		fieldLookup[strings.ToLower(strings.TrimSpace(f.Label))] = f
+	}
+
+	colIndexToField := make(map[int]string)
+	for idx, h := range headers {
+		key := strings.ToLower(strings.TrimSpace(h))
+		if f, ok := fieldLookup[key]; ok {
+			colIndexToField[idx] = f.Name
+		}
+	}
+	if len(colIndexToField) == 0 {
+		return nil, 0, fmt.Errorf("no CSV headers matched resource fields")
+	}
+
+	var rows []map[string]any
+	skipped := 0
+	for {
+		rec, err := cr.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			skipped++
+			continue
+		}
+		// Skip completely blank lines
+		allBlank := true
+		for _, cell := range rec {
+			if strings.TrimSpace(cell) != "" {
+				allBlank = false
+				break
+			}
+		}
+		if allBlank {
+			continue
+		}
+		if maxRows > 0 && len(rows) >= maxRows {
+			skipped++
+			continue
+		}
+
+		m := make(map[string]any, len(res.Fields))
+		for _, f := range res.Fields {
+			if f.Default != nil {
+				m[f.Name] = f.Default
+			}
+		}
+		for idx, fieldName := range colIndexToField {
+			if idx < len(rec) {
+				cell := strings.TrimSpace(rec[idx])
+				if cell != "" {
+					m[fieldName] = cell
+				}
+			}
+		}
+		rows = append(rows, m)
+	}
+
+	return rows, skipped, nil
+}
+
+// recordActivity inserts an entry into activity_logs when EnableActivityLog is true.
+// Best-effort and non-blocking so missing tables in isolated unit tests never break handlers.
+func (p *Panel) recordActivity(ctx context.Context, resourceSlug string, recordID *int64, action, summary string) {
+	if !p.EnableActivityLog || ctx == nil {
+		return
+	}
+	defer func() {
+		_ = recover()
+	}()
+	conn := db.From(ctx)
+	if conn == nil {
+		return
+	}
+	var recVal any
+	if recordID != nil {
+		recVal = *recordID
+	}
+	_, _ = conn.ExecContext(
+		ctx,
+		`INSERT INTO "activity_logs" ("resource_slug", "record_id", "action", "summary", "created_at") VALUES ($1, $2, $3, $4, $5)`,
+		resourceSlug, recVal, action, summary, time.Now(),
+	)
 }
 
 func (p *Panel) handleExportCSV(r *web.Request, res *Resource) *web.Response {
@@ -822,7 +1178,11 @@ func queryRowsAsMaps(r *web.Request, conn *db.DB, query string, args ...any) ([]
 			case []byte:
 				m[name] = string(v)
 			case time.Time:
-				m[name] = v.Format("2006-01-02")
+				if v.Hour() == 0 && v.Minute() == 0 && v.Second() == 0 {
+					m[name] = v.Format("2006-01-02")
+				} else {
+					m[name] = v.Format("2006-01-02 15:04:05")
+				}
 			default:
 				m[name] = v
 			}

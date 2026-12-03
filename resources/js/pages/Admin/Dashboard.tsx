@@ -1,5 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
+    Activity,
     ArrowRight,
     Building2,
     LayoutDashboard,
@@ -103,6 +104,7 @@ const STATUS_META: Record<string, { label: string; color: string }> = {
 
 function NavIcon({ name, className = 'h-4 w-4' }: { name: string; className?: string }) {
     if (name === 'building') return <Building2 className={className} />;
+    if (name === 'activity') return <Activity className={className} />;
     return <ShoppingCart className={className} />;
 }
 

@@ -3,6 +3,7 @@ package asaka
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -222,5 +223,147 @@ func TestPanelGuardShortCircuit(t *testing.T) {
 	}
 	if calledNext {
 		t.Fatalf("expected guard to short-circuit before calling handler")
+	}
+}
+
+func TestBuildFilterWhere_RangeAndSelect(t *testing.T) {
+	res := &Resource{
+		Filters: []Filter{
+			SelectFilter("status", "Status", []Option{{Value: "pending", Label: "Pending"}}),
+			DateRangeFilter("due_date", "Due Date"),
+			NumberRangeFilter("amount", "Amount"),
+		},
+	}
+
+	q := url.Values{
+		"filter_status":        {"shipped"},
+		"filter_due_date_from": {"2026-12-01"},
+		"filter_due_date_to":   {"2026-12-31"},
+		"filter_amount_min":    {"10000"},
+		"filter_amount_max":    {"15000"},
+	}
+
+	active, where, args, nextIdx := buildFilterWhere(res, q, []string{"1=1"}, []any{}, 1)
+
+	if len(active) != 5 {
+		t.Fatalf("expected 5 active filters, got %d: %#v", len(active), active)
+	}
+	if nextIdx != 6 {
+		t.Fatalf("expected nextIdx=6, got %d", nextIdx)
+	}
+	if len(where) != 6 || len(args) != 5 {
+		t.Fatalf("unexpected where/args length: where=%v args=%v", where, args)
+	}
+	if where[1] != `base."status" = $1` || args[0] != "shipped" {
+		t.Fatalf("unexpected status filter: %s / %#v", where[1], args[0])
+	}
+	if where[2] != `base."due_date" >= $2` || args[1] != "2026-12-01" {
+		t.Fatalf("unexpected date from filter: %s / %#v", where[2], args[1])
+	}
+	if where[3] != `base."due_date" <= $3` || args[2] != "2026-12-31" {
+		t.Fatalf("unexpected date to filter: %s / %#v", where[3], args[2])
+	}
+	if where[4] != `base."amount" >= $4` || args[3] != float64(10000) {
+		t.Fatalf("unexpected number min filter: %s / %#v", where[4], args[3])
+	}
+	if where[5] != `base."amount" <= $5` || args[4] != float64(15000) {
+		t.Fatalf("unexpected number max filter: %s / %#v", where[5], args[4])
+	}
+
+	// Non-numeric range values should be safely ignored
+	badQ := url.Values{
+		"filter_amount_min": {"not-a-number"},
+		"filter_amount_max": {"5000"},
+	}
+	active2, where2, args2, nextIdx2 := buildFilterWhere(res, badQ, []string{"1=1"}, []any{}, 1)
+	if len(active2) != 1 || len(where2) != 2 || len(args2) != 1 || nextIdx2 != 2 {
+		t.Fatalf("expected invalid min to be ignored, got active=%v where=%v args=%v idx=%d", active2, where2, args2, nextIdx2)
+	}
+}
+
+func TestFindAction_RowAndBulk(t *testing.T) {
+	var ranIDs []int64
+	res := &Resource{
+		RowActions: []Action{
+			{
+				Name:  "mark_shipped",
+				Label: "Mark Shipped",
+				Tone:  "sky",
+				Run: func(_ context.Context, ids []int64) (string, error) {
+					ranIDs = append(ranIDs, ids...)
+					return "shipped ok", nil
+				},
+			},
+		},
+		BulkActions: []Action{
+			{
+				Name:  "bulk_complete",
+				Label: "Mark Completed",
+				Tone:  "emerald",
+				Run: func(_ context.Context, ids []int64) (string, error) {
+					return "completed ok", nil
+				},
+			},
+		},
+	}
+
+	rowAct := findAction(res, "mark_shipped")
+	if rowAct == nil || rowAct.Label != "Mark Shipped" {
+		t.Fatalf("expected to find row action mark_shipped, got %#v", rowAct)
+	}
+	msg, err := rowAct.Run(context.Background(), []int64{42})
+	if err != nil || msg != "shipped ok" || len(ranIDs) != 1 || ranIDs[0] != 42 {
+		t.Fatalf("unexpected row action result: msg=%q err=%v ids=%v", msg, err, ranIDs)
+	}
+
+	bulkAct := findAction(res, "bulk_complete")
+	if bulkAct == nil || bulkAct.Tone != "emerald" {
+		t.Fatalf("expected to find bulk action bulk_complete, got %#v", bulkAct)
+	}
+
+	if missing := findAction(res, "nonexistent"); missing != nil {
+		t.Fatalf("expected nil for unknown action, got %#v", missing)
+	}
+}
+
+func TestParseCSVRows_HeadersBOMAndCap(t *testing.T) {
+	res := &Resource{
+		Fields: []Field{
+			TextInput("order_number", "Order Number").MakeRequired(),
+			NumberInput("amount", "Amount (USD)").MakeRequired().WithMin(1),
+			TextInput("status", "Status").WithDefault("pending"),
+		},
+	}
+
+	// Header matches both Label ("Order Number") and Name ("amount"), with UTF-8 BOM and blank line
+	csvData := "\xEF\xBB\xBFOrder Number,amount\nORD-1,1200\n\nORD-2,2400\nORD-3,3600\n"
+	rows, skipped, err := parseCSVRows(res, strings.NewReader(csvData), 2)
+	if err != nil {
+		t.Fatalf("unexpected parse error: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("expected 2 rows (capped at maxRows=2), got %d", len(rows))
+	}
+	if skipped != 1 {
+		t.Fatalf("expected 1 skipped row due to cap, got %d", skipped)
+	}
+	if rows[0]["order_number"] != "ORD-1" || rows[0]["amount"] != "1200" || rows[0]["status"] != "pending" {
+		t.Fatalf("unexpected first parsed row: %#v", rows[0])
+	}
+
+	// Unmatched headers should return an error
+	if _, _, err := parseCSVRows(res, strings.NewReader("foo,bar\n1,2\n"), 10); err == nil {
+		t.Fatalf("expected error when no headers match resource fields")
+	}
+}
+
+func TestColumnSummarizeFluents(t *testing.T) {
+	sumCol := MoneyColumn("amount", "Amount").SummarizeSum()
+	if sumCol.Summarize != "sum" {
+		t.Fatalf("expected Summarize=sum, got %q", sumCol.Summarize)
+	}
+	avgCol := MoneyColumn("amount", "Amount").SummarizeAvg()
+	if avgCol.Summarize != "avg" {
+		t.Fatalf("expected Summarize=avg, got %q", avgCol.Summarize)
 	}
 }

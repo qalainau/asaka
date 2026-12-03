@@ -3,16 +3,22 @@ package admin
 import (
 	"context"
 	"fmt"
+	"strings"
+	"time"
 
 	"go.laravel.com/db"
+	"go.laravel.com/web"
 
 	"app/asaka"
 )
 
 func NewPanel() *asaka.Panel {
-	return asaka.New("Asaka", "/admin").Register(
+	p := asaka.New("Asaka", "/admin")
+	p.EnableActivityLog = true
+	return p.Register(
 		OrdersResource(),
 		CustomersResource(),
+		ActivityLogsResource(),
 	)
 }
 
@@ -44,11 +50,44 @@ func OrdersResource() *asaka.Resource {
 			asaka.BelongsToColumn("customer_id", "Customer", "customers", "company_name").MakeSortable().MakeSearchable(),
 			asaka.TextColumn("item_summary", "Line Item").MakeSearchable(),
 			asaka.BadgeColumn("status", "Status", statuses).MakeSortable(),
-			asaka.MoneyColumn("amount", "Amount").MakeSortable().MakeEditable(),
+			asaka.MoneyColumn("amount", "Amount").MakeSortable().MakeEditable().SummarizeSum(),
 			asaka.DateColumn("due_date", "Due Date").MakeSortable().MakeEditable(),
 		},
 		Filters: []asaka.Filter{
 			asaka.SelectFilter("status", "Status", statuses),
+			asaka.DateRangeFilter("due_date", "Due Date"),
+			asaka.NumberRangeFilter("amount", "Amount"),
+		},
+		RowActions: []asaka.Action{
+			{
+				Name:           "mark_shipped",
+				Label:          "Mark Shipped",
+				Tone:           "sky",
+				ConfirmMessage: "Mark this order as shipped?",
+				Run: func(ctx context.Context, ids []int64) (string, error) {
+					if err := updateOrdersStatus(ctx, ids, "shipped"); err != nil {
+						return "", err
+					}
+					if len(ids) == 1 {
+						return fmt.Sprintf("Marked order #%d as shipped.", ids[0]), nil
+					}
+					return fmt.Sprintf("Marked %d order(s) as shipped.", len(ids)), nil
+				},
+			},
+		},
+		BulkActions: []asaka.Action{
+			{
+				Name:           "bulk_complete",
+				Label:          "Mark Completed",
+				Tone:           "emerald",
+				ConfirmMessage: "Mark selected orders as completed?",
+				Run: func(ctx context.Context, ids []int64) (string, error) {
+					if err := updateOrdersStatus(ctx, ids, "completed"); err != nil {
+						return "", err
+					}
+					return fmt.Sprintf("Marked %d order(s) as completed.", len(ids)), nil
+				},
+			},
 		},
 		Fields: []asaka.Field{
 			asaka.TextInput("order_number", "Order Number").MakeRequired().MakeUnique().WithPlaceholder("ORD-2026-10999").InSection("Order Information"),
@@ -135,6 +174,70 @@ func CustomersResource() *asaka.Resource {
 			}, nil
 		},
 	}
+}
+
+func ActivityLogsResource() *asaka.Resource {
+	deny := func(*web.Request) bool { return false }
+
+	resourceOpts := []asaka.Option{
+		{Value: "orders", Label: "Orders"},
+		{Value: "customers", Label: "Customers"},
+	}
+
+	actionOpts := []asaka.Option{
+		{Value: "created", Label: "Created", Color: "emerald"},
+		{Value: "updated", Label: "Updated", Color: "sky"},
+		{Value: "inline_updated", Label: "Inline Updated", Color: "sky"},
+		{Value: "deleted", Label: "Deleted", Color: "rose"},
+		{Value: "bulk_deleted", Label: "Bulk Deleted", Color: "rose"},
+		{Value: "import_csv", Label: "CSV Import", Color: "indigo"},
+		{Value: "action:mark_shipped", Label: "Mark Shipped", Color: "sky"},
+		{Value: "action:bulk_complete", Label: "Mark Completed", Color: "emerald"},
+	}
+
+	return &asaka.Resource{
+		Slug:          "activity-logs",
+		Table:         "activity_logs",
+		Label:         "Activity Logs",
+		SingularLabel: "Activity Log",
+		Icon:          "activity",
+		Group:         "System",
+		DefaultSort:   "id",
+		DefaultDir:    "desc",
+		PerPage:       25,
+		Policy: asaka.Policy{
+			CanCreate: deny,
+			CanUpdate: deny,
+			CanDelete: deny,
+		},
+		Columns: []asaka.Column{
+			asaka.TextColumn("resource_slug", "Resource").MakeSortable().MakeSearchable(),
+			asaka.TextColumn("record_id", "Record ID").MakeSortable(),
+			asaka.BadgeColumn("action", "Action", actionOpts).MakeSortable(),
+			asaka.TextColumn("summary", "Summary").MakeSearchable(),
+			asaka.DateColumn("created_at", "Timestamp").MakeSortable(),
+		},
+		Filters: []asaka.Filter{
+			asaka.SelectFilter("resource_slug", "Resource", resourceOpts),
+			asaka.SelectFilter("action", "Action", actionOpts),
+		},
+	}
+}
+
+func updateOrdersStatus(ctx context.Context, ids []int64, status string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	ph := make([]string, len(ids))
+	args := make([]any, 0, len(ids)+2)
+	args = append(args, status, time.Now())
+	for i, id := range ids {
+		ph[i] = fmt.Sprintf("$%d", i+3)
+		args = append(args, id)
+	}
+	sqlStr := fmt.Sprintf(`UPDATE "orders" SET "status" = $1, "updated_at" = $2 WHERE "id" IN (%s)`, strings.Join(ph, ", "))
+	_, err := db.From(ctx).ExecContext(ctx, sqlStr, args...)
+	return err
 }
 
 func formatCount(n int64) string {
