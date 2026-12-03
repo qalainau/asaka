@@ -56,6 +56,7 @@ func (p *Panel) Mount(route *routing.Router) {
 		route.Post(base, func(r *web.Request) *web.Response { return p.handleStore(r, res) })
 		route.Put(base+"/{id}", func(r *web.Request) *web.Response { return p.handleUpdate(r, res) })
 		route.Patch(base+"/{id}/inline", func(r *web.Request) *web.Response { return p.handleInlineUpdate(r, res) })
+		route.Get(base+"/{id}/related/{relSlug}", func(r *web.Request) *web.Response { return p.handleRelated(r, res) })
 		route.Delete(base+"/{id}", func(r *web.Request) *web.Response { return p.handleDestroy(r, res) })
 		route.Post(base+"/bulk-delete", func(r *web.Request) *web.Response { return p.handleBulkDelete(r, res) })
 	}

@@ -49,21 +49,24 @@ func database(ctx context.Context) error {
 
 	// Fast PostgreSQL set-based generation of 10,000 realistic order rows
 	_, err := conn.ExecContext(ctx, `
-INSERT INTO "orders" ("order_number", "customer_name", "item_summary", "status", "amount", "due_date", "notes", "created_at", "updated_at")
+WITH customer_names(idx, name) AS (
+  VALUES
+    (0, 'Apex Industrial Supply'),
+    (1, 'Pacific Robotics Corp'),
+    (2, 'Northwind Logistics LLC'),
+    (3, 'Summit Construction Group'),
+    (4, 'Heartland Packaging Co'),
+    (5, 'Frontier Electronics Inc'),
+    (6, 'Vanguard Precision Labs'),
+    (7, 'Verdant AgriTech'),
+    (8, 'Keystone Trading Partners'),
+    (9, 'Meridian Tech Systems')
+)
+INSERT INTO "orders" ("order_number", "customer_id", "customer_name", "item_summary", "status", "amount", "due_date", "notes", "created_at", "updated_at")
 SELECT
   'ORD-2026-' || lpad((10000 + g)::text, 5, '0'),
-  (ARRAY[
-    'Apex Industrial Supply',
-    'Pacific Robotics Corp',
-    'Northwind Logistics LLC',
-    'Summit Construction Group',
-    'Heartland Packaging Co',
-    'Frontier Electronics Inc',
-    'Vanguard Precision Labs',
-    'Verdant AgriTech',
-    'Keystone Trading Partners',
-    'Meridian Tech Systems'
-  ])[1 + (g % 10)],
+  c."id",
+  cn.name,
   (ARRAY[
     'Aluminum Extrusion A-400 (50 pcs)',
     'SUS304 Hex Bolt Kit (200 boxes)',
@@ -80,6 +83,8 @@ SELECT
   NOW() - ((g % 90) * interval '1 hour'),
   NOW()
 FROM generate_series(1, 10000) AS g
+JOIN customer_names cn ON cn.idx = (g % 10)
+LEFT JOIN "customers" c ON c."company_name" = cn.name
 `)
 	return err
 }

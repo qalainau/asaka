@@ -30,12 +30,15 @@ type Option = {
 type Column = {
     name: string;
     label: string;
-    type: 'text' | 'badge' | 'money' | 'date';
+    type: 'text' | 'badge' | 'money' | 'date' | 'belongs_to';
     sortable: boolean;
     searchable: boolean;
+    editable?: boolean;
     align?: string;
     colors?: Record<string, string>;
     labels?: Record<string, string>;
+    relation_table?: string;
+    relation_label_col?: string;
 };
 
 type Filter = {
@@ -47,12 +50,28 @@ type Filter = {
 type Field = {
     name: string;
     label: string;
-    type: 'text' | 'email' | 'number' | 'select' | 'date' | 'textarea';
+    type: 'text' | 'email' | 'number' | 'select' | 'date' | 'textarea' | 'belongs_to';
     required: boolean;
     placeholder?: string;
     default?: string | number;
     options?: Option[];
     span_full?: boolean;
+    section?: string;
+    relation_table?: string;
+    relation_label_col?: string;
+};
+
+type RelationTab = {
+    slug: string;
+    label: string;
+    columns: Column[];
+};
+
+type RelatedState = {
+    records: Record<string, unknown>[];
+    total: number;
+    server_ms: number;
+    loading: boolean;
 };
 
 type StatCard = {
@@ -83,7 +102,9 @@ type Props = {
         columns: Column[];
         filters: Filter[];
         fields: Field[];
+        relations?: RelationTab[];
     };
+    relationOptions?: Record<string, Option[]>;
     stats?: StatCard[];
     records: Record<string, unknown>[];
     serverMs?: number;
@@ -142,6 +163,7 @@ export default function ResourceIndex({
     prefix,
     navigation,
     schema,
+    relationOptions = {},
     stats = [],
     records,
     serverMs = 0,
@@ -155,6 +177,16 @@ export default function ResourceIndex({
     const [selectedIds, setSelectedIds] = useState<number[]>([]);
     const [drawerOpen, setDrawerOpen] = useState(false);
     const [editingId, setEditingId] = useState<number | null>(null);
+    const [activeTab, setActiveTab] = useState<string>('details');
+    const [relatedMap, setRelatedMap] = useState<Record<string, RelatedState>>({});
+    const [editingCell, setEditingCell] = useState<{
+        rowId: number;
+        colName: string;
+        colType: Column['type'];
+        value: string;
+        originalValue: string;
+    } | null>(null);
+    const cancelInlineRef = useRef(false);
     const [formValues, setFormValues] = useState<Record<string, string | number>>({});
     const [formErrors, setFormErrors] = useState<Record<string, string>>({});
     const [submitting, setSubmitting] = useState(false);
@@ -254,6 +286,22 @@ export default function ResourceIndex({
         return Object.entries(grouped);
     }, [navigation]);
 
+    const fieldSections = useMemo(() => {
+        const sections: { name: string; fields: Field[] }[] = [];
+        const byName = new Map<string, { name: string; fields: Field[] }>();
+        for (const f of schema.fields) {
+            const key = f.section || '';
+            let sec = byName.get(key);
+            if (!sec) {
+                sec = { name: key, fields: [] };
+                byName.set(key, sec);
+                sections.push(sec);
+            }
+            sec.fields.push(f);
+        }
+        return sections;
+    }, [schema.fields]);
+
     function visitWithParams(overrides: Record<string, string | number | undefined>) {
         const params: Record<string, string> = {};
         if (searchText.trim()) params.search = searchText.trim();
@@ -300,6 +348,102 @@ export default function ResourceIndex({
         }
     }
 
+    async function commitInlineEdit() {
+        if (cancelInlineRef.current) {
+            cancelInlineRef.current = false;
+            setEditingCell(null);
+            return;
+        }
+        if (!editingCell) return;
+        const { rowId, colName, colType, value, originalValue } = editingCell;
+        setEditingCell(null);
+
+        const trimmed = value.trim();
+        if (trimmed === originalValue.trim()) return;
+
+        let payloadValue: string | number = trimmed;
+        if (colType === 'money') {
+            const num = Number(trimmed);
+            if (trimmed === '' || Number.isNaN(num)) return;
+            payloadValue = Math.round(num);
+        }
+
+        // Optimistic UI update
+        setRows((prev) => prev.map((r) => (Number(r.id) === rowId ? { ...r, [colName]: payloadValue } : r)));
+
+        try {
+            const resp = await fetch(`${baseUrl}/${rowId}/inline`, {
+                method: 'PATCH',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-XSRF-TOKEN': getXsrfToken(),
+                },
+                body: JSON.stringify({ field: colName, value: payloadValue }),
+            });
+            if (resp.ok) {
+                const json = (await resp.json()) as { server_ms?: number };
+                setLastMetric({ label: 'Inline PATCH', ms: json.server_ms ?? 0 });
+            } else {
+                // Revert on validation error
+                const revertVal: string | number = colType === 'money' ? Number(originalValue) : originalValue;
+                setRows((prev) => prev.map((r) => (Number(r.id) === rowId ? { ...r, [colName]: revertVal } : r)));
+            }
+        } catch {
+            // ignore network error in demo
+        }
+    }
+
+    async function fetchRelated(recordId: number, relSlug: string) {
+        setRelatedMap((prev) => ({
+            ...prev,
+            [relSlug]: {
+                records: prev[relSlug]?.records ?? [],
+                total: prev[relSlug]?.total ?? 0,
+                server_ms: prev[relSlug]?.server_ms ?? 0,
+                loading: true,
+            },
+        }));
+        try {
+            const resp = await fetch(`${baseUrl}/${recordId}/related/${relSlug}`);
+            if (resp.ok) {
+                const json = (await resp.json()) as {
+                    records: Record<string, unknown>[];
+                    total: number;
+                    server_ms: number;
+                };
+                setRelatedMap((prev) => ({
+                    ...prev,
+                    [relSlug]: {
+                        records: json.records ?? [],
+                        total: json.total ?? 0,
+                        server_ms: json.server_ms ?? 0,
+                        loading: false,
+                    },
+                }));
+            } else {
+                setRelatedMap((prev) => ({
+                    ...prev,
+                    [relSlug]: {
+                        records: [],
+                        total: 0,
+                        server_ms: 0,
+                        loading: false,
+                    },
+                }));
+            }
+        } catch {
+            setRelatedMap((prev) => ({
+                ...prev,
+                [relSlug]: {
+                    records: [],
+                    total: 0,
+                    server_ms: 0,
+                    loading: false,
+                },
+            }));
+        }
+    }
+
     function handleSearchSubmit(e: React.FormEvent) {
         e.preventDefault();
         visitWithParams({ search: searchText.trim(), page: 1 });
@@ -313,24 +457,44 @@ export default function ResourceIndex({
     function openCreate() {
         const defaults: Record<string, string | number> = {};
         for (const f of schema.fields) {
-            defaults[f.name] = f.default !== undefined ? f.default : '';
+            if (f.type === 'belongs_to') {
+                const opts = relationOptions[f.name] ?? [];
+                defaults[f.name] = opts.length > 0 ? opts[0].value : '';
+            } else {
+                defaults[f.name] = f.default !== undefined ? f.default : '';
+            }
         }
         setEditingId(null);
+        setActiveTab('details');
+        setRelatedMap({});
         setFormValues(defaults);
         setFormErrors({});
         setDrawerOpen(true);
     }
 
     function openEdit(row: Record<string, unknown>) {
+        const recordId = Number(row.id);
         const vals: Record<string, string | number> = {};
         for (const f of schema.fields) {
             const raw = row[f.name];
-            vals[f.name] = raw === null || raw === undefined ? '' : (raw as string | number);
+            if (f.type === 'belongs_to') {
+                vals[f.name] = raw === null || raw === undefined ? '' : String(raw);
+            } else {
+                vals[f.name] = raw === null || raw === undefined ? '' : (raw as string | number);
+            }
         }
-        setEditingId(Number(row.id));
+        setEditingId(recordId);
+        setActiveTab('details');
+        setRelatedMap({});
         setFormValues(vals);
         setFormErrors({});
         setDrawerOpen(true);
+
+        if (schema.relations && schema.relations.length > 0) {
+            for (const rel of schema.relations) {
+                void fetchRelated(recordId, rel.slug);
+            }
+        }
     }
 
     function handleSave(e: React.FormEvent) {
@@ -665,6 +829,10 @@ export default function ResourceIndex({
                                                         </td>
                                                         {schema.columns.map((col) => {
                                                             const val = row[col.name];
+                                                            const isEditingThis =
+                                                                editingCell?.rowId === id &&
+                                                                editingCell?.colName === col.name;
+
                                                             if (col.type === 'badge') {
                                                                 const key = String(val ?? '');
                                                                 const color = col.colors?.[key] ?? 'default';
@@ -687,26 +855,172 @@ export default function ResourceIndex({
                                                                     </td>
                                                                 );
                                                             }
+                                                            if (col.type === 'belongs_to') {
+                                                                const relLabel = String(
+                                                                    row[`${col.name}__label`] ?? val ?? '',
+                                                                );
+                                                                return (
+                                                                    <td
+                                                                        key={col.name}
+                                                                        className="px-4 py-3 font-medium text-slate-800 dark:text-slate-200"
+                                                                    >
+                                                                        {relLabel}
+                                                                    </td>
+                                                                );
+                                                            }
                                                             if (col.type === 'money') {
                                                                 return (
                                                                     <td
                                                                         key={col.name}
-                                                                        className="px-4 py-3 text-right font-mono font-semibold tabular-nums"
+                                                                        onClick={
+                                                                            col.editable
+                                                                                ? (e) => {
+                                                                                      e.stopPropagation();
+                                                                                      if (isEditingThis) return;
+                                                                                      const s = String(val ?? 0);
+                                                                                      cancelInlineRef.current = false;
+                                                                                      setEditingCell({
+                                                                                          rowId: id,
+                                                                                          colName: col.name,
+                                                                                          colType: col.type,
+                                                                                          value: s,
+                                                                                          originalValue: s,
+                                                                                      });
+                                                                                  }
+                                                                                : undefined
+                                                                        }
+                                                                        title={
+                                                                            col.editable
+                                                                                ? 'Click to edit amount inline'
+                                                                                : undefined
+                                                                        }
+                                                                        className={`px-4 py-3 text-right font-mono font-semibold tabular-nums ${
+                                                                            col.editable
+                                                                                ? 'cursor-text hover:bg-cyan-50/70 dark:hover:bg-slate-800'
+                                                                                : ''
+                                                                        }`}
                                                                     >
-                                                                        {formatMoney(val)}
+                                                                        {isEditingThis ? (
+                                                                            <input
+                                                                                type="number"
+                                                                                autoFocus
+                                                                                value={editingCell.value}
+                                                                                onClick={(e) => e.stopPropagation()}
+                                                                                onChange={(e) =>
+                                                                                    setEditingCell((prev) =>
+                                                                                        prev
+                                                                                            ? {
+                                                                                                  ...prev,
+                                                                                                  value: e.target.value,
+                                                                                              }
+                                                                                            : null,
+                                                                                    )
+                                                                                }
+                                                                                onBlur={() => void commitInlineEdit()}
+                                                                                onKeyDown={(e) => {
+                                                                                    if (e.key === 'Enter') {
+                                                                                        e.preventDefault();
+                                                                                        void commitInlineEdit();
+                                                                                    } else if (e.key === 'Escape') {
+                                                                                        e.preventDefault();
+                                                                                        cancelInlineRef.current = true;
+                                                                                        setEditingCell(null);
+                                                                                    }
+                                                                                }}
+                                                                                className="w-28 rounded border border-cyan-500 bg-white px-2 py-0.5 text-right font-mono text-sm font-semibold focus:outline-none dark:bg-slate-900"
+                                                                            />
+                                                                        ) : (
+                                                                            <span
+                                                                                className={
+                                                                                    col.editable
+                                                                                        ? 'decoration-slate-300 decoration-dashed underline-offset-4 hover:underline dark:decoration-slate-600'
+                                                                                        : ''
+                                                                                }
+                                                                            >
+                                                                                {formatMoney(val)}
+                                                                            </span>
+                                                                        )}
                                                                     </td>
                                                                 );
                                                             }
                                                             return (
                                                                 <td
                                                                     key={col.name}
+                                                                    onClick={
+                                                                        col.editable
+                                                                            ? (e) => {
+                                                                                  e.stopPropagation();
+                                                                                  if (isEditingThis) return;
+                                                                                  const s = String(val ?? '');
+                                                                                  cancelInlineRef.current = false;
+                                                                                  setEditingCell({
+                                                                                      rowId: id,
+                                                                                      colName: col.name,
+                                                                                      colType: col.type,
+                                                                                      value: s,
+                                                                                      originalValue: s,
+                                                                                  });
+                                                                              }
+                                                                            : undefined
+                                                                    }
+                                                                    title={
+                                                                        col.editable
+                                                                            ? `Click to edit ${col.label.toLowerCase()} inline`
+                                                                            : undefined
+                                                                    }
                                                                     className={`px-4 py-3 font-medium text-slate-800 dark:text-slate-200 ${
-                                                                        col.type === 'date' || col.name === 'order_number'
+                                                                        col.type === 'date' ||
+                                                                        col.name === 'order_number'
                                                                             ? 'whitespace-nowrap font-mono text-xs'
+                                                                            : ''
+                                                                    } ${
+                                                                        col.editable
+                                                                            ? 'cursor-text hover:bg-cyan-50/70 dark:hover:bg-slate-800'
                                                                             : ''
                                                                     }`}
                                                                 >
-                                                                    {String(val ?? '')}
+                                                                    {isEditingThis ? (
+                                                                        <input
+                                                                            type={
+                                                                                col.type === 'date' ? 'date' : 'text'
+                                                                            }
+                                                                            autoFocus
+                                                                            value={editingCell.value}
+                                                                            onClick={(e) => e.stopPropagation()}
+                                                                            onChange={(e) =>
+                                                                                setEditingCell((prev) =>
+                                                                                    prev
+                                                                                        ? {
+                                                                                              ...prev,
+                                                                                              value: e.target.value,
+                                                                                          }
+                                                                                        : null,
+                                                                                )
+                                                                            }
+                                                                            onBlur={() => void commitInlineEdit()}
+                                                                            onKeyDown={(e) => {
+                                                                                if (e.key === 'Enter') {
+                                                                                    e.preventDefault();
+                                                                                    void commitInlineEdit();
+                                                                                } else if (e.key === 'Escape') {
+                                                                                    e.preventDefault();
+                                                                                    cancelInlineRef.current = true;
+                                                                                    setEditingCell(null);
+                                                                                }
+                                                                            }}
+                                                                            className="rounded border border-cyan-500 bg-white px-2 py-0.5 font-mono text-xs focus:outline-none dark:bg-slate-900"
+                                                                        />
+                                                                    ) : (
+                                                                        <span
+                                                                            className={
+                                                                                col.editable
+                                                                                    ? 'decoration-slate-300 decoration-dashed underline-offset-4 hover:underline dark:decoration-slate-600'
+                                                                                    : ''
+                                                                            }
+                                                                        >
+                                                                            {String(val ?? '')}
+                                                                        </span>
+                                                                    )}
                                                                 </td>
                                                             );
                                                         })}
@@ -797,74 +1111,282 @@ export default function ResourceIndex({
                             </button>
                         </div>
 
-                        <form onSubmit={handleSave} className="flex flex-1 flex-col overflow-y-auto p-6">
-                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                {schema.fields.map((f) => (
-                                    <div key={f.name} className={f.span_full ? 'sm:col-span-2' : ''}>
-                                        <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                                            {f.label}
-                                            {f.required && <span className="ml-1 text-rose-500">*</span>}
-                                        </label>
-                                        {f.type === 'select' ? (
-                                            <select
-                                                value={String(formValues[f.name] ?? '')}
-                                                onChange={(e) =>
-                                                    setFormValues((prev) => ({ ...prev, [f.name]: e.target.value }))
-                                                }
-                                                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
-                                            >
-                                                {(f.options ?? []).map((opt) => (
-                                                    <option key={opt.value} value={opt.value}>
-                                                        {opt.label}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        ) : f.type === 'textarea' ? (
-                                            <textarea
-                                                rows={3}
-                                                value={String(formValues[f.name] ?? '')}
-                                                placeholder={f.placeholder}
-                                                onChange={(e) =>
-                                                    setFormValues((prev) => ({ ...prev, [f.name]: e.target.value }))
-                                                }
-                                                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
-                                            />
-                                        ) : (
-                                            <input
-                                                type={f.type}
-                                                required={f.required}
-                                                placeholder={f.placeholder}
-                                                value={String(formValues[f.name] ?? '')}
-                                                onChange={(e) =>
-                                                    setFormValues((prev) => ({ ...prev, [f.name]: e.target.value }))
-                                                }
-                                                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
-                                            />
-                                        )}
-                                        {formErrors[f.name] && (
-                                            <p className="mt-1 text-xs text-rose-600">{formErrors[f.name]}</p>
-                                        )}
-                                    </div>
-                                ))}
-                            </div>
-
-                            <div className="mt-6 flex items-center justify-end gap-2.5 border-t border-slate-200 pt-5 dark:border-slate-800">
+                        {editingId !== null && (schema.relations?.length ?? 0) > 0 && (
+                            <div className="flex items-center gap-1 border-b border-slate-200 bg-slate-50/70 px-6 pt-2 dark:border-slate-800 dark:bg-slate-900/50">
                                 <button
                                     type="button"
-                                    onClick={() => setDrawerOpen(false)}
-                                    className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                                    onClick={() => setActiveTab('details')}
+                                    className={`border-b-2 px-3.5 py-2 text-xs font-semibold transition ${
+                                        activeTab === 'details'
+                                            ? 'border-cyan-600 text-cyan-700 dark:text-cyan-300'
+                                            : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                                    }`}
                                 >
-                                    Cancel
+                                    Details
                                 </button>
-                                <button
-                                    type="submit"
-                                    disabled={submitting}
-                                    className="rounded-lg bg-cyan-600 px-5 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
-                                >
-                                    {submitting ? 'Saving...' : 'Save Changes'}
-                                </button>
+                                {(schema.relations ?? []).map((rel) => {
+                                    const state = relatedMap[rel.slug];
+                                    const isActive = activeTab === rel.slug;
+                                    return (
+                                        <button
+                                            key={rel.slug}
+                                            type="button"
+                                            onClick={() => {
+                                                setActiveTab(rel.slug);
+                                                if (editingId !== null) {
+                                                    void fetchRelated(editingId, rel.slug);
+                                                }
+                                            }}
+                                            className={`inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2 text-xs font-semibold transition ${
+                                                isActive
+                                                    ? 'border-cyan-600 text-cyan-700 dark:text-cyan-300'
+                                                    : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                                            }`}
+                                        >
+                                            <span>{rel.label}</span>
+                                            {state && !state.loading && (
+                                                <span
+                                                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                                                        isActive
+                                                            ? 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                                                            : 'bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                                                    }`}
+                                                >
+                                                    {state.total.toLocaleString('en-US')}
+                                                </span>
+                                            )}
+                                        </button>
+                                    );
+                                })}
                             </div>
-                        </form>
+                        )}
+
+                        {activeTab === 'details' ? (
+                            <form onSubmit={handleSave} className="flex flex-1 flex-col overflow-y-auto p-6">
+                                <div className="space-y-6">
+                                    {fieldSections.map((sec, secIdx) => (
+                                        <div key={sec.name || `section-${secIdx}`}>
+                                            {sec.name && (
+                                                <div className="mb-3.5 border-b border-slate-200 pb-2 text-xs font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-800 dark:text-slate-400">
+                                                    {sec.name}
+                                                </div>
+                                            )}
+                                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                                {sec.fields.map((f) => {
+                                                    const selectOptions =
+                                                        f.type === 'belongs_to'
+                                                            ? (relationOptions[f.name] ?? [])
+                                                            : (f.options ?? []);
+                                                    return (
+                                                        <div key={f.name} className={f.span_full ? 'sm:col-span-2' : ''}>
+                                                            <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                                                {f.label}
+                                                                {f.required && (
+                                                                    <span className="ml-1 text-rose-500">*</span>
+                                                                )}
+                                                            </label>
+                                                            {f.type === 'select' || f.type === 'belongs_to' ? (
+                                                                <select
+                                                                    required={f.required}
+                                                                    value={String(formValues[f.name] ?? '')}
+                                                                    onChange={(e) =>
+                                                                        setFormValues((prev) => ({
+                                                                            ...prev,
+                                                                            [f.name]: e.target.value,
+                                                                        }))
+                                                                    }
+                                                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                                                >
+                                                                    {f.type === 'belongs_to' && (
+                                                                        <option value="">Select {f.label}...</option>
+                                                                    )}
+                                                                    {selectOptions.map((opt) => (
+                                                                        <option key={opt.value} value={opt.value}>
+                                                                            {opt.label}
+                                                                        </option>
+                                                                    ))}
+                                                                </select>
+                                                            ) : f.type === 'textarea' ? (
+                                                                <textarea
+                                                                    rows={3}
+                                                                    value={String(formValues[f.name] ?? '')}
+                                                                    placeholder={f.placeholder}
+                                                                    onChange={(e) =>
+                                                                        setFormValues((prev) => ({
+                                                                            ...prev,
+                                                                            [f.name]: e.target.value,
+                                                                        }))
+                                                                    }
+                                                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                                                />
+                                                            ) : (
+                                                                <input
+                                                                    type={f.type}
+                                                                    required={f.required}
+                                                                    placeholder={f.placeholder}
+                                                                    value={String(formValues[f.name] ?? '')}
+                                                                    onChange={(e) =>
+                                                                        setFormValues((prev) => ({
+                                                                            ...prev,
+                                                                            [f.name]: e.target.value,
+                                                                        }))
+                                                                    }
+                                                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                                                />
+                                                            )}
+                                                            {formErrors[f.name] && (
+                                                                <p className="mt-1 text-xs text-rose-600">
+                                                                    {formErrors[f.name]}
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+
+                                <div className="mt-6 flex items-center justify-end gap-2.5 border-t border-slate-200 pt-5 dark:border-slate-800">
+                                    <button
+                                        type="button"
+                                        onClick={() => setDrawerOpen(false)}
+                                        className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={submitting}
+                                        className="rounded-lg bg-cyan-600 px-5 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
+                                    >
+                                        {submitting ? 'Saving...' : 'Save Changes'}
+                                    </button>
+                                </div>
+                            </form>
+                        ) : (
+                            (() => {
+                                const rel = (schema.relations ?? []).find((r) => r.slug === activeTab);
+                                const state = rel ? relatedMap[rel.slug] : undefined;
+                                if (!rel) return null;
+                                return (
+                                    <div className="flex flex-1 flex-col overflow-hidden p-6">
+                                        <div className="mb-3 flex items-center justify-between">
+                                            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                                                {state?.loading
+                                                    ? 'Loading related records...'
+                                                    : `Showing ${state?.records.length ?? 0} of ${(state?.total ?? 0).toLocaleString('en-US')} newest records`}
+                                            </div>
+                                            {state && !state.loading && (
+                                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300">
+                                                    <Zap className="h-3 w-3" />
+                                                    {state.server_ms.toFixed(1)} ms
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        <div className="flex-1 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                                            <table className="w-full border-collapse text-left text-xs">
+                                                <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800/90">
+                                                    <tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-500 uppercase dark:border-slate-800">
+                                                        {rel.columns.map((c) => (
+                                                            <th
+                                                                key={c.name}
+                                                                className={`px-3 py-2.5 ${c.align === 'right' ? 'text-right' : ''}`}
+                                                            >
+                                                                {c.label}
+                                                            </th>
+                                                        ))}
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                                                    {state?.loading ? (
+                                                        <tr>
+                                                            <td
+                                                                colSpan={rel.columns.length}
+                                                                className="px-3 py-10 text-center text-slate-400"
+                                                            >
+                                                                Loading...
+                                                            </td>
+                                                        </tr>
+                                                    ) : (state?.records.length ?? 0) === 0 ? (
+                                                        <tr>
+                                                            <td
+                                                                colSpan={rel.columns.length}
+                                                                className="px-3 py-10 text-center text-slate-400"
+                                                            >
+                                                                No related records found.
+                                                            </td>
+                                                        </tr>
+                                                    ) : (
+                                                        (state?.records ?? []).map((rRow) => (
+                                                            <tr
+                                                                key={Number(rRow.id)}
+                                                                className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+                                                            >
+                                                                {rel.columns.map((c) => {
+                                                                    const v = rRow[c.name];
+                                                                    if (c.type === 'badge') {
+                                                                        const k = String(v ?? '');
+                                                                        const color = c.colors?.[k] ?? 'default';
+                                                                        const label = c.labels?.[k] ?? k;
+                                                                        return (
+                                                                            <td key={c.name} className="px-3 py-2">
+                                                                                <span
+                                                                                    className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                                                                        BADGE_CLASSES[color] ??
+                                                                                        BADGE_CLASSES.default
+                                                                                    }`}
+                                                                                >
+                                                                                    {label}
+                                                                                </span>
+                                                                            </td>
+                                                                        );
+                                                                    }
+                                                                    if (c.type === 'money') {
+                                                                        return (
+                                                                            <td
+                                                                                key={c.name}
+                                                                                className="px-3 py-2 text-right font-mono font-semibold tabular-nums"
+                                                                            >
+                                                                                {formatMoney(v)}
+                                                                            </td>
+                                                                        );
+                                                                    }
+                                                                    return (
+                                                                        <td
+                                                                            key={c.name}
+                                                                            className={`px-3 py-2 text-slate-700 dark:text-slate-300 ${
+                                                                                c.type === 'date' ||
+                                                                                c.name === 'order_number'
+                                                                                    ? 'whitespace-nowrap font-mono'
+                                                                                    : ''
+                                                                            }`}
+                                                                        >
+                                                                            {String(v ?? '')}
+                                                                        </td>
+                                                                    );
+                                                                })}
+                                                            </tr>
+                                                        ))
+                                                    )}
+                                                </tbody>
+                                            </table>
+                                        </div>
+
+                                        <div className="mt-4 flex justify-end border-t border-slate-200 pt-4 dark:border-slate-800">
+                                            <button
+                                                type="button"
+                                                onClick={() => setDrawerOpen(false)}
+                                                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                                            >
+                                                Close
+                                            </button>
+                                        </div>
+                                    </div>
+                                );
+                            })()
+                        )}
                     </div>
                 </div>
             )}

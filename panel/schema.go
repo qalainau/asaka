@@ -11,14 +11,17 @@ type Option struct {
 
 // Column defines a table column in Filament-like fluent style.
 type Column struct {
-	Name       string            `json:"name"`
-	Label      string            `json:"label"`
-	Type       string            `json:"type"` // text, badge, money, date
-	Sortable   bool              `json:"sortable"`
-	Searchable bool              `json:"searchable"`
-	Align      string            `json:"align,omitempty"`
-	Colors     map[string]string `json:"colors,omitempty"`
-	Labels     map[string]string `json:"labels,omitempty"`
+	Name             string            `json:"name"`
+	Label            string            `json:"label"`
+	Type             string            `json:"type"` // text, badge, money, date, belongs_to
+	Sortable         bool              `json:"sortable"`
+	Searchable       bool              `json:"searchable"`
+	Editable         bool              `json:"editable,omitempty"`
+	Align            string            `json:"align,omitempty"`
+	Colors           map[string]string `json:"colors,omitempty"`
+	Labels           map[string]string `json:"labels,omitempty"`
+	RelationTable    string            `json:"relation_table,omitempty"`
+	RelationLabelCol string            `json:"relation_label_col,omitempty"`
 }
 
 func TextColumn(name, label string) Column {
@@ -45,6 +48,16 @@ func DateColumn(name, label string) Column {
 	return Column{Name: name, Label: label, Type: "date"}
 }
 
+func BelongsToColumn(name, label, relTable, relLabelCol string) Column {
+	return Column{
+		Name:             name,
+		Label:            label,
+		Type:             "belongs_to",
+		RelationTable:    relTable,
+		RelationLabelCol: relLabelCol,
+	}
+}
+
 func (c Column) MakeSortable() Column {
 	c.Sortable = true
 	return c
@@ -52,6 +65,11 @@ func (c Column) MakeSortable() Column {
 
 func (c Column) MakeSearchable() Column {
 	c.Searchable = true
+	return c
+}
+
+func (c Column) MakeEditable() Column {
+	c.Editable = true
 	return c
 }
 
@@ -68,14 +86,17 @@ func SelectFilter(name, label string, options []Option) Filter {
 
 // Field defines a form input for create/edit modals.
 type Field struct {
-	Name        string   `json:"name"`
-	Label       string   `json:"label"`
-	Type        string   `json:"type"` // text, email, number, select, date, textarea
-	Required    bool     `json:"required"`
-	Placeholder string   `json:"placeholder,omitempty"`
-	Default     any      `json:"default,omitempty"`
-	Options     []Option `json:"options,omitempty"`
-	SpanFull    bool     `json:"span_full,omitempty"`
+	Name             string   `json:"name"`
+	Label            string   `json:"label"`
+	Type             string   `json:"type"` // text, email, number, select, date, textarea, belongs_to
+	Required         bool     `json:"required"`
+	Placeholder      string   `json:"placeholder,omitempty"`
+	Default          any      `json:"default,omitempty"`
+	Options          []Option `json:"options,omitempty"`
+	SpanFull         bool     `json:"span_full,omitempty"`
+	Section          string   `json:"section,omitempty"`
+	RelationTable    string   `json:"relation_table,omitempty"`
+	RelationLabelCol string   `json:"relation_label_col,omitempty"`
 }
 
 func TextInput(name, label string) Field {
@@ -106,6 +127,16 @@ func SelectInput(name, label string, options []Option) Field {
 	return Field{Name: name, Label: label, Type: "select", Options: options, Default: def}
 }
 
+func BelongsToSelect(name, label, relTable, relLabelCol string) Field {
+	return Field{
+		Name:             name,
+		Label:            label,
+		Type:             "belongs_to",
+		RelationTable:    relTable,
+		RelationLabelCol: relLabelCol,
+	}
+}
+
 func (f Field) MakeRequired() Field {
 	f.Required = true
 	return f
@@ -119,6 +150,20 @@ func (f Field) WithPlaceholder(p string) Field {
 func (f Field) WithDefault(v any) Field {
 	f.Default = v
 	return f
+}
+
+func (f Field) InSection(name string) Field {
+	f.Section = name
+	return f
+}
+
+// RelationTab defines a related records tab inside the Edit modal.
+type RelationTab struct {
+	Slug       string   `json:"slug"`
+	Label      string   `json:"label"`
+	Table      string   `json:"-"`
+	ForeignKey string   `json:"-"`
+	Columns    []Column `json:"columns"`
 }
 
 // StatCard renders an overview metric above the resource table.
@@ -152,5 +197,6 @@ type Resource struct {
 	Columns       []Column
 	Filters       []Filter
 	Fields        []Field
+	Relations     []RelationTab
 	Stats         func(ctx context.Context) ([]StatCard, error)
 }

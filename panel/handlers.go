@@ -16,14 +16,54 @@ import (
 )
 
 type ResourceSchema struct {
-	Slug          string   `json:"slug"`
-	Label         string   `json:"label"`
-	SingularLabel string   `json:"singular_label"`
-	Icon          string   `json:"icon"`
-	Group         string   `json:"group"`
-	Columns       []Column `json:"columns"`
-	Filters       []Filter `json:"filters"`
-	Fields        []Field  `json:"fields"`
+	Slug          string        `json:"slug"`
+	Label         string        `json:"label"`
+	SingularLabel string        `json:"singular_label"`
+	Icon          string        `json:"icon"`
+	Group         string        `json:"group"`
+	Columns       []Column      `json:"columns"`
+	Filters       []Filter      `json:"filters"`
+	Fields        []Field       `json:"fields"`
+	Relations     []RelationTab `json:"relations,omitempty"`
+}
+
+type relationJoin struct {
+	alias    string
+	table    string
+	labelCol string
+	fkCol    string
+}
+
+func (res *Resource) relationJoins() ([]relationJoin, map[string]relationJoin) {
+	var joins []relationJoin
+	byCol := make(map[string]relationJoin)
+	for _, c := range res.Columns {
+		if c.RelationTable != "" && c.RelationLabelCol != "" {
+			if _, exists := byCol[c.Name]; exists {
+				continue
+			}
+			rj := relationJoin{
+				alias:    fmt.Sprintf("rel_%d", len(joins)),
+				table:    c.RelationTable,
+				labelCol: c.RelationLabelCol,
+				fkCol:    c.Name,
+			}
+			joins = append(joins, rj)
+			byCol[c.Name] = rj
+		}
+	}
+	return joins, byCol
+}
+
+func buildJoinSQL(joins []relationJoin) string {
+	if len(joins) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(joins))
+	for _, j := range joins {
+		parts = append(parts, fmt.Sprintf(`LEFT JOIN "%s" AS %s ON base."%s" = %s."id"`, j.table, j.alias, j.fkCol, j.alias))
+	}
+	return " " + strings.Join(parts, " ")
 }
 
 func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
@@ -61,6 +101,9 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		sortDir = res.DefaultDir
 	}
 
+	joins, joinMap := res.relationJoins()
+	joinSQL := buildJoinSQL(joins)
+
 	activeFilters := make(map[string]string)
 	whereParts := []string{"1=1"}
 	args := []any{}
@@ -71,7 +114,7 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		val := strings.TrimSpace(r.URL.Query().Get("filter_" + f.Name))
 		if val != "" {
 			activeFilters[f.Name] = val
-			whereParts = append(whereParts, fmt.Sprintf(`"%s" = $%d`, f.Name, argIdx))
+			whereParts = append(whereParts, fmt.Sprintf(`base."%s" = $%d`, f.Name, argIdx))
 			args = append(args, val)
 			argIdx++
 		}
@@ -82,7 +125,11 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		var searchCols []string
 		for _, c := range res.Columns {
 			if c.Searchable {
-				searchCols = append(searchCols, fmt.Sprintf(`CAST("%s" AS TEXT) ILIKE $%d`, c.Name, argIdx))
+				if rj, ok := joinMap[c.Name]; ok {
+					searchCols = append(searchCols, fmt.Sprintf(`CAST(%s."%s" AS TEXT) ILIKE $%d`, rj.alias, rj.labelCol, argIdx))
+				} else {
+					searchCols = append(searchCols, fmt.Sprintf(`CAST(base."%s" AS TEXT) ILIKE $%d`, c.Name, argIdx))
+				}
 			}
 		}
 		if len(searchCols) > 0 {
@@ -96,16 +143,25 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	conn := db.From(r)
 
 	var total int64
-	countSQL := fmt.Sprintf(`SELECT COUNT(*) FROM "%s" WHERE %s`, res.Table, whereSQL)
+	countJoinSQL := ""
+	if search != "" {
+		countJoinSQL = joinSQL
+	}
+	countSQL := fmt.Sprintf(`SELECT COUNT(*) FROM "%s" AS base%s WHERE %s`, res.Table, countJoinSQL, whereSQL)
 	if err := conn.QueryRowContext(r, countSQL, args...).Scan(&total); err != nil {
 		return web.Fail(err)
 	}
 
-	selectCols := res.selectColumns()
+	selectCols := res.selectColumnsAliased(joins)
+	orderExpr := fmt.Sprintf(`base."%s" %s, base."id" DESC`, validSort, strings.ToUpper(sortDir))
+	if rj, ok := joinMap[validSort]; ok {
+		orderExpr = fmt.Sprintf(`%s."%s" %s NULLS LAST, base."id" DESC`, rj.alias, rj.labelCol, strings.ToUpper(sortDir))
+	}
+
 	offset := (page - 1) * perPage
 	querySQL := fmt.Sprintf(
-		`SELECT %s FROM "%s" WHERE %s ORDER BY "%s" %s, "id" DESC LIMIT $%d OFFSET $%d`,
-		strings.Join(selectCols, ", "), res.Table, whereSQL, validSort, strings.ToUpper(sortDir), argIdx, argIdx+1,
+		`SELECT %s FROM "%s" AS base%s WHERE %s ORDER BY %s LIMIT $%d OFFSET $%d`,
+		strings.Join(selectCols, ", "), res.Table, joinSQL, whereSQL, orderExpr, argIdx, argIdx+1,
 	)
 	queryArgs := append(append([]any{}, args...), perPage, offset)
 
@@ -113,6 +169,8 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+
+	relationOptions := loadRelationOptions(r, conn, res)
 
 	var stats []StatCard
 	if res.Stats != nil {
@@ -142,10 +200,12 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 			Columns:       res.Columns,
 			Filters:       res.Filters,
 			Fields:        res.Fields,
+			Relations:     res.Relations,
 		},
-		"stats":    stats,
-		"records":  rows,
-		"serverMs": serverMs,
+		"relationOptions": relationOptions,
+		"stats":           stats,
+		"records":         rows,
+		"serverMs":        serverMs,
 		"meta": map[string]any{
 			"total":        total,
 			"per_page":     perPage,
@@ -235,31 +295,115 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 
 	var body struct {
 		Field string `json:"field"`
-		Value string `json:"value"`
+		Value any    `json:"value"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		return web.Abort(http.StatusBadRequest)
 	}
 
 	// Whitelist editable field
-	allowed := false
-	for _, f := range res.Fields {
-		if f.Name == body.Field {
-			allowed = true
+	var targetField *Field
+	for i := range res.Fields {
+		if res.Fields[i].Name == body.Field {
+			targetField = &res.Fields[i]
 			break
 		}
 	}
-	if !allowed {
+	if targetField == nil {
 		return web.Abort(http.StatusUnprocessableEntity)
 	}
 
+	var dbVal any
+	switch targetField.Type {
+	case "number":
+		n, ok := parseNumericValue(body.Value)
+		if !ok {
+			return web.JSON(map[string]any{"error": fmt.Sprintf("%s must be a valid number.", targetField.Label)}).WithStatus(http.StatusUnprocessableEntity)
+		}
+		dbVal = n
+	case "belongs_to":
+		if body.Value == nil || strings.TrimSpace(fmt.Sprint(body.Value)) == "" {
+			if targetField.Required {
+				return web.JSON(map[string]any{"error": fmt.Sprintf("%s is required.", targetField.Label)}).WithStatus(http.StatusUnprocessableEntity)
+			}
+			dbVal = nil
+		} else {
+			n, ok := parseNumericValue(body.Value)
+			if !ok {
+				return web.JSON(map[string]any{"error": fmt.Sprintf("%s must be a valid selection.", targetField.Label)}).WithStatus(http.StatusUnprocessableEntity)
+			}
+			dbVal = n
+		}
+	default:
+		strVal := ""
+		if body.Value != nil {
+			strVal = strings.TrimSpace(fmt.Sprint(body.Value))
+		}
+		if targetField.Required && strVal == "" {
+			return web.JSON(map[string]any{"error": fmt.Sprintf("%s is required.", targetField.Label)}).WithStatus(http.StatusUnprocessableEntity)
+		}
+		dbVal = strVal
+	}
+
 	sqlStr := fmt.Sprintf(`UPDATE "%s" SET "%s" = $1, "updated_at" = $2 WHERE "id" = $3`, res.Table, body.Field)
-	if _, err := db.From(r).ExecContext(r, sqlStr, body.Value, time.Now(), id); err != nil {
+	if _, err := db.From(r).ExecContext(r, sqlStr, dbVal, time.Now(), id); err != nil {
 		return web.Fail(err)
 	}
 
 	ms := float64(time.Since(started).Microseconds()) / 1000.0
 	return web.JSON(map[string]any{"ok": true, "server_ms": ms})
+}
+
+func (p *Panel) handleRelated(r *web.Request, res *Resource) *web.Response {
+	started := time.Now()
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	relSlug := r.PathValue("relSlug")
+	var rel *RelationTab
+	for i := range res.Relations {
+		if res.Relations[i].Slug == relSlug {
+			rel = &res.Relations[i]
+			break
+		}
+	}
+	if rel == nil {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	conn := db.From(r)
+	var total int64
+	countSQL := fmt.Sprintf(`SELECT COUNT(*) FROM "%s" WHERE "%s" = $1`, rel.Table, rel.ForeignKey)
+	if err := conn.QueryRowContext(r, countSQL, id).Scan(&total); err != nil {
+		return web.Fail(err)
+	}
+
+	seen := map[string]bool{"id": true}
+	selectCols := []string{`"id"`}
+	for _, c := range rel.Columns {
+		if !seen[c.Name] {
+			seen[c.Name] = true
+			selectCols = append(selectCols, fmt.Sprintf(`"%s"`, c.Name))
+		}
+	}
+
+	querySQL := fmt.Sprintf(
+		`SELECT %s FROM "%s" WHERE "%s" = $1 ORDER BY "id" DESC LIMIT 50`,
+		strings.Join(selectCols, ", "), rel.Table, rel.ForeignKey,
+	)
+	rows, err := queryRowsAsMaps(r, conn, querySQL, id)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	ms := float64(time.Since(started).Microseconds()) / 1000.0
+	return web.JSON(map[string]any{
+		"records":   rows,
+		"total":     total,
+		"server_ms": ms,
+	})
 }
 
 func (p *Panel) handleDestroy(r *web.Request, res *Resource) *web.Response {
@@ -305,8 +449,10 @@ func (p *Panel) handleBulkDelete(r *web.Request, res *Resource) *web.Response {
 }
 
 func (p *Panel) handleExportCSV(r *web.Request, res *Resource) *web.Response {
-	selectCols := res.selectColumns()
-	sqlStr := fmt.Sprintf(`SELECT %s FROM "%s" ORDER BY "id" DESC LIMIT 5000`, strings.Join(selectCols, ", "), res.Table)
+	joins, _ := res.relationJoins()
+	joinSQL := buildJoinSQL(joins)
+	selectCols := res.selectColumnsAliased(joins)
+	sqlStr := fmt.Sprintf(`SELECT %s FROM "%s" AS base%s ORDER BY base."id" DESC LIMIT 5000`, strings.Join(selectCols, ", "), res.Table, joinSQL)
 	rows, err := queryRowsAsMaps(r, db.From(r), sqlStr)
 	if err != nil {
 		return web.Fail(err)
@@ -327,7 +473,12 @@ func (p *Panel) handleExportCSV(r *web.Request, res *Resource) *web.Response {
 		line := make([]string, 0, len(res.Columns)+1)
 		line = append(line, fmt.Sprint(row["id"]))
 		for _, c := range res.Columns {
-			v := row[c.Name]
+			var v any
+			if c.RelationTable != "" {
+				v = row[c.Name+"__label"]
+			} else {
+				v = row[c.Name]
+			}
 			if v == nil {
 				line = append(line, "")
 			} else {
@@ -342,22 +493,86 @@ func (p *Panel) handleExportCSV(r *web.Request, res *Resource) *web.Response {
 		WithHeader("Content-Type", "text/csv; charset=utf-8")
 }
 
-func (res *Resource) selectColumns() []string {
+func (res *Resource) selectColumnsAliased(joins []relationJoin) []string {
 	seen := map[string]bool{"id": true}
-	cols := []string{`"id"`}
+	cols := []string{`base."id"`}
 	for _, c := range res.Columns {
 		if !seen[c.Name] {
 			seen[c.Name] = true
-			cols = append(cols, fmt.Sprintf(`"%s"`, c.Name))
+			cols = append(cols, fmt.Sprintf(`base."%s"`, c.Name))
 		}
 	}
 	for _, f := range res.Fields {
 		if !seen[f.Name] {
 			seen[f.Name] = true
-			cols = append(cols, fmt.Sprintf(`"%s"`, f.Name))
+			cols = append(cols, fmt.Sprintf(`base."%s"`, f.Name))
 		}
 	}
+	for _, j := range joins {
+		cols = append(cols, fmt.Sprintf(`COALESCE(%s."%s", '') AS "%s__label"`, j.alias, j.labelCol, j.fkCol))
+	}
 	return cols
+}
+
+func loadRelationOptions(r *web.Request, conn *db.DB, res *Resource) map[string][]Option {
+	out := make(map[string][]Option)
+	for _, f := range res.Fields {
+		if f.RelationTable == "" || f.RelationLabelCol == "" {
+			continue
+		}
+		q := fmt.Sprintf(`SELECT "id", "%s" FROM "%s" ORDER BY "%s" ASC LIMIT 500`, f.RelationLabelCol, f.RelationTable, f.RelationLabelCol)
+		sqlRows, err := conn.QueryContext(r, q)
+		if err != nil {
+			continue
+		}
+		var opts []Option
+		for sqlRows.Next() {
+			var id int64
+			var label string
+			if err := sqlRows.Scan(&id, &label); err == nil {
+				opts = append(opts, Option{
+					Value: strconv.FormatInt(id, 10),
+					Label: label,
+				})
+			}
+		}
+		_ = sqlRows.Close()
+		out[f.Name] = opts
+	}
+	return out
+}
+
+func parseNumericValue(raw any) (int64, bool) {
+	switch v := raw.(type) {
+	case float64:
+		return int64(v), true
+	case int64:
+		return v, true
+	case int:
+		return int64(v), true
+	case json.Number:
+		if n, err := v.Int64(); err == nil {
+			return n, true
+		}
+		if fl, err := v.Float64(); err == nil {
+			return int64(fl), true
+		}
+		return 0, false
+	case string:
+		s := strings.TrimSpace(v)
+		if s == "" {
+			return 0, false
+		}
+		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+			return n, true
+		}
+		if fl, err := strconv.ParseFloat(s, 64); err == nil {
+			return int64(fl), true
+		}
+		return 0, false
+	default:
+		return 0, false
+	}
 }
 
 func readJSONBody(r *web.Request) (map[string]any, error) {
@@ -387,21 +602,24 @@ func extractFieldValues(res *Resource, payload map[string]any) ([]string, []stri
 		}
 
 		var val any = strVal
-		if f.Type == "number" {
+		switch f.Type {
+		case "number":
 			if strVal == "" {
 				val = int64(0)
+			} else if n, ok := parseNumericValue(raw); ok {
+				val = n
 			} else {
-				n, err := strconv.ParseInt(strVal, 10, 64)
-				if err != nil {
-					if fl, err2 := strconv.ParseFloat(strVal, 64); err2 == nil {
-						val = int64(fl)
-					} else {
-						errs[f.Name] = fmt.Sprintf("%s must be a valid number.", f.Label)
-						continue
-					}
-				} else {
-					val = n
-				}
+				errs[f.Name] = fmt.Sprintf("%s must be a valid number.", f.Label)
+				continue
+			}
+		case "belongs_to":
+			if strVal == "" {
+				val = nil
+			} else if n, ok := parseNumericValue(raw); ok {
+				val = n
+			} else {
+				errs[f.Name] = fmt.Sprintf("%s must be a valid selection.", f.Label)
+				continue
 			}
 		}
 

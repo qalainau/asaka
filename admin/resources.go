@@ -16,14 +16,18 @@ func NewPanel() *panel.Panel {
 	)
 }
 
-func OrdersResource() *panel.Resource {
-	statuses := []panel.Option{
+func orderStatuses() []panel.Option {
+	return []panel.Option{
 		{Value: "pending", Label: "Pending", Color: "amber"},
 		{Value: "processing", Label: "Processing", Color: "sky"},
 		{Value: "shipped", Label: "Shipped", Color: "indigo"},
 		{Value: "completed", Label: "Completed", Color: "emerald"},
 		{Value: "cancelled", Label: "Cancelled", Color: "rose"},
 	}
+}
+
+func OrdersResource() *panel.Resource {
+	statuses := orderStatuses()
 
 	return &panel.Resource{
 		Slug:          "orders",
@@ -37,23 +41,23 @@ func OrdersResource() *panel.Resource {
 		PerPage:       25,
 		Columns: []panel.Column{
 			panel.TextColumn("order_number", "Order #").MakeSortable().MakeSearchable(),
-			panel.TextColumn("customer_name", "Customer").MakeSortable().MakeSearchable(),
+			panel.BelongsToColumn("customer_id", "Customer", "customers", "company_name").MakeSortable().MakeSearchable(),
 			panel.TextColumn("item_summary", "Line Item").MakeSearchable(),
 			panel.BadgeColumn("status", "Status", statuses).MakeSortable(),
-			panel.MoneyColumn("amount", "Amount").MakeSortable(),
-			panel.DateColumn("due_date", "Due Date").MakeSortable(),
+			panel.MoneyColumn("amount", "Amount").MakeSortable().MakeEditable(),
+			panel.DateColumn("due_date", "Due Date").MakeSortable().MakeEditable(),
 		},
 		Filters: []panel.Filter{
 			panel.SelectFilter("status", "Status", statuses),
 		},
 		Fields: []panel.Field{
-			panel.TextInput("order_number", "Order Number").MakeRequired().WithPlaceholder("ORD-2026-10999"),
-			panel.TextInput("customer_name", "Customer Name").MakeRequired().WithPlaceholder("Apex Industrial Supply"),
-			panel.TextInput("item_summary", "Line Item").MakeRequired().WithPlaceholder("Aluminum Extrusion A-400 (50 pcs)"),
-			panel.SelectInput("status", "Status", statuses).MakeRequired(),
-			panel.NumberInput("amount", "Amount (USD)").MakeRequired().WithDefault(2400),
-			panel.DateInput("due_date", "Due Date").WithDefault("2026-12-20"),
-			panel.TextareaInput("notes", "Delivery Notes").WithPlaceholder("Dock B receiving, call 24h ahead..."),
+			panel.TextInput("order_number", "Order Number").MakeRequired().WithPlaceholder("ORD-2026-10999").InSection("Order Information"),
+			panel.BelongsToSelect("customer_id", "Customer", "customers", "company_name").MakeRequired().InSection("Order Information"),
+			panel.TextInput("item_summary", "Line Item").MakeRequired().WithPlaceholder("Aluminum Extrusion A-400 (50 pcs)").InSection("Order Information"),
+			panel.SelectInput("status", "Status", statuses).MakeRequired().InSection("Order Information"),
+			panel.NumberInput("amount", "Amount (USD)").MakeRequired().WithDefault(2400).InSection("Order Information"),
+			panel.DateInput("due_date", "Due Date").WithDefault("2026-12-20").InSection("Schedule & Notes"),
+			panel.TextareaInput("notes", "Delivery Notes").WithPlaceholder("Dock B receiving, call 24h ahead...").InSection("Schedule & Notes"),
 		},
 		Stats: func(ctx context.Context) ([]panel.StatCard, error) {
 			conn := db.From(ctx)
@@ -97,12 +101,27 @@ func CustomersResource() *panel.Resource {
 			panel.SelectFilter("rank", "Tier", ranks),
 		},
 		Fields: []panel.Field{
-			panel.TextInput("company_name", "Company Name").MakeRequired().WithPlaceholder("Northwind Logistics LLC"),
-			panel.TextInput("contact_name", "Contact Person").MakeRequired().WithPlaceholder("Sarah Chen"),
-			panel.EmailInput("email", "Email Address").MakeRequired().WithPlaceholder("sarah@northwind.example.com"),
-			panel.SelectInput("rank", "Customer Tier", ranks).MakeRequired(),
-			panel.NumberInput("total_sales", "Lifetime Value (USD)").WithDefault(0),
-			panel.TextareaInput("notes", "Account Notes").WithPlaceholder("Net-30 billing terms..."),
+			panel.TextInput("company_name", "Company Name").MakeRequired().WithPlaceholder("Northwind Logistics LLC").InSection("Account Details"),
+			panel.TextInput("contact_name", "Contact Person").MakeRequired().WithPlaceholder("Sarah Chen").InSection("Account Details"),
+			panel.EmailInput("email", "Email Address").MakeRequired().WithPlaceholder("sarah@northwind.example.com").InSection("Account Details"),
+			panel.SelectInput("rank", "Customer Tier", ranks).MakeRequired().InSection("Account Details"),
+			panel.NumberInput("total_sales", "Lifetime Value (USD)").WithDefault(0).InSection("Billing & Notes"),
+			panel.TextareaInput("notes", "Account Notes").WithPlaceholder("Net-30 billing terms...").InSection("Billing & Notes"),
+		},
+		Relations: []panel.RelationTab{
+			{
+				Slug:       "orders",
+				Label:      "Related Orders",
+				Table:      "orders",
+				ForeignKey: "customer_id",
+				Columns: []panel.Column{
+					panel.TextColumn("order_number", "Order #"),
+					panel.TextColumn("item_summary", "Line Item"),
+					panel.BadgeColumn("status", "Status", orderStatuses()),
+					panel.MoneyColumn("amount", "Amount"),
+					panel.DateColumn("due_date", "Due Date"),
+				},
+			},
 		},
 		Stats: func(ctx context.Context) ([]panel.StatCard, error) {
 			conn := db.From(ctx)
