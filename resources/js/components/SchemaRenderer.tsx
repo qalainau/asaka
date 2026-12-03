@@ -30,6 +30,8 @@ import {
 } from 'lucide-react';
 import { type ClipboardEvent, type ComponentType, useEffect, useMemo, useRef, useState } from 'react';
 
+import { asakaHeaders } from '@/lib/csrf';
+
 export type SchemaOption = {
     value: string;
     label: string;
@@ -99,6 +101,7 @@ export type SchemaField = {
     read_only?: boolean;
     live?: boolean;
     async_search?: boolean;
+    create_option_form?: SchemaNode[];
     default?: unknown;
     options?: SchemaOption[];
     suggestions?: string[];
@@ -638,6 +641,7 @@ type RendererProps = {
     t?: (key: string, vars?: Record<string, string | number>) => string;
     tLabel?: (enText: string) => string;
     prefix?: string;
+    resourceSlug?: string;
     uploadEndpoint?: string;
 };
 
@@ -650,6 +654,7 @@ type InternalRendererProps = {
     t: (key: string, vars?: Record<string, string | number>) => string;
     tLabel: (enText: string) => string;
     prefix?: string;
+    resourceSlug?: string;
 };
 
 const COLOR_PRESETS = [
@@ -702,6 +707,7 @@ function SearchableSelect({
     onChange,
     t,
     tLabel,
+    asyncEndpoint,
 }: {
     field: SchemaField;
     options: SchemaOption[];
@@ -709,25 +715,78 @@ function SearchableSelect({
     onChange: (val: string) => void;
     t: (key: string, vars?: Record<string, string | number>) => string;
     tLabel: (enText: string) => string;
+    asyncEndpoint?: string;
 }) {
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
+    const [remoteOptions, setRemoteOptions] = useState<SchemaOption[]>([]);
+    const [loadingRemote, setLoadingRemote] = useState(false);
+    const [hasRemoteResult, setHasRemoteResult] = useState(false);
     const containerRef = useRef<HTMLDivElement | null>(null);
     const inputRef = useRef<HTMLInputElement | null>(null);
     const triggerRef = useRef<HTMLButtonElement | null>(null);
 
     const displayLabel = (opt: SchemaOption) => (field.type === 'select' ? tLabel(opt.label) : opt.label);
 
-    const selectedOption = useMemo(() => options.find((opt) => opt.value === value), [options, value]);
+    const mergedOptions = useMemo(() => {
+        if (remoteOptions.length === 0) return options;
+        const map = new Map<string, SchemaOption>();
+        for (const opt of options) map.set(opt.value, opt);
+        for (const opt of remoteOptions) map.set(opt.value, opt);
+        return Array.from(map.values());
+    }, [options, remoteOptions]);
+
+    const selectedOption = useMemo(
+        () => mergedOptions.find((opt) => opt.value === value),
+        [mergedOptions, value],
+    );
+
+    useEffect(() => {
+        if (!open || !asyncEndpoint) return;
+        const controller = new AbortController();
+        const timer = window.setTimeout(async () => {
+            setLoadingRemote(true);
+            try {
+                const resp = await fetch(`${asyncEndpoint}?q=${encodeURIComponent(query.trim())}`, {
+                    signal: controller.signal,
+                    headers: { Accept: 'application/json' },
+                });
+                if (resp.ok) {
+                    const data = (await resp.json()) as SchemaOption[] | { options?: SchemaOption[] };
+                    const list = Array.isArray(data) ? data : (data.options ?? []);
+                    const normalized = list.map((o) => ({
+                        value: String(o.value),
+                        label: String(o.label),
+                        color: o.color,
+                    }));
+                    setRemoteOptions(normalized);
+                    setHasRemoteResult(true);
+                }
+            } catch {
+                // ignore abort or network error
+            } finally {
+                if (!controller.signal.aborted) {
+                    setLoadingRemote(false);
+                }
+            }
+        }, 200);
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
+    }, [open, asyncEndpoint, query]);
 
     const filteredOptions = useMemo(() => {
+        if (asyncEndpoint && hasRemoteResult) {
+            return remoteOptions;
+        }
         const q = query.trim().toLowerCase();
-        if (!q) return options;
-        return options.filter((opt) => {
+        if (!q) return mergedOptions;
+        return mergedOptions.filter((opt) => {
             const label = displayLabel(opt).toLowerCase();
             return label.includes(q) || opt.label.toLowerCase().includes(q) || opt.value.toLowerCase().includes(q);
         });
-    }, [options, query, field.type, tLabel]);
+    }, [asyncEndpoint, hasRemoteResult, remoteOptions, mergedOptions, query, field.type, tLabel]);
 
     useEffect(() => {
         if (!open) return;
@@ -812,6 +871,7 @@ function SearchableSelect({
                             placeholder={t('searchOptionsPlaceholder')}
                             className="w-full bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none dark:text-slate-100 dark:placeholder:text-slate-500"
                         />
+                        {loadingRemote && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-slate-400" />}
                     </div>
                     <ul role="listbox" className="max-h-56 overflow-y-auto p-1">
                         {filteredOptions.length === 0 ? (
@@ -2313,6 +2373,136 @@ function RepeaterField({
     );
 }
 
+function CreateOptionModal({
+    field,
+    prefix,
+    resourceSlug,
+    relationOptions,
+    t,
+    tLabel,
+    onCreated,
+    onClose,
+}: {
+    field: SchemaField;
+    prefix: string;
+    resourceSlug: string;
+    relationOptions: Record<string, SchemaOption[]>;
+    t: (key: string, vars?: Record<string, string | number>) => string;
+    tLabel: (enText: string) => string;
+    onCreated: (opt: SchemaOption) => void;
+    onClose: () => void;
+}) {
+    const formNodes = field.create_option_form ?? [];
+    const [values, setValues] = useState<Record<string, unknown>>(() => {
+        const init: Record<string, unknown> = {};
+        for (const f of collectFieldsFromSchema(formNodes)) {
+            if (f.default !== undefined) init[f.name] = f.default;
+        }
+        return init;
+    });
+    const [errors, setErrors] = useState<Record<string, string>>({});
+    const [submitting, setSubmitting] = useState(false);
+
+    async function handleSubmit() {
+        setSubmitting(true);
+        setErrors({});
+        try {
+            const resp = await fetch(`${prefix}/${resourceSlug}/_api/options/${field.name}/create`, {
+                method: 'POST',
+                headers: asakaHeaders(true),
+                body: JSON.stringify(values),
+            });
+            if (resp.status === 422) {
+                const body = (await resp.json()) as { errors?: Record<string, string> };
+                setErrors(body.errors ?? {});
+                setSubmitting(false);
+                return;
+            }
+            if (!resp.ok) {
+                setErrors({ _form: 'Failed to create option.' });
+                setSubmitting(false);
+                return;
+            }
+            const data = (await resp.json()) as { option?: { value: string | number; label: string } };
+            if (data.option) {
+                onCreated({
+                    value: String(data.option.value),
+                    label: String(data.option.label),
+                });
+            }
+            onClose();
+        } catch {
+            setErrors({ _form: 'Request failed. Please try again.' });
+        } finally {
+            setSubmitting(false);
+        }
+    }
+
+    return (
+        <div
+            onClick={(e) => {
+                e.stopPropagation();
+                onClose();
+            }}
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs"
+        >
+            <div
+                onClick={(e) => e.stopPropagation()}
+                className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+            >
+                <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                        {t('newRecord', { label: tLabel(field.label) })}
+                    </h3>
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                    >
+                        <X className="h-4 w-4" />
+                    </button>
+                </div>
+                <div className="flex-1 overflow-y-auto p-5">
+                    {errors._form && (
+                        <div className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+                            {errors._form}
+                        </div>
+                    )}
+                    <SchemaRenderer
+                        nodes={formNodes}
+                        formValues={values}
+                        formErrors={errors}
+                        relationOptions={relationOptions}
+                        onChange={(name, val) => setValues((prev) => ({ ...prev, [name]: val }))}
+                        t={t}
+                        tLabel={tLabel}
+                        prefix={prefix}
+                        resourceSlug={resourceSlug}
+                    />
+                </div>
+                <div className="flex items-center justify-end gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-800">
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="rounded-lg border border-slate-300 px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                        {t('cancel')}
+                    </button>
+                    <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => void handleSubmit()}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
+                    >
+                        {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        {submitting ? t('saving') : t('saveChanges')}
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+}
+
 function TabsNodeView({
     node,
     formValues,
@@ -2322,6 +2512,7 @@ function TabsNodeView({
     t,
     tLabel,
     prefix,
+    resourceSlug,
 }: Omit<InternalRendererProps, 'nodes'> & { node: SchemaNode }) {
     const visibleTabs = (node.children ?? []).filter(
         (child) => child.kind === 'tab' && evaluateCondition(child.visible_when, formValues),
@@ -2372,6 +2563,7 @@ function TabsNodeView({
                         t={t}
                         tLabel={tLabel}
                         prefix={prefix}
+                        resourceSlug={resourceSlug}
                     />
                 ))}
             </div>
@@ -2388,14 +2580,33 @@ function FieldNodeView({
     t,
     tLabel,
     prefix = '/admin',
+    resourceSlug,
 }: Omit<InternalRendererProps, 'nodes'> & { field: SchemaField }) {
+    const [extraOptions, setExtraOptions] = useState<SchemaOption[]>([]);
+    const [createModalOpen, setCreateModalOpen] = useState(false);
+
     // Hidden field renders without taking visible layout space
     if (field.type === 'hidden') {
         return <input type="hidden" name={field.name} value={String(formValues[field.name] ?? '')} />;
     }
 
-    const selectOptions =
+    const baseSelectOptions =
         field.type === 'belongs_to' ? (relationOptions[field.name] ?? []) : (field.options ?? []);
+    const selectOptions =
+        extraOptions.length > 0
+            ? [
+                  ...baseSelectOptions,
+                  ...extraOptions.filter((e) => !baseSelectOptions.some((b) => b.value === e.value)),
+              ]
+            : baseSelectOptions;
+    const canCreateOption =
+        field.type === 'belongs_to' &&
+        Boolean(resourceSlug) &&
+        Boolean(field.create_option_form && field.create_option_form.length > 0);
+    const asyncEndpoint =
+        field.type === 'belongs_to' && field.async_search && resourceSlug
+            ? `${prefix}/${resourceSlug}/_api/options/${field.name}`
+            : undefined;
     const selfLabeled = field.type === 'checkbox' || field.type === 'toggle';
 
     const CustomComp =
@@ -2525,42 +2736,81 @@ function FieldNodeView({
                         <code>registerAsakaField(...)</code>.
                     </div>
                 )
-            ) : (field.type === 'select' || field.type === 'belongs_to') && field.multiple ? (
-                <MultiSelectField
-                    field={field}
-                    options={selectOptions}
-                    value={formValues[field.name]}
-                    onChange={(vals) => onChange(field.name, vals)}
-                    t={t}
-                    tLabel={tLabel}
-                />
-            ) : (field.type === 'select' || field.type === 'belongs_to') && field.searchable ? (
-                <SearchableSelect
-                    field={field}
-                    options={selectOptions}
-                    value={String(formValues[field.name] ?? '')}
-                    onChange={(val) => onChange(field.name, val)}
-                    t={t}
-                    tLabel={tLabel}
-                />
             ) : field.type === 'select' || field.type === 'belongs_to' ? (
-                <select
-                    required={field.required}
-                    value={String(formValues[field.name] ?? '')}
-                    onChange={(e) => onChange(field.name, e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
-                >
-                    {field.type === 'belongs_to' && (
-                        <option value="">
-                            {t('selectPlaceholder', { label: tLabel(field.label) })}
-                        </option>
+                <div className={canCreateOption ? 'flex items-center gap-1.5' : undefined}>
+                    <div className={canCreateOption ? 'min-w-0 flex-1' : undefined}>
+                        {field.multiple ? (
+                            <MultiSelectField
+                                field={field}
+                                options={selectOptions}
+                                value={formValues[field.name]}
+                                onChange={(vals) => onChange(field.name, vals)}
+                                t={t}
+                                tLabel={tLabel}
+                            />
+                        ) : field.searchable || asyncEndpoint ? (
+                            <SearchableSelect
+                                field={field}
+                                options={selectOptions}
+                                value={String(formValues[field.name] ?? '')}
+                                onChange={(val) => onChange(field.name, val)}
+                                t={t}
+                                tLabel={tLabel}
+                                asyncEndpoint={asyncEndpoint}
+                            />
+                        ) : (
+                            <select
+                                required={field.required}
+                                value={String(formValues[field.name] ?? '')}
+                                onChange={(e) => onChange(field.name, e.target.value)}
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                            >
+                                {field.type === 'belongs_to' && (
+                                    <option value="">
+                                        {t('selectPlaceholder', { label: tLabel(field.label) })}
+                                    </option>
+                                )}
+                                {selectOptions.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                        {field.type === 'select' ? tLabel(opt.label) : opt.label}
+                                    </option>
+                                ))}
+                            </select>
+                        )}
+                    </div>
+                    {canCreateOption && (
+                        <button
+                            type="button"
+                            onClick={() => setCreateModalOpen(true)}
+                            title={t('newRecord', { label: tLabel(field.label) })}
+                            className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 transition hover:border-cyan-500 hover:bg-cyan-50 hover:text-cyan-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-cyan-500 dark:hover:bg-slate-700"
+                        >
+                            <Plus className="h-4 w-4" />
+                        </button>
                     )}
-                    {selectOptions.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                            {field.type === 'select' ? tLabel(opt.label) : opt.label}
-                        </option>
-                    ))}
-                </select>
+                    {createModalOpen && canCreateOption && resourceSlug && (
+                        <CreateOptionModal
+                            field={field}
+                            prefix={prefix}
+                            resourceSlug={resourceSlug}
+                            relationOptions={relationOptions}
+                            t={t}
+                            tLabel={tLabel}
+                            onCreated={(opt) => {
+                                setExtraOptions((prev) =>
+                                    prev.some((p) => p.value === opt.value) ? prev : [...prev, opt],
+                                );
+                                if (field.multiple) {
+                                    const cur = parseStringArray(formValues[field.name]);
+                                    onChange(field.name, cur.includes(opt.value) ? cur : [...cur, opt.value]);
+                                } else {
+                                    onChange(field.name, opt.value);
+                                }
+                            }}
+                            onClose={() => setCreateModalOpen(false)}
+                        />
+                    )}
+                </div>
             ) : field.type === 'textarea' ? (
                 <textarea
                     rows={3}
@@ -2618,6 +2868,7 @@ function WizardNodeView({
     t,
     tLabel,
     prefix,
+    resourceSlug,
 }: Omit<InternalRendererProps, 'nodes'> & { node: SchemaNode }) {
     const steps = (node.children ?? []).filter((s) => evaluateCondition(s.visible_when, formValues));
     const [activeStep, setActiveStep] = useState(0);
@@ -2667,6 +2918,7 @@ function WizardNodeView({
                             t={t}
                             tLabel={tLabel}
                             prefix={prefix}
+                            resourceSlug={resourceSlug}
                         />
                     ))}
                 </div>
@@ -2705,6 +2957,7 @@ function CollapsibleSectionNodeView({
     t,
     tLabel,
     prefix,
+    resourceSlug,
 }: Omit<InternalRendererProps, 'nodes'> & { node: SchemaNode }) {
     const [collapsed, setCollapsed] = useState(Boolean(node.collapsed));
     return (
@@ -2749,6 +3002,7 @@ function CollapsibleSectionNodeView({
                             t={t}
                             tLabel={tLabel}
                             prefix={prefix}
+                            resourceSlug={resourceSlug}
                         />
                     ))}
                 </div>
@@ -2766,6 +3020,7 @@ function SchemaNodeView({
     t,
     tLabel,
     prefix,
+    resourceSlug,
 }: Omit<InternalRendererProps, 'nodes'> & { node: SchemaNode }) {
     if (!evaluateCondition(node.visible_when, formValues)) {
         return null;
@@ -2783,6 +3038,7 @@ function SchemaNodeView({
                     t={t}
                     tLabel={tLabel}
                     prefix={prefix}
+                    resourceSlug={resourceSlug}
                 />
             );
 
@@ -2800,6 +3056,7 @@ function SchemaNodeView({
                             t={t}
                             tLabel={tLabel}
                             prefix={prefix}
+                            resourceSlug={resourceSlug}
                         />
                     ))}
                 </div>
@@ -2816,6 +3073,7 @@ function SchemaNodeView({
                     t={t}
                     tLabel={tLabel}
                     prefix={prefix}
+                    resourceSlug={resourceSlug}
                 />
             );
 
@@ -2830,6 +3088,7 @@ function SchemaNodeView({
                     t={t}
                     tLabel={tLabel}
                     prefix={prefix}
+                    resourceSlug={resourceSlug}
                 />
             );
 
@@ -2853,6 +3112,7 @@ function SchemaNodeView({
                                 t={t}
                                 tLabel={tLabel}
                                 prefix={prefix}
+                                resourceSlug={resourceSlug}
                             />
                         ))}
                     </div>
@@ -2873,6 +3133,7 @@ function SchemaNodeView({
                                 t={t}
                                 tLabel={tLabel}
                                 prefix={prefix}
+                                resourceSlug={resourceSlug}
                             />
                         </div>
                     ))}
@@ -2920,6 +3181,7 @@ function SchemaNodeView({
                             t={t}
                             tLabel={tLabel}
                             prefix={prefix}
+                            resourceSlug={resourceSlug}
                         />
                     ))}
                 </div>
@@ -2937,6 +3199,7 @@ function SchemaNodeView({
                     t={t}
                     tLabel={tLabel}
                     prefix={prefix}
+                    resourceSlug={resourceSlug}
                 />
             );
 
@@ -2955,6 +3218,7 @@ export function SchemaRenderer({
     t,
     tLabel,
     prefix = '/admin',
+    resourceSlug,
     uploadEndpoint,
 }: RendererProps) {
     const resolvedValues = formValues ?? formData ?? {};
@@ -2975,6 +3239,7 @@ export function SchemaRenderer({
                     t={resolvedT}
                     tLabel={resolvedTLabel}
                     prefix={resolvedPrefix}
+                    resourceSlug={resourceSlug}
                 />
             ))}
         </div>

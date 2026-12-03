@@ -6,12 +6,18 @@ import {
     ArrowUpDown,
     Building2,
     CheckCircle2,
+    ChevronDown,
     ChevronLeft,
     ChevronRight,
+    Columns3,
     Download,
     Eye,
+    GripVertical,
     LayoutDashboard,
+    LayoutGrid,
+    List,
     Moon,
+    MoreHorizontal,
     Pencil,
     Plus,
     RotateCcw,
@@ -25,7 +31,7 @@ import {
     XCircle,
     Zap,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 
 import ActionModal, { type ActionDef } from '@/components/ActionModal';
 import GlobalSearchModal from '@/components/GlobalSearchModal';
@@ -37,6 +43,7 @@ import SchemaRenderer, {
     type SchemaNode,
 } from '@/components/SchemaRenderer';
 import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer';
+import { asakaHeaders } from '@/lib/csrf';
 import { useI18n } from '@/lib/i18n';
 
 type Option = {
@@ -157,6 +164,8 @@ type Props = {
         has_view_page?: boolean;
         soft_deletes?: boolean;
         poll_interval_sec?: number;
+        reorder_column?: string;
+        table_layout?: 'table' | 'grid' | string;
         columns: Column[];
         filters: Filter[];
         tabs?: TableTab[];
@@ -313,6 +322,60 @@ export default function ResourceIndex({
     });
     const searchMounted = useRef(false);
 
+    const [hiddenCols, setHiddenCols] = useState<Record<string, boolean>>(() => {
+        const init: Record<string, boolean> = {};
+        for (const col of schema.columns) {
+            if (col.toggleable && col.toggled_hidden_by_default) {
+                init[col.name] = true;
+            }
+        }
+        return init;
+    });
+    const [columnsMenuOpen, setColumnsMenuOpen] = useState(false);
+    const columnsMenuRef = useRef<HTMLDivElement | null>(null);
+    const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+    const [draggedId, setDraggedId] = useState<number | null>(null);
+    const [dragOverId, setDragOverId] = useState<number | null>(null);
+    const [openActionGroup, setOpenActionGroup] = useState<string | null>(null);
+    const [layout, setLayout] = useState<'table' | 'grid'>(() =>
+        schema.table_layout === 'grid' ? 'grid' : 'table',
+    );
+
+    useEffect(() => {
+        const init: Record<string, boolean> = {};
+        for (const col of schema.columns) {
+            if (col.toggleable && col.toggled_hidden_by_default) {
+                init[col.name] = true;
+            }
+        }
+        setHiddenCols(init);
+        setColumnsMenuOpen(false);
+        setCollapsedGroups({});
+        setOpenActionGroup(null);
+        setLayout(schema.table_layout === 'grid' ? 'grid' : 'table');
+    }, [schema.slug, schema.table_layout]);
+
+    useEffect(() => {
+        setCollapsedGroups({});
+    }, [query.group]);
+
+    useEffect(() => {
+        if (!columnsMenuOpen && !openActionGroup) return;
+        const onMouseDown = (e: MouseEvent) => {
+            if (columnsMenuOpen && columnsMenuRef.current && !columnsMenuRef.current.contains(e.target as Node)) {
+                setColumnsMenuOpen(false);
+            }
+            if (openActionGroup) {
+                const target = e.target as HTMLElement | null;
+                if (!target?.closest('[data-action-group-menu]')) {
+                    setOpenActionGroup(null);
+                }
+            }
+        };
+        document.addEventListener('mousedown', onMouseDown);
+        return () => document.removeEventListener('mousedown', onMouseDown);
+    }, [columnsMenuOpen, openActionGroup]);
+
     useEffect(() => {
         if (!gaId) return;
         const w = window as unknown as {
@@ -436,6 +499,8 @@ export default function ResourceIndex({
         if (searchText.trim()) params.search = searchText.trim();
         if (query.sort) params.sort = query.sort;
         if (query.dir) params.dir = query.dir;
+        if (query.tab) params.tab = query.tab;
+        if (query.group) params.group = query.group;
         if (meta.per_page) params.per_page = String(meta.per_page);
         for (const [k, v] of Object.entries(query.filters || {})) {
             if (v) params[`filter_${k}`] = v;
@@ -832,6 +897,263 @@ export default function ResourceIndex({
     const bulkActions = schema.bulk_actions ?? [];
     const hasCheckboxes = permissions.delete || (permissions.update && bulkActions.length > 0);
     const hasSummaries = Object.keys(summaries).length > 0;
+    const canReorder = Boolean(schema.reorder_column && permissions.update);
+    const toggleableColumns = useMemo(() => schema.columns.filter((c) => c.toggleable), [schema.columns]);
+    const visibleColumns = useMemo(
+        () => schema.columns.filter((c) => !hiddenCols[c.name]),
+        [schema.columns, hiddenCols],
+    );
+    const inlineRowActions = useMemo(() => rowActions.filter((a) => !a.group), [rowActions]);
+    const groupedRowActions = useMemo(() => {
+        const map = new Map<string, Action[]>();
+        for (const a of rowActions) {
+            if (!a.group) continue;
+            const list = map.get(a.group) ?? [];
+            list.push(a);
+            map.set(a.group, list);
+        }
+        return Array.from(map.entries());
+    }, [rowActions]);
+
+    const groupedRows = useMemo(() => {
+        if (!query.group) return null;
+        const map = new Map<string, { key: string; label: string; rows: Record<string, unknown>[] }>();
+        for (const row of rows) {
+            const rawVal = row[query.group];
+            const labelVal = row[`${query.group}__label`] ?? rawVal;
+            const key = rawVal === null || rawVal === undefined || rawVal === '' ? '__empty__' : String(rawVal);
+            const label = labelVal === null || labelVal === undefined || labelVal === '' ? '—' : String(labelVal);
+            let entry = map.get(key);
+            if (!entry) {
+                entry = { key, label, rows: [] };
+                map.set(key, entry);
+            }
+            entry.rows.push(row);
+        }
+        return Array.from(map.values());
+    }, [rows, query.group]);
+
+    const totalColSpan =
+        visibleColumns.length +
+        (canReorder ? 1 : 0) +
+        (hasCheckboxes ? 1 : 0) +
+        (permissions.update || permissions.delete ? 1 : 0);
+
+    async function handleRowDrop(targetId: number) {
+        if (draggedId === null || draggedId === targetId) {
+            setDraggedId(null);
+            setDragOverId(null);
+            return;
+        }
+        const fromIdx = rows.findIndex((r) => Number(r.id) === draggedId);
+        const toIdx = rows.findIndex((r) => Number(r.id) === targetId);
+        setDraggedId(null);
+        setDragOverId(null);
+        if (fromIdx === -1 || toIdx === -1) return;
+
+        const nextRows = [...rows];
+        const [moved] = nextRows.splice(fromIdx, 1);
+        nextRows.splice(toIdx, 0, moved);
+        setRows(nextRows);
+
+        try {
+            await fetch(`${baseUrl}/reorder`, {
+                method: 'POST',
+                headers: asakaHeaders(true),
+                body: JSON.stringify({ ids: nextRows.map((r) => Number(r.id)) }),
+            });
+        } catch {
+            // ignore network error
+        }
+    }
+
+    function renderRowActionControls(row: Record<string, unknown>, id: number) {
+        return (
+            <div className="inline-flex items-center gap-1">
+                {schema.has_view_page && (
+                    <Link
+                        href={`${baseUrl}/${id}`}
+                        className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
+                        title="View"
+                    >
+                        <Eye className="h-4 w-4" />
+                    </Link>
+                )}
+                {permissions.update &&
+                    inlineRowActions.map((act) => {
+                        const rm = recordMeta[String(id)]?.actions?.[act.name];
+                        if (rm && rm.visible === false) return null;
+                        return (
+                            <button
+                                key={act.name}
+                                type="button"
+                                disabled={rm?.disabled}
+                                onClick={() =>
+                                    handleCustomAction(rm?.url ? { ...act, url: rm.url } : act, [id])
+                                }
+                                className={`rounded-md border px-2 py-1 text-xs font-semibold whitespace-nowrap transition disabled:opacity-40 ${
+                                    ROW_ACTION_CLASSES[act.tone ?? 'default'] ?? ROW_ACTION_CLASSES.default
+                                }`}
+                            >
+                                {tLabel(act.label)}
+                            </button>
+                        );
+                    })}
+                {permissions.update &&
+                    groupedRowActions.map(([groupName, groupActs]) => {
+                        const visibleGroupActs = groupActs.filter((act) => {
+                            const rm = recordMeta[String(id)]?.actions?.[act.name];
+                            return !(rm && rm.visible === false);
+                        });
+                        if (visibleGroupActs.length === 0) return null;
+                        const menuKey = `${id}:${groupName}`;
+                        const isOpen = openActionGroup === menuKey;
+                        return (
+                            <div key={groupName} className="relative" data-action-group-menu>
+                                <button
+                                    type="button"
+                                    onClick={() => setOpenActionGroup(isOpen ? null : menuKey)}
+                                    title={tLabel(groupName)}
+                                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                                >
+                                    <MoreHorizontal className="h-3.5 w-3.5" />
+                                    {groupName && <span>{tLabel(groupName)}</span>}
+                                </button>
+                                {isOpen && (
+                                    <div className="absolute right-0 z-30 mt-1 min-w-[140px] rounded-lg border border-slate-200 bg-white py-1 text-left shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                                        {visibleGroupActs.map((act) => {
+                                            const rm = recordMeta[String(id)]?.actions?.[act.name];
+                                            return (
+                                                <button
+                                                    key={act.name}
+                                                    type="button"
+                                                    disabled={rm?.disabled}
+                                                    onClick={() => {
+                                                        setOpenActionGroup(null);
+                                                        handleCustomAction(
+                                                            rm?.url ? { ...act, url: rm.url } : act,
+                                                            [id],
+                                                        );
+                                                    }}
+                                                    className="flex w-full items-center px-3 py-1.5 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-40 dark:text-slate-200 dark:hover:bg-slate-800"
+                                                >
+                                                    {tLabel(act.label)}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })}
+                {schema.soft_deletes && Boolean(row.deleted_at) && (
+                    <button
+                        type="button"
+                        onClick={() => router.post(`${baseUrl}/_api/restore/${id}`)}
+                        className="rounded-md p-1.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950"
+                        title="Restore"
+                    >
+                        <RotateCcw className="h-4 w-4" />
+                    </button>
+                )}
+                {permissions.update &&
+                    recordMeta[String(id)]?.can_update !== false &&
+                    (schema.page_mode === 'page' ? (
+                        <Link
+                            href={`${baseUrl}/${id}/edit`}
+                            className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
+                            title={t('edit')}
+                        >
+                            <Pencil className="h-4 w-4" />
+                        </Link>
+                    ) : (
+                        <button
+                            type="button"
+                            onClick={() => openEdit(row)}
+                            className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
+                            title={t('edit')}
+                        >
+                            <Pencil className="h-4 w-4" />
+                        </button>
+                    ))}
+                {permissions.delete &&
+                    recordMeta[String(id)]?.can_delete !== false && (
+                        <button
+                            type="button"
+                            onClick={() =>
+                                schema.soft_deletes && Boolean(row.deleted_at)
+                                    ? router.delete(`${baseUrl}/_api/force-delete/${id}`)
+                                    : handleDelete(id)
+                            }
+                            className="rounded-md p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950"
+                            title={
+                                schema.soft_deletes && Boolean(row.deleted_at) ? 'Force Delete' : t('delete')
+                            }
+                        >
+                            <Trash2 className="h-4 w-4" />
+                        </button>
+                    )}
+            </div>
+        );
+    }
+
+    function renderGridCardValue(row: Record<string, unknown>, col: Column) {
+        const val = row[col.name];
+        if (col.type === 'badge') {
+            const key = String(val ?? '');
+            const color = col.colors?.[key] ?? 'default';
+            const label = col.labels?.[key] ?? key;
+            return (
+                <span
+                    className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${
+                        BADGE_CLASSES[color] ?? BADGE_CLASSES.default
+                    }`}
+                >
+                    {tLabel(label)}
+                </span>
+            );
+        }
+        if (col.type === 'belongs_to') {
+            return <span>{String(row[`${col.name}__label`] ?? val ?? '—')}</span>;
+        }
+        if (col.type === 'boolean' || col.type === 'icon' || col.type === 'toggle' || col.type === 'checkbox') {
+            const truthy = val === true || val === 'true' || val === 1 || val === '1';
+            return truthy ? (
+                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+            ) : (
+                <XCircle className="h-4 w-4 text-slate-300 dark:text-slate-600" />
+            );
+        }
+        if (col.type === 'image') {
+            return val ? (
+                <img
+                    src={String(val)}
+                    alt={col.label}
+                    className={`h-8 w-8 object-cover ring-1 ring-slate-200 dark:ring-slate-700 ${
+                        col.circular ? 'rounded-full' : 'rounded-md'
+                    }`}
+                />
+            ) : (
+                <span className="text-slate-400">—</span>
+            );
+        }
+        if (col.type === 'color') {
+            const hex = String(val ?? '');
+            return hex ? (
+                <span className="inline-flex items-center gap-1.5 font-mono text-xs">
+                    <span className="h-3.5 w-3.5 rounded border border-slate-300" style={{ backgroundColor: hex }} />
+                    {hex}
+                </span>
+            ) : (
+                <span className="text-slate-400">—</span>
+            );
+        }
+        if (col.type === 'money') {
+            return <span className="font-mono font-semibold tabular-nums">{formatMoney(val)}</span>;
+        }
+        return <span className="truncate">{String(val ?? '—')}</span>;
+    }
+
     const allRowIds = records.map((r) => Number(r.id));
     const allSelected = allRowIds.length > 0 && allRowIds.every((id) => selectedIds.includes(id));
 
@@ -1106,7 +1428,7 @@ export default function ResourceIndex({
                         )}
 
                         {/* Table Card */}
-                        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                        <div className="rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
                             {/* Toolbar */}
                             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
                                 <div className="flex flex-wrap items-center gap-2.5">
@@ -1147,6 +1469,97 @@ export default function ResourceIndex({
                                             </select>
                                         );
                                     })}
+
+                                    {schema.groups && schema.groups.length > 0 && (
+                                        <select
+                                            aria-label="Group by"
+                                            value={query.group ?? ''}
+                                            onChange={(e) =>
+                                                visitWithParams({ group: e.target.value, page: 1 })
+                                            }
+                                            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                        >
+                                            <option value="">Group by…</option>
+                                            {schema.groups.map((g) => (
+                                                <option key={g.column} value={g.column}>
+                                                    {tLabel(g.label)}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    )}
+
+                                    {toggleableColumns.length > 0 && (
+                                        <div ref={columnsMenuRef} className="relative">
+                                            <button
+                                                type="button"
+                                                onClick={() => setColumnsMenuOpen((prev) => !prev)}
+                                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                                            >
+                                                <Columns3 className="h-3.5 w-3.5 text-slate-400" />
+                                                <span>Columns</span>
+                                            </button>
+                                            {columnsMenuOpen && (
+                                                <div className="absolute left-0 z-30 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                                                    <div className="mb-1 px-2 py-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+                                                        Toggle columns
+                                                    </div>
+                                                    <div className="space-y-0.5">
+                                                        {toggleableColumns.map((col) => {
+                                                            const checked = !hiddenCols[col.name];
+                                                            return (
+                                                                <label
+                                                                    key={col.name}
+                                                                    className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                                                >
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        checked={checked}
+                                                                        onChange={(e) =>
+                                                                            setHiddenCols((prev) => ({
+                                                                                ...prev,
+                                                                                [col.name]: !e.target.checked,
+                                                                            }))
+                                                                        }
+                                                                        className="h-3.5 w-3.5 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
+                                                                    />
+                                                                    <span className="truncate">{tLabel(col.label)}</span>
+                                                                </label>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+
+                                    <div className="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+                                        <button
+                                            type="button"
+                                            onClick={() => setLayout('table')}
+                                            title="Table view"
+                                            aria-label="Table view"
+                                            className={`inline-flex items-center justify-center rounded-md p-1.5 transition ${
+                                                layout === 'table'
+                                                    ? 'bg-cyan-600 text-white shadow-xs'
+                                                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                                            }`}
+                                        >
+                                            <List className="h-3.5 w-3.5" />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setLayout('grid')}
+                                            title="Grid view"
+                                            aria-label="Grid view"
+                                            className={`inline-flex items-center justify-center rounded-md p-1.5 transition ${
+                                                layout === 'grid'
+                                                    ? 'bg-cyan-600 text-white shadow-xs'
+                                                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                                            }`}
+                                        >
+                                            <LayoutGrid className="h-3.5 w-3.5" />
+                                        </button>
+                                    </div>
 
                                     <div className="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 p-0.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800">
                                         {[25, 100, 500, 1000].map((n) => (
@@ -1270,11 +1683,93 @@ export default function ResourceIndex({
                                 </div>
                             )}
 
-                            {/* Table */}
+                            {/* Table / Grid */}
+                            {layout === 'grid' ? (
+                                rows.length === 0 ? (
+                                    <div className="px-4 py-12 text-center text-sm text-slate-400">
+                                        {t('noMatchingRecords')}
+                                    </div>
+                                ) : (
+                                    <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3">
+                                        {rows.map((row) => {
+                                            const id = Number(row.id);
+                                            const checked = selectedIds.includes(id);
+                                            const primaryCol = visibleColumns[0];
+                                            const detailCols = visibleColumns.slice(1);
+                                            return (
+                                                <div
+                                                    key={id}
+                                                    onClick={permissions.update ? () => openEdit(row) : undefined}
+                                                    className={`flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-cyan-400/70 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900/70 dark:hover:border-cyan-600/60 ${
+                                                        permissions.update ? 'cursor-pointer' : ''
+                                                    }`}
+                                                >
+                                                    <div>
+                                                        <div className="mb-3 flex items-start justify-between gap-2">
+                                                            <div className="min-w-0 flex-1">
+                                                                {primaryCol && (
+                                                                    <>
+                                                                        <div className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+                                                                            {tLabel(primaryCol.label)}
+                                                                        </div>
+                                                                        <div className="mt-0.5 truncate text-sm font-bold text-slate-900 dark:text-slate-100">
+                                                                            {renderGridCardValue(row, primaryCol)}
+                                                                        </div>
+                                                                    </>
+                                                                )}
+                                                            </div>
+                                                            {hasCheckboxes && (
+                                                                <div onClick={(e) => e.stopPropagation()}>
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        checked={checked}
+                                                                        onChange={(e) =>
+                                                                            setSelectedIds((prev) =>
+                                                                                e.target.checked
+                                                                                    ? [...prev, id]
+                                                                                    : prev.filter((x) => x !== id),
+                                                                            )
+                                                                        }
+                                                                        className="h-4 w-4 rounded border-slate-300 text-cyan-600"
+                                                                    />
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                        <dl className="space-y-1.5 text-xs">
+                                                            {detailCols.map((col) => (
+                                                                <div
+                                                                    key={col.name}
+                                                                    className="flex items-center justify-between gap-2"
+                                                                >
+                                                                    <dt className="shrink-0 text-slate-500 dark:text-slate-400">
+                                                                        {tLabel(col.label)}
+                                                                    </dt>
+                                                                    <dd className="min-w-0 truncate text-right font-medium text-slate-800 dark:text-slate-200">
+                                                                        {renderGridCardValue(row, col)}
+                                                                    </dd>
+                                                                </div>
+                                                            ))}
+                                                        </dl>
+                                                    </div>
+                                                    {(permissions.update || permissions.delete || schema.has_view_page) && (
+                                                        <div
+                                                            onClick={(e) => e.stopPropagation()}
+                                                            className="mt-4 flex items-center justify-end border-t border-slate-100 pt-3 dark:border-slate-800"
+                                                        >
+                                                            {renderRowActionControls(row, id)}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                )
+                            ) : (
                             <div className="overflow-x-auto">
                                 <table className="w-full border-collapse text-left text-sm">
                                     <thead>
                                         <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-800/50">
+                                            {canReorder && <th className="w-8 px-2 py-3" />}
                                             {hasCheckboxes && (
                                                 <th className="w-10 px-4 py-3">
                                                     <input
@@ -1287,7 +1782,7 @@ export default function ResourceIndex({
                                                     />
                                                 </th>
                                             )}
-                                            {schema.columns.map((col) => (
+                                            {visibleColumns.map((col) => (
                                                 <th
                                                     key={col.name}
                                                     className={`px-4 py-3 ${col.align === 'right' ? 'text-right' : ''}`}
@@ -1323,26 +1818,70 @@ export default function ResourceIndex({
                                         {rows.length === 0 ? (
                                             <tr>
                                                 <td
-                                                    colSpan={
-                                                        schema.columns.length +
-                                                        (hasCheckboxes ? 1 : 0) +
-                                                        (permissions.update || permissions.delete ? 1 : 0)
-                                                    }
+                                                    colSpan={totalColSpan}
                                                     className="px-4 py-12 text-center text-slate-400"
                                                 >
                                                     {t('noMatchingRecords')}
                                                 </td>
                                             </tr>
-                                        ) : (
-                                            rows.map((row) => {
+                                        ) : (() => {
+                                            const renderRow = (row: Record<string, unknown>) => {
                                                 const id = Number(row.id);
                                                 const checked = selectedIds.includes(id);
                                                 return (
                                                     <tr
                                                         key={id}
+                                                        draggable={canReorder}
+                                                        onDragStart={
+                                                            canReorder
+                                                                ? (e) => {
+                                                                      setDraggedId(id);
+                                                                      e.dataTransfer.effectAllowed = 'move';
+                                                                      e.dataTransfer.setData('text/plain', String(id));
+                                                                  }
+                                                                : undefined
+                                                        }
+                                                        onDragOver={
+                                                            canReorder
+                                                                ? (e) => {
+                                                                      e.preventDefault();
+                                                                      e.dataTransfer.dropEffect = 'move';
+                                                                      if (dragOverId !== id) setDragOverId(id);
+                                                                  }
+                                                                : undefined
+                                                        }
+                                                        onDragEnd={
+                                                            canReorder
+                                                                ? () => {
+                                                                      setDraggedId(null);
+                                                                      setDragOverId(null);
+                                                                  }
+                                                                : undefined
+                                                        }
+                                                        onDrop={
+                                                            canReorder
+                                                                ? (e) => {
+                                                                      e.preventDefault();
+                                                                      void handleRowDrop(id);
+                                                                  }
+                                                                : undefined
+                                                        }
                                                         onClick={permissions.update ? () => openEdit(row) : undefined}
-                                                        className={`${permissions.update ? 'cursor-pointer ' : ''}transition hover:bg-cyan-50/50 dark:hover:bg-slate-800/60`}
+                                                        className={`${permissions.update ? 'cursor-pointer ' : ''}${
+                                                            dragOverId === id && draggedId !== id
+                                                                ? 'border-t-2 border-t-cyan-500 '
+                                                                : ''
+                                                        }${draggedId === id ? 'opacity-50 ' : ''}transition hover:bg-cyan-50/50 dark:hover:bg-slate-800/60`}
                                                     >
+                                                        {canReorder && (
+                                                            <td
+                                                                className="w-8 cursor-grab px-2 py-3 text-slate-400 hover:text-slate-600 active:cursor-grabbing dark:hover:text-slate-200"
+                                                                onClick={(e) => e.stopPropagation()}
+                                                                title="Drag to reorder"
+                                                            >
+                                                                <GripVertical className="h-4 w-4" />
+                                                            </td>
+                                                        )}
                                                         {hasCheckboxes && (
                                                             <td
                                                                 className="px-4 py-3"
@@ -1362,7 +1901,7 @@ export default function ResourceIndex({
                                                                 />
                                                             </td>
                                                         )}
-                                                        {schema.columns.map((col) => {
+                                                        {visibleColumns.map((col) => {
                                                             const val = row[col.name];
                                                             const isEditingThis =
                                                                 editingCell?.rowId === id &&
@@ -1664,107 +2203,59 @@ export default function ResourceIndex({
                                                                 className="px-4 py-3 text-right"
                                                                 onClick={(e) => e.stopPropagation()}
                                                             >
-                                                                <div className="inline-flex items-center gap-1">
-                                                                    {schema.has_view_page && (
-                                                                        <Link
-                                                                            href={`${baseUrl}/${id}`}
-                                                                            className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
-                                                                            title="View"
-                                                                        >
-                                                                            <Eye className="h-4 w-4" />
-                                                                        </Link>
-                                                                    )}
-                                                                    {permissions.update &&
-                                                                        rowActions.map((act) => {
-                                                                            const rm = recordMeta[String(id)]?.actions?.[act.name];
-                                                                            if (rm && rm.visible === false) return null;
-                                                                            return (
-                                                                                <button
-                                                                                    key={act.name}
-                                                                                    type="button"
-                                                                                    disabled={rm?.disabled}
-                                                                                    onClick={() =>
-                                                                                        handleCustomAction(
-                                                                                            rm?.url ? { ...act, url: rm.url } : act,
-                                                                                            [id],
-                                                                                        )
-                                                                                    }
-                                                                                    className={`rounded-md border px-2 py-1 text-xs font-semibold whitespace-nowrap transition disabled:opacity-40 ${
-                                                                                        ROW_ACTION_CLASSES[
-                                                                                            act.tone ?? 'default'
-                                                                                        ] ?? ROW_ACTION_CLASSES.default
-                                                                                    }`}
-                                                                                >
-                                                                                    {tLabel(act.label)}
-                                                                                </button>
-                                                                            );
-                                                                        })}
-                                                                    {schema.soft_deletes && Boolean(row.deleted_at) && (
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() =>
-                                                                                router.post(`${baseUrl}/_api/restore/${id}`)
-                                                                            }
-                                                                            className="rounded-md p-1.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950"
-                                                                            title="Restore"
-                                                                        >
-                                                                            <RotateCcw className="h-4 w-4" />
-                                                                        </button>
-                                                                    )}
-                                                                    {permissions.update &&
-                                                                        recordMeta[String(id)]?.can_update !== false &&
-                                                                        (schema.page_mode === 'page' ? (
-                                                                            <Link
-                                                                                href={`${baseUrl}/${id}/edit`}
-                                                                                className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
-                                                                                title={t('edit')}
-                                                                            >
-                                                                                <Pencil className="h-4 w-4" />
-                                                                            </Link>
-                                                                        ) : (
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() => openEdit(row)}
-                                                                                className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
-                                                                                title={t('edit')}
-                                                                            >
-                                                                                <Pencil className="h-4 w-4" />
-                                                                            </button>
-                                                                        ))}
-                                                                    {permissions.delete &&
-                                                                        recordMeta[String(id)]?.can_delete !== false && (
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() =>
-                                                                                    schema.soft_deletes && Boolean(row.deleted_at)
-                                                                                        ? router.delete(
-                                                                                              `${baseUrl}/_api/force-delete/${id}`,
-                                                                                          )
-                                                                                        : handleDelete(id)
-                                                                                }
-                                                                                className="rounded-md p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950"
-                                                                                title={
-                                                                                    schema.soft_deletes && Boolean(row.deleted_at)
-                                                                                        ? 'Force Delete'
-                                                                                        : t('delete')
-                                                                                }
-                                                                            >
-                                                                                <Trash2 className="h-4 w-4" />
-                                                                            </button>
-                                                                        )}
-                                                                </div>
+                                                                {renderRowActionControls(row, id)}
                                                             </td>
                                                         )}
                                                     </tr>
                                                 );
-                                            })
-                                        )}
+                                            };
+
+                                            if (groupedRows) {
+                                                return groupedRows.map((grp) => {
+                                                    const isCollapsed = Boolean(collapsedGroups[grp.key]);
+                                                    return (
+                                                        <Fragment key={`group-${grp.key}`}>
+                                                            <tr
+                                                                onClick={() =>
+                                                                    setCollapsedGroups((prev) => ({
+                                                                        ...prev,
+                                                                        [grp.key]: !prev[grp.key],
+                                                                    }))
+                                                                }
+                                                                className="cursor-pointer bg-slate-50/90 transition hover:bg-slate-100/80 dark:bg-slate-800/60 dark:hover:bg-slate-800"
+                                                            >
+                                                                <td
+                                                                    colSpan={totalColSpan}
+                                                                    className="px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-200"
+                                                                >
+                                                                    <div className="flex items-center gap-2">
+                                                                        {isCollapsed ? (
+                                                                            <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                                                                        ) : (
+                                                                            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                                                                        )}
+                                                                        <span>{grp.label}</span>
+                                                                        <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                                                                            {grp.rows.length}
+                                                                        </span>
+                                                                    </div>
+                                                                </td>
+                                                            </tr>
+                                                            {!isCollapsed && grp.rows.map((r) => renderRow(r))}
+                                                        </Fragment>
+                                                    );
+                                                });
+                                            }
+
+                                            return rows.map((r) => renderRow(r));
+                                        })()}
                                     </tbody>
                                     {hasSummaries && (
                                         <tfoot>
                                             <tr className="border-t-2 border-slate-200 bg-slate-50/90 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200">
+                                                {canReorder && <td className="px-2 py-3" />}
                                                 {hasCheckboxes && <td className="px-4 py-3" />}
-                                                {schema.columns.map((col, idx) => {
+                                                {visibleColumns.map((col, idx) => {
                                                     const hasVal = Object.prototype.hasOwnProperty.call(
                                                         summaries,
                                                         col.name,
@@ -1815,6 +2306,7 @@ export default function ResourceIndex({
                                     )}
                                 </table>
                             </div>
+                            )}
 
                             {/* Pagination */}
                             <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slate-500 dark:border-slate-800">
@@ -1939,6 +2431,8 @@ export default function ResourceIndex({
                                         }
                                         t={t}
                                         tLabel={tLabel}
+                                        prefix={prefix}
+                                        resourceSlug={schema.slug}
                                     />
                                 ) : (
                                 <div className="space-y-6">

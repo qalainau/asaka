@@ -88,6 +88,11 @@ func orderStatuses() []asaka.Option {
 
 func OrdersResource() *asaka.Resource {
 	statuses := orderStatuses()
+	customerRanks := []asaka.Option{
+		{Value: "vip", Label: "Enterprise", Color: "emerald"},
+		{Value: "standard", Label: "Standard", Color: "sky"},
+		{Value: "lead", Label: "New Lead", Color: "amber"},
+	}
 
 	return &asaka.Resource{
 		Slug:          "orders",
@@ -100,6 +105,9 @@ func OrdersResource() *asaka.Resource {
 		DefaultDir:    "desc",
 		PerPage:       25,
 		HasViewPage:   true,
+		Groups: []asaka.TableGroup{
+			{Column: "status", Label: "Status", Collapsible: true},
+		},
 		Tabs: []asaka.TableTab{
 			{Key: "", Label: "All Orders"},
 			{Key: "pending", Label: "Pending", WhereSQL: `base."status" = $1`, WhereArgs: []any{"pending"}},
@@ -138,10 +146,10 @@ func OrdersResource() *asaka.Resource {
 		Columns: []asaka.Column{
 			asaka.TextColumn("order_number", "Order #").MakeSortable().MakeSearchable(),
 			asaka.BelongsToColumn("customer_id", "Customer", "customers", "company_name").MakeSortable().MakeSearchable(),
-			asaka.TextColumn("item_summary", "Line Item").MakeSearchable(),
+			asaka.TextColumn("item_summary", "Line Item").MakeSearchable().MakeToggleable(),
 			asaka.BadgeColumn("status", "Status", statuses).MakeSortable(),
 			asaka.MoneyColumn("amount", "Amount").MakeSortable().MakeEditable().SummarizeSum(),
-			asaka.DateColumn("due_date", "Due Date").MakeSortable().MakeEditable(),
+			asaka.DateColumn("due_date", "Due Date").MakeSortable().MakeEditable().MakeToggleable(),
 		},
 		Filters: []asaka.Filter{
 			asaka.SelectFilter("status", "Status", statuses),
@@ -202,7 +210,16 @@ func OrdersResource() *asaka.Resource {
 				asaka.Tab("Order Details",
 					asaka.Grid(2,
 						asaka.TextInput("order_number", "Order Number").MakeRequired().MakeUnique().WithPlaceholder("ORD-2026-10999").Node(),
-						asaka.BelongsToSelect("customer_id", "Customer", "customers", "company_name").MakeRequired().MakeSearchable().Node(),
+						asaka.BelongsToSelect("customer_id", "Customer", "customers", "company_name").
+							MakeRequired().
+							MakeSearchable().
+							WithCreateOptionForm(
+								asaka.TextInput("company_name", "Company Name").MakeRequired().WithPlaceholder("Northwind Logistics LLC").Node(),
+								asaka.TextInput("contact_name", "Contact Person").MakeRequired().WithPlaceholder("Sarah Chen").Node(),
+								asaka.EmailInput("email", "Email Address").MakeRequired().WithPlaceholder("sarah@northwind.example.com").Node(),
+								asaka.SelectInput("rank", "Customer Tier", customerRanks).MakeRequired().WithDefault("standard").Node(),
+							).
+							Node(),
 						asaka.TextInput("item_summary", "Line Item").MakeRequired().WithPlaceholder("Aluminum Extrusion A-400 (50 pcs)").Node(),
 						asaka.SelectInput("status", "Status", statuses).MakeRequired().MakeSearchable().Node(),
 					),

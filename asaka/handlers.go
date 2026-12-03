@@ -2047,146 +2047,187 @@ func formatSearchColValue(c Column, row map[string]any) string {
 func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 	started := time.Now()
 	conn := db.From(r)
+	nav := p.navigation(r)
 
-	// 1. KPI aggregates
-	var activeOrders, totalPipeline, enterpriseCustomers int64
-	_ = conn.QueryRowContext(r, `SELECT COUNT(*), COALESCE(SUM("amount"), 0) FROM "orders" WHERE "status" != 'cancelled'`).Scan(&activeOrders, &totalPipeline)
-	_ = conn.QueryRowContext(r, `SELECT COUNT(*) FROM "customers" WHERE "rank" = 'vip'`).Scan(&enterpriseCustomers)
-
-	var avgOrderValue int64
-	if activeOrders > 0 {
-		avgOrderValue = totalPipeline / activeOrders
+	var hasDemoTables bool
+	if conn != nil {
+		_ = conn.QueryRowContext(
+			r,
+			`SELECT to_regclass('public.orders') IS NOT NULL AND to_regclass('public.customers') IS NOT NULL`,
+		).Scan(&hasDemoTables)
 	}
 
-	kpis := []StatCard{
-		{
-			Label:       "Total Pipeline Value",
-			Value:       formatUSD(totalPipeline),
-			Description: "Excluding cancelled",
-			Tone:        "emerald",
-		},
-		{
-			Label:       "Active Orders",
-			Value:       formatCommas(activeOrders),
-			Description: "Live PostgreSQL aggregate",
-			Tone:        "default",
-		},
-		{
-			Label:       "Enterprise Customers",
-			Value:       formatCommas(enterpriseCustomers),
-			Description: "Priority SLA tier",
-			Tone:        "sky",
-		},
-		{
-			Label:       "Avg Order Value",
-			Value:       formatUSD(avgOrderValue),
-			Description: "Across active orders",
-			Tone:        "amber",
-		},
-	}
+	var kpis []StatCard
+	statusBreakdown := make([]StatusBreakdownItem, 0)
+	topCustomers := make([]TopCustomerItem, 0)
+	recentOrders := make([]RecentOrderItem, 0)
 
-	// 2. Order status breakdown
-	statusMeta := map[string]struct {
-		Label string
-		Color string
-	}{
-		"pending":    {Label: "Pending", Color: "amber"},
-		"processing": {Label: "Processing", Color: "sky"},
-		"shipped":    {Label: "Shipped", Color: "indigo"},
-		"completed":  {Label: "Completed", Color: "emerald"},
-		"cancelled":  {Label: "Cancelled", Color: "rose"},
-	}
-	statusOrder := []string{"pending", "processing", "shipped", "completed", "cancelled"}
-	statusCounts := make(map[string]StatusBreakdownItem)
+	if hasDemoTables {
+		// 1. KPI aggregates
+		var activeOrders, totalPipeline, enterpriseCustomers int64
+		_ = conn.QueryRowContext(r, `SELECT COUNT(*), COALESCE(SUM("amount"), 0) FROM "orders" WHERE "status" != 'cancelled'`).Scan(&activeOrders, &totalPipeline)
+		_ = conn.QueryRowContext(r, `SELECT COUNT(*) FROM "customers" WHERE "rank" = 'vip'`).Scan(&enterpriseCustomers)
 
-	if sbRows, err := conn.QueryContext(r, `SELECT "status", COUNT(*), COALESCE(SUM("amount"), 0) FROM "orders" GROUP BY "status"`); err == nil {
-		for sbRows.Next() {
-			var st string
-			var cnt, amt int64
-			if err := sbRows.Scan(&st, &cnt, &amt); err == nil {
-				meta, ok := statusMeta[st]
-				lbl := st
-				col := "default"
-				if ok {
-					lbl = meta.Label
-					col = meta.Color
-				}
-				statusCounts[st] = StatusBreakdownItem{
-					Status: st,
-					Label:  lbl,
-					Color:  col,
-					Count:  cnt,
-					Amount: amt,
+		var avgOrderValue int64
+		if activeOrders > 0 {
+			avgOrderValue = totalPipeline / activeOrders
+		}
+
+		kpis = []StatCard{
+			{
+				Label:       "Total Pipeline Value",
+				Value:       formatUSD(totalPipeline),
+				Description: "Excluding cancelled",
+				Tone:        "emerald",
+			},
+			{
+				Label:       "Active Orders",
+				Value:       formatCommas(activeOrders),
+				Description: "Live PostgreSQL aggregate",
+				Tone:        "default",
+			},
+			{
+				Label:       "Enterprise Customers",
+				Value:       formatCommas(enterpriseCustomers),
+				Description: "Priority SLA tier",
+				Tone:        "sky",
+			},
+			{
+				Label:       "Avg Order Value",
+				Value:       formatUSD(avgOrderValue),
+				Description: "Across active orders",
+				Tone:        "amber",
+			},
+		}
+
+		// 2. Order status breakdown
+		statusMeta := map[string]struct {
+			Label string
+			Color string
+		}{
+			"pending":    {Label: "Pending", Color: "amber"},
+			"processing": {Label: "Processing", Color: "sky"},
+			"shipped":    {Label: "Shipped", Color: "indigo"},
+			"completed":  {Label: "Completed", Color: "emerald"},
+			"cancelled":  {Label: "Cancelled", Color: "rose"},
+		}
+		statusOrder := []string{"pending", "processing", "shipped", "completed", "cancelled"}
+		statusCounts := make(map[string]StatusBreakdownItem)
+
+		if sbRows, err := conn.QueryContext(r, `SELECT "status", COUNT(*), COALESCE(SUM("amount"), 0) FROM "orders" GROUP BY "status"`); err == nil {
+			for sbRows.Next() {
+				var st string
+				var cnt, amt int64
+				if err := sbRows.Scan(&st, &cnt, &amt); err == nil {
+					meta, ok := statusMeta[st]
+					lbl := st
+					col := "default"
+					if ok {
+						lbl = meta.Label
+						col = meta.Color
+					}
+					statusCounts[st] = StatusBreakdownItem{
+						Status: st,
+						Label:  lbl,
+						Color:  col,
+						Count:  cnt,
+						Amount: amt,
+					}
 				}
 			}
+			_ = sbRows.Close()
 		}
-		_ = sbRows.Close()
-	}
 
-	statusBreakdown := make([]StatusBreakdownItem, 0, len(statusOrder))
-	seenStatus := make(map[string]bool)
-	for _, st := range statusOrder {
-		seenStatus[st] = true
-		if item, ok := statusCounts[st]; ok {
-			statusBreakdown = append(statusBreakdown, item)
-		} else {
-			meta := statusMeta[st]
-			statusBreakdown = append(statusBreakdown, StatusBreakdownItem{
-				Status: st,
-				Label:  meta.Label,
-				Color:  meta.Color,
-				Count:  0,
-				Amount: 0,
+		statusBreakdown = make([]StatusBreakdownItem, 0, len(statusOrder))
+		seenStatus := make(map[string]bool)
+		for _, st := range statusOrder {
+			seenStatus[st] = true
+			if item, ok := statusCounts[st]; ok {
+				statusBreakdown = append(statusBreakdown, item)
+			} else {
+				meta := statusMeta[st]
+				statusBreakdown = append(statusBreakdown, StatusBreakdownItem{
+					Status: st,
+					Label:  meta.Label,
+					Color:  meta.Color,
+					Count:  0,
+					Amount: 0,
+				})
+			}
+		}
+		for st, item := range statusCounts {
+			if !seenStatus[st] {
+				statusBreakdown = append(statusBreakdown, item)
+			}
+		}
+
+		// 3. Top 6 customers by order revenue
+		topCustomers = make([]TopCustomerItem, 0, 6)
+		topSQL := `
+			SELECT c."id", c."company_name", COUNT(o."id") AS order_count, COALESCE(SUM(o."amount"), 0) AS revenue
+			FROM "customers" c
+			LEFT JOIN "orders" o ON o."customer_id" = c."id" AND o."status" != 'cancelled'
+			GROUP BY c."id", c."company_name"
+			ORDER BY revenue DESC, c."id" ASC
+			LIMIT 6
+		`
+		if tcRows, err := conn.QueryContext(r, topSQL); err == nil {
+			for tcRows.Next() {
+				var item TopCustomerItem
+				if err := tcRows.Scan(&item.ID, &item.CompanyName, &item.OrderCount, &item.Revenue); err == nil {
+					topCustomers = append(topCustomers, item)
+				}
+			}
+			_ = tcRows.Close()
+		}
+
+		// 4. Recent 8 orders joined with customers.company_name
+		recentOrders = make([]RecentOrderItem, 0, 8)
+		recentSQL := `
+			SELECT o."id", o."order_number", COALESCE(c."company_name", o."customer_name", '') AS customer_name,
+			       o."item_summary", o."status", o."amount", o."due_date"
+			FROM "orders" o
+			LEFT JOIN "customers" c ON o."customer_id" = c."id"
+			ORDER BY o."id" DESC
+			LIMIT 8
+		`
+		if roRows, err := conn.QueryContext(r, recentSQL); err == nil {
+			for roRows.Next() {
+				var item RecentOrderItem
+				if err := roRows.Scan(&item.ID, &item.OrderNumber, &item.CustomerName, &item.ItemSummary, &item.Status, &item.Amount, &item.DueDate); err == nil {
+					recentOrders = append(recentOrders, item)
+				}
+			}
+			_ = roRows.Close()
+		}
+	} else {
+		tones := []string{"emerald", "default", "sky", "amber"}
+		navCounts := make(map[string]int64, len(nav))
+		for _, item := range nav {
+			if item.Kind == "" || item.Kind == "resource" {
+				navCounts[item.Slug] = item.Count
+			}
+		}
+		limit := len(p.Resources)
+		if limit > 4 {
+			limit = 4
+		}
+		kpis = make([]StatCard, 0, limit)
+		for i := 0; i < limit; i++ {
+			res := p.Resources[i]
+			desc := res.Group
+			if desc == "" {
+				desc = "Total records"
+			}
+			kpis = append(kpis, StatCard{
+				Label:       res.Label,
+				Value:       formatCommas(navCounts[res.Slug]),
+				Description: desc,
+				Tone:        tones[i%len(tones)],
 			})
 		}
 	}
-	for st, item := range statusCounts {
-		if !seenStatus[st] {
-			statusBreakdown = append(statusBreakdown, item)
-		}
-	}
 
-	// 3. Top 6 customers by order revenue
-	topCustomers := make([]TopCustomerItem, 0, 6)
-	topSQL := `
-		SELECT c."id", c."company_name", COUNT(o."id") AS order_count, COALESCE(SUM(o."amount"), 0) AS revenue
-		FROM "customers" c
-		LEFT JOIN "orders" o ON o."customer_id" = c."id" AND o."status" != 'cancelled'
-		GROUP BY c."id", c."company_name"
-		ORDER BY revenue DESC, c."id" ASC
-		LIMIT 6
-	`
-	if tcRows, err := conn.QueryContext(r, topSQL); err == nil {
-		for tcRows.Next() {
-			var item TopCustomerItem
-			if err := tcRows.Scan(&item.ID, &item.CompanyName, &item.OrderCount, &item.Revenue); err == nil {
-				topCustomers = append(topCustomers, item)
-			}
-		}
-		_ = tcRows.Close()
-	}
-
-	// 4. Recent 8 orders joined with customers.company_name
-	recentOrders := make([]RecentOrderItem, 0, 8)
-	recentSQL := `
-		SELECT o."id", o."order_number", COALESCE(c."company_name", o."customer_name", '') AS customer_name,
-		       o."item_summary", o."status", o."amount", o."due_date"
-		FROM "orders" o
-		LEFT JOIN "customers" c ON o."customer_id" = c."id"
-		ORDER BY o."id" DESC
-		LIMIT 8
-	`
-	if roRows, err := conn.QueryContext(r, recentSQL); err == nil {
-		for roRows.Next() {
-			var item RecentOrderItem
-			if err := roRows.Scan(&item.ID, &item.OrderNumber, &item.CustomerName, &item.ItemSummary, &item.Status, &item.Amount, &item.DueDate); err == nil {
-				recentOrders = append(recentOrders, item)
-			}
-		}
-		_ = roRows.Close()
-	}
-
-	nav := p.navigation(r)
 	serverMs := float64(time.Since(started).Microseconds()) / 1000.0
 
 	dashFilters := make(map[string]string)

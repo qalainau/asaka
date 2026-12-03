@@ -189,6 +189,7 @@ export default function ResourceEdit({
                             formData={formData}
                             formErrors={errors}
                             relationOptions={dynamicOptions}
+                            resourceSlug={resource.slug}
                             uploadEndpoint={`${panel.prefix}/upload`}
                             onChange={handleFieldChange}
                         />

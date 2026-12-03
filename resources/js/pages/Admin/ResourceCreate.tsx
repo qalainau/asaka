@@ -136,6 +136,7 @@ export default function ResourceCreate({
                             formData={formData}
                             formErrors={errors}
                             relationOptions={dynamicOptions}
+                            resourceSlug={resource.slug}
                             uploadEndpoint={`${panel.prefix}/upload`}
                             onChange={handleFieldChange}
                         />
