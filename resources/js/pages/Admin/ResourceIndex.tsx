@@ -9,10 +9,12 @@ import {
     ChevronLeft,
     ChevronRight,
     Download,
+    Eye,
     LayoutDashboard,
     Moon,
     Pencil,
     Plus,
+    RotateCcw,
     Search,
     ShoppingCart,
     Sparkles,
@@ -20,17 +22,21 @@ import {
     Trash2,
     Upload,
     X,
+    XCircle,
     Zap,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import ActionModal, { type ActionDef } from '@/components/ActionModal';
 import GlobalSearchModal from '@/components/GlobalSearchModal';
+import { type AsakaNotification, NotificationBell, ToastStack } from '@/components/NotificationCenter';
 import SchemaRenderer, {
     collectFieldsFromSchema,
     parseRepeaterItems,
     type SchemaField,
     type SchemaNode,
 } from '@/components/SchemaRenderer';
+import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer';
 import { useI18n } from '@/lib/i18n';
 
 type Option = {
@@ -42,30 +48,62 @@ type Option = {
 type Column = {
     name: string;
     label: string;
-    type: 'text' | 'badge' | 'money' | 'date' | 'belongs_to';
+    type:
+        | 'text'
+        | 'badge'
+        | 'money'
+        | 'date'
+        | 'belongs_to'
+        | 'icon'
+        | 'boolean'
+        | 'image'
+        | 'color'
+        | 'toggle'
+        | 'checkbox'
+        | 'select'
+        | 'text_input';
     sortable: boolean;
     searchable: boolean;
     editable?: boolean;
+    copyable?: boolean;
+    toggleable?: boolean;
+    toggled_hidden_by_default?: boolean;
     align?: string;
-    summarize?: 'sum' | 'avg';
+    summarize?: 'sum' | 'avg' | 'count' | 'range';
     colors?: Record<string, string>;
     labels?: Record<string, string>;
+    options?: Option[];
     relation_table?: string;
     relation_label_col?: string;
+    description_col?: string;
+    prefix?: string;
+    suffix?: string;
+    circular?: boolean;
 };
 
-type Action = {
-    name: string;
-    label: string;
-    tone?: 'default' | 'emerald' | 'sky' | 'amber' | 'rose';
-    confirm_message?: string;
-};
+type Action = ActionDef;
 
 type Filter = {
     name: string;
     label: string;
-    type?: 'select' | 'date_range' | 'number_range';
+    type?: 'select' | 'date_range' | 'number_range' | 'ternary' | 'custom' | 'trashed';
     options?: Option[];
+    true_label?: string;
+    false_label?: string;
+};
+
+type TableTab = {
+    key: string;
+    label: string;
+    icon?: string;
+    badge_color?: string;
+    count: number;
+};
+
+type TableGroup = {
+    column: string;
+    label: string;
+    collapsible?: boolean;
 };
 
 type Field = SchemaField;
@@ -96,6 +134,8 @@ type NavItem = {
     icon: string;
     group: string;
     count: number;
+    badge?: string;
+    kind?: string;
 };
 
 type Props = {
@@ -113,18 +153,36 @@ type Props = {
         singular_label: string;
         icon: string;
         group: string;
+        page_mode?: 'modal' | 'page' | 'slideover';
+        has_view_page?: boolean;
+        soft_deletes?: boolean;
+        poll_interval_sec?: number;
         columns: Column[];
         filters: Filter[];
+        tabs?: TableTab[];
+        groups?: TableGroup[];
         fields: Field[];
         form_schema?: SchemaNode[];
+        header_actions?: Action[];
         row_actions?: Action[];
         bulk_actions?: Action[];
         relations?: RelationTab[];
     };
     relationOptions?: Record<string, Option[]>;
     stats?: StatCard[];
-    summaries?: Record<string, number>;
+    headerWidgets?: WidgetPayload[];
+    footerWidgets?: WidgetPayload[];
+    summaries?: Record<string, number | string>;
     records: Record<string, unknown>[];
+    recordMeta?: Record<
+        string,
+        {
+            can_view?: boolean;
+            can_update?: boolean;
+            can_delete?: boolean;
+            actions?: Record<string, { visible?: boolean; disabled?: boolean; url?: string }>;
+        }
+    >;
     serverMs?: number;
     meta: {
         total: number;
@@ -137,9 +195,12 @@ type Props = {
         sort: string;
         dir: 'asc' | 'desc';
         per_page?: number;
+        tab?: string;
+        group?: string;
         filters: Record<string, string>;
     };
     flash?: string | null;
+    notifications?: AsakaNotification[] | null;
     gaId?: string;
 };
 
@@ -203,16 +264,21 @@ export default function ResourceIndex({
     schema,
     relationOptions = {},
     stats = [],
+    headerWidgets,
+    footerWidgets,
     summaries = {},
     records,
+    recordMeta = {},
     serverMs = 0,
     meta,
     query,
     flash,
+    notifications,
     gaId,
 }: Props) {
     const { lang, toggleLang, t, tLabel } = useI18n();
     const [searchOpen, setSearchOpen] = useState(false);
+    const [activeActionModal, setActiveActionModal] = useState<{ action: Action; ids: number[] } | null>(null);
     const [rows, setRows] = useState<Record<string, unknown>[]>(records);
     const [searchText, setSearchText] = useState(query.search || '');
     const [selectedIds, setSelectedIds] = useState<number[]>([]);
@@ -605,7 +671,18 @@ export default function ResourceIndex({
     }
 
     function handleCustomAction(action: Action, ids: number[]) {
-        if (ids.length === 0) return;
+        if ((action.form && action.form.length > 0) || action.modal_heading || action.slide_over) {
+            setActiveActionModal({ action, ids });
+            return;
+        }
+        if (action.url) {
+            if (action.open_in_new_tab) {
+                window.open(action.url, '_blank', 'noreferrer');
+            } else {
+                router.visit(action.url);
+            }
+            return;
+        }
         if (action.confirm_message && !window.confirm(tLabel(action.confirm_message))) return;
         router.post(
             `${baseUrl}/actions/${action.name}`,
@@ -616,6 +693,14 @@ export default function ResourceIndex({
             },
         );
     }
+
+    useEffect(() => {
+        if (!schema.poll_interval_sec || schema.poll_interval_sec <= 0) return;
+        const id = window.setInterval(() => {
+            router.reload({ only: ['records', 'meta', 'stats', 'summaries', 'serverMs'] });
+        }, schema.poll_interval_sec * 1000);
+        return () => window.clearInterval(id);
+    }, [schema.poll_interval_sec]);
 
     function handleRangeChange(filterKey: string, value: string, debounceMs = 0) {
         setRangeDraft((prev) => ({ ...prev, [filterKey]: value }));
@@ -634,7 +719,10 @@ export default function ResourceIndex({
     }
 
     const selectFilters = useMemo(
-        () => schema.filters.filter((f) => !f.type || f.type === 'select'),
+        () =>
+            schema.filters.filter(
+                (f) => !f.type || f.type === 'select' || f.type === 'trashed' || f.type === 'ternary',
+            ),
         [schema.filters],
     );
     const rangeFilters = useMemo(
@@ -895,20 +983,85 @@ export default function ResourceIndex({
                                     {t('importCsv')}
                                 </button>
                             )}
-                            {permissions.create && (
+                            <NotificationBell prefix={prefix} />
+                            {(schema.header_actions ?? []).map((act) => (
                                 <button
+                                    key={act.name}
                                     type="button"
-                                    onClick={openCreate}
-                                    className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-cyan-500"
+                                    onClick={() => handleCustomAction(act, [])}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                                 >
-                                    <Plus className="h-4 w-4" />
-                                    {t('newRecord', { label: tLabel(schema.singular_label) })}
+                                    {tLabel(act.label)}
                                 </button>
-                            )}
+                            ))}
+                            {permissions.create &&
+                                (schema.page_mode === 'page' ? (
+                                    <Link
+                                        href={`${baseUrl}/create`}
+                                        className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-cyan-500"
+                                    >
+                                        <Plus className="h-4 w-4" />
+                                        {t('newRecord', { label: tLabel(schema.singular_label) })}
+                                    </Link>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={openCreate}
+                                        className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-cyan-500"
+                                    >
+                                        <Plus className="h-4 w-4" />
+                                        {t('newRecord', { label: tLabel(schema.singular_label) })}
+                                    </button>
+                                ))}
                         </div>
                     </header>
 
                     <div className="mx-auto max-w-7xl space-y-6 p-6">
+                        <ToastStack notifications={notifications} flash={null} />
+                        <ActionModal
+                            action={activeActionModal?.action ?? null}
+                            endpoint={
+                                activeActionModal ? `${baseUrl}/actions/${activeActionModal.action.name}` : ''
+                            }
+                            ids={activeActionModal?.ids ?? []}
+                            prefix={prefix}
+                            relationOptions={relationOptions}
+                            onClose={() => setActiveActionModal(null)}
+                        />
+                        {headerWidgets && headerWidgets.length > 0 && <WidgetRenderer widgets={headerWidgets} />}
+
+                        {/* List Page Tabs */}
+                        {schema.tabs && schema.tabs.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2 dark:border-slate-800">
+                                {schema.tabs.map((tab) => {
+                                    const isActive = (query.tab || '') === tab.key;
+                                    return (
+                                        <button
+                                            key={tab.key}
+                                            type="button"
+                                            onClick={() => visitWithParams({ tab: tab.key, page: 1 })}
+                                            className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                                                isActive
+                                                    ? 'bg-cyan-600 text-white shadow-xs'
+                                                    : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800'
+                                            }`}
+                                        >
+                                            <span>{tLabel(tab.label)}</span>
+                                            <span
+                                                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                                                    isActive
+                                                        ? 'bg-white/20 text-white'
+                                                        : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                                                }`}
+                                            >
+                                                {tab.count}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
+
                         {/* Flash Toast */}
                         {toast && (
                             <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300">
@@ -962,23 +1115,32 @@ export default function ResourceIndex({
                                         />
                                     </form>
 
-                                    {selectFilters.map((f) => (
-                                        <select
-                                            key={f.name}
-                                            value={query.filters?.[f.name] ?? ''}
-                                            onChange={(e) =>
-                                                visitWithParams({ [`filter_${f.name}`]: e.target.value, page: 1 })
-                                            }
-                                            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                                        >
-                                            <option value="">{t('filterAll', { label: tLabel(f.label) })}</option>
-                                            {(f.options ?? []).map((opt) => (
-                                                <option key={opt.value} value={opt.value}>
-                                                    {tLabel(opt.label)}
-                                                </option>
-                                            ))}
-                                        </select>
-                                    ))}
+                                    {selectFilters.map((f) => {
+                                        const opts: Option[] =
+                                            f.type === 'ternary'
+                                                ? [
+                                                      { value: 'true', label: f.true_label || 'Yes' },
+                                                      { value: 'false', label: f.false_label || 'No' },
+                                                  ]
+                                                : (f.options ?? []);
+                                        return (
+                                            <select
+                                                key={f.name}
+                                                value={query.filters?.[f.name] ?? ''}
+                                                onChange={(e) =>
+                                                    visitWithParams({ [`filter_${f.name}`]: e.target.value, page: 1 })
+                                                }
+                                                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                            >
+                                                <option value="">{t('filterAll', { label: tLabel(f.label) })}</option>
+                                                {opts.map((opt) => (
+                                                    <option key={opt.value} value={opt.value}>
+                                                        {tLabel(opt.label)}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        );
+                                    })}
 
                                     <div className="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 p-0.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800">
                                         {[25, 100, 500, 1000].map((n) => (
@@ -1246,6 +1408,93 @@ export default function ResourceIndex({
                                                                     </td>
                                                                 );
                                                             }
+                                                            if (col.type === 'boolean' || col.type === 'icon') {
+                                                                const truthy =
+                                                                    val === true || val === 'true' || val === 1 || val === '1';
+                                                                return (
+                                                                    <td key={col.name} className="px-4 py-3 text-center">
+                                                                        {truthy ? (
+                                                                            <CheckCircle2 className="mx-auto h-4 w-4 text-emerald-500" />
+                                                                        ) : (
+                                                                            <XCircle className="mx-auto h-4 w-4 text-slate-300 dark:text-slate-600" />
+                                                                        )}
+                                                                    </td>
+                                                                );
+                                                            }
+                                                            if (col.type === 'image') {
+                                                                return (
+                                                                    <td key={col.name} className="px-4 py-2">
+                                                                        {val ? (
+                                                                            <img
+                                                                                src={String(val)}
+                                                                                alt={col.label}
+                                                                                className={`h-8 w-8 object-cover ring-1 ring-slate-200 dark:ring-slate-700 ${
+                                                                                    col.circular ? 'rounded-full' : 'rounded-md'
+                                                                                }`}
+                                                                            />
+                                                                        ) : (
+                                                                            <span className="text-xs text-slate-400">—</span>
+                                                                        )}
+                                                                    </td>
+                                                                );
+                                                            }
+                                                            if (col.type === 'color') {
+                                                                const hex = String(val ?? '');
+                                                                return (
+                                                                    <td key={col.name} className="px-4 py-3">
+                                                                        {hex ? (
+                                                                            <span className="inline-flex items-center gap-2 font-mono text-xs">
+                                                                                <span
+                                                                                    className="h-4 w-4 rounded border border-slate-300"
+                                                                                    style={{ backgroundColor: hex }}
+                                                                                />
+                                                                                {hex}
+                                                                            </span>
+                                                                        ) : (
+                                                                            <span className="text-xs text-slate-400">—</span>
+                                                                        )}
+                                                                    </td>
+                                                                );
+                                                            }
+                                                            if (col.type === 'toggle' || col.type === 'checkbox') {
+                                                                const checked =
+                                                                    val === true || val === 'true' || val === 1 || val === '1';
+                                                                return (
+                                                                    <td
+                                                                        key={col.name}
+                                                                        className="px-4 py-3 text-center"
+                                                                        onClick={(e) => e.stopPropagation()}
+                                                                    >
+                                                                        <input
+                                                                            type="checkbox"
+                                                                            checked={checked}
+                                                                            disabled={!permissions.update}
+                                                                            onChange={async (e) => {
+                                                                                const next = e.target.checked;
+                                                                                setRows((prev) =>
+                                                                                    prev.map((r) =>
+                                                                                        Number(r.id) === id
+                                                                                            ? { ...r, [col.name]: next }
+                                                                                            : r,
+                                                                                    ),
+                                                                                );
+                                                                                await fetch(`${baseUrl}/${id}/inline`, {
+                                                                                    method: 'PATCH',
+                                                                                    headers: {
+                                                                                        'Content-Type': 'application/json',
+                                                                                        'X-XSRF-TOKEN': getXsrfToken(),
+                                                                                    },
+                                                                                    body: JSON.stringify({
+                                                                                        field: col.name,
+                                                                                        value: next,
+                                                                                    }),
+                                                                                });
+                                                                            }}
+                                                                            className="h-4 w-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
+                                                                        />
+                                                                    </td>
+                                                                );
+                                                            }
                                                             if (col.type === 'money') {
                                                                 const canInlineEdit = Boolean(col.editable && permissions.update);
                                                                 return (
@@ -1410,43 +1659,93 @@ export default function ResourceIndex({
                                                                 onClick={(e) => e.stopPropagation()}
                                                             >
                                                                 <div className="inline-flex items-center gap-1">
+                                                                    {schema.has_view_page && (
+                                                                        <Link
+                                                                            href={`${baseUrl}/${id}`}
+                                                                            className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
+                                                                            title="View"
+                                                                        >
+                                                                            <Eye className="h-4 w-4" />
+                                                                        </Link>
+                                                                    )}
                                                                     {permissions.update &&
-                                                                        rowActions.map((act) => (
-                                                                            <button
-                                                                                key={act.name}
-                                                                                type="button"
-                                                                                onClick={() =>
-                                                                                    handleCustomAction(act, [id])
-                                                                                }
-                                                                                className={`rounded-md border px-2 py-1 text-xs font-semibold whitespace-nowrap transition ${
-                                                                                    ROW_ACTION_CLASSES[
-                                                                                        act.tone ?? 'default'
-                                                                                    ] ?? ROW_ACTION_CLASSES.default
-                                                                                }`}
+                                                                        rowActions.map((act) => {
+                                                                            const rm = recordMeta[String(id)]?.actions?.[act.name];
+                                                                            if (rm && rm.visible === false) return null;
+                                                                            return (
+                                                                                <button
+                                                                                    key={act.name}
+                                                                                    type="button"
+                                                                                    disabled={rm?.disabled}
+                                                                                    onClick={() =>
+                                                                                        handleCustomAction(
+                                                                                            rm?.url ? { ...act, url: rm.url } : act,
+                                                                                            [id],
+                                                                                        )
+                                                                                    }
+                                                                                    className={`rounded-md border px-2 py-1 text-xs font-semibold whitespace-nowrap transition disabled:opacity-40 ${
+                                                                                        ROW_ACTION_CLASSES[
+                                                                                            act.tone ?? 'default'
+                                                                                        ] ?? ROW_ACTION_CLASSES.default
+                                                                                    }`}
+                                                                                >
+                                                                                    {tLabel(act.label)}
+                                                                                </button>
+                                                                            );
+                                                                        })}
+                                                                    {schema.soft_deletes && Boolean(row.deleted_at) && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() =>
+                                                                                router.post(`${baseUrl}/_api/restore/${id}`)
+                                                                            }
+                                                                            className="rounded-md p-1.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950"
+                                                                            title="Restore"
+                                                                        >
+                                                                            <RotateCcw className="h-4 w-4" />
+                                                                        </button>
+                                                                    )}
+                                                                    {permissions.update &&
+                                                                        recordMeta[String(id)]?.can_update !== false &&
+                                                                        (schema.page_mode === 'page' ? (
+                                                                            <Link
+                                                                                href={`${baseUrl}/${id}/edit`}
+                                                                                className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
+                                                                                title={t('edit')}
                                                                             >
-                                                                                {tLabel(act.label)}
+                                                                                <Pencil className="h-4 w-4" />
+                                                                            </Link>
+                                                                        ) : (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => openEdit(row)}
+                                                                                className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
+                                                                                title={t('edit')}
+                                                                            >
+                                                                                <Pencil className="h-4 w-4" />
                                                                             </button>
                                                                         ))}
-                                                                    {permissions.update && (
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => openEdit(row)}
-                                                                            className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
-                                                                            title={t('edit')}
-                                                                        >
-                                                                            <Pencil className="h-4 w-4" />
-                                                                        </button>
-                                                                    )}
-                                                                    {permissions.delete && (
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => handleDelete(id)}
-                                                                            className="rounded-md p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950"
-                                                                            title={t('delete')}
-                                                                        >
-                                                                            <Trash2 className="h-4 w-4" />
-                                                                        </button>
-                                                                    )}
+                                                                    {permissions.delete &&
+                                                                        recordMeta[String(id)]?.can_delete !== false && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() =>
+                                                                                    schema.soft_deletes && Boolean(row.deleted_at)
+                                                                                        ? router.delete(
+                                                                                              `${baseUrl}/_api/force-delete/${id}`,
+                                                                                          )
+                                                                                        : handleDelete(id)
+                                                                                }
+                                                                                className="rounded-md p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950"
+                                                                                title={
+                                                                                    schema.soft_deletes && Boolean(row.deleted_at)
+                                                                                        ? 'Force Delete'
+                                                                                        : t('delete')
+                                                                                }
+                                                                            >
+                                                                                <Trash2 className="h-4 w-4" />
+                                                                            </button>
+                                                                        )}
                                                                 </div>
                                                             </td>
                                                         )}
@@ -1465,13 +1764,15 @@ export default function ResourceIndex({
                                                         col.name,
                                                     );
                                                     if (hasVal) {
-                                                        const numVal = summaries[col.name] ?? 0;
+                                                        const rawSum = summaries[col.name] ?? 0;
                                                         const formatted =
-                                                            col.type === 'money'
-                                                                ? formatMoney(Math.round(numVal))
-                                                                : numVal.toLocaleString('en-US', {
-                                                                      maximumFractionDigits: 2,
-                                                                  });
+                                                            typeof rawSum === 'string'
+                                                                ? rawSum
+                                                                : col.type === 'money'
+                                                                  ? formatMoney(Math.round(rawSum))
+                                                                  : rawSum.toLocaleString('en-US', {
+                                                                        maximumFractionDigits: 2,
+                                                                    });
                                                         return (
                                                             <td
                                                                 key={col.name}

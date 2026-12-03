@@ -20,18 +20,29 @@ import (
 )
 
 type ResourceSchema struct {
-	Slug          string        `json:"slug"`
-	Label         string        `json:"label"`
-	SingularLabel string        `json:"singular_label"`
-	Icon          string        `json:"icon"`
-	Group         string        `json:"group"`
-	Columns       []Column      `json:"columns"`
-	Filters       []Filter      `json:"filters"`
-	Fields        []Field       `json:"fields"`
-	FormSchema    []SchemaNode  `json:"form_schema,omitempty"`
-	RowActions    []Action      `json:"row_actions,omitempty"`
-	BulkActions   []Action      `json:"bulk_actions,omitempty"`
-	Relations     []RelationTab `json:"relations,omitempty"`
+	Slug            string         `json:"slug"`
+	Label           string         `json:"label"`
+	SingularLabel   string         `json:"singular_label"`
+	Icon            string         `json:"icon"`
+	Group           string         `json:"group"`
+	Cluster         string         `json:"cluster,omitempty"`
+	PageMode        string         `json:"page_mode,omitempty"`
+	HasViewPage     bool           `json:"has_view_page,omitempty"`
+	SoftDeletes     bool           `json:"soft_deletes,omitempty"`
+	ReorderColumn   string         `json:"reorder_column,omitempty"`
+	TableLayout     string         `json:"table_layout,omitempty"`
+	PollIntervalSec int            `json:"poll_interval_sec,omitempty"`
+	Columns         []Column       `json:"columns"`
+	Filters         []Filter       `json:"filters"`
+	Tabs            []TableTab     `json:"tabs,omitempty"`
+	Groups          []TableGroup   `json:"groups,omitempty"`
+	Fields          []Field        `json:"fields"`
+	FormSchema      []SchemaNode   `json:"form_schema,omitempty"`
+	InfolistSchema  []InfolistNode `json:"infolist_schema,omitempty"`
+	HeaderActions   []Action       `json:"header_actions,omitempty"`
+	RowActions      []Action       `json:"row_actions,omitempty"`
+	BulkActions     []Action       `json:"bulk_actions,omitempty"`
+	Relations       []RelationTab  `json:"relations,omitempty"`
 }
 
 type relationJoin struct {
@@ -122,8 +133,32 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	// Multi-tenant scoping
 	whereParts, args, argIdx = p.appendTenantWhere(r, res, "base", whereParts, args, argIdx)
 
-	// Whitelist filters (select, date_range, number_range)
+	// Whitelist filters (select, date_range, number_range, ternary, custom, trashed)
 	activeFilters, whereParts, args, argIdx := buildFilterWhere(res, r.URL.Query(), whereParts, args, argIdx)
+
+	// Active List Page Tab
+	activeTab := strings.TrimSpace(r.URL.Query().Get("tab"))
+	if activeTab != "" {
+		for _, tab := range res.Tabs {
+			if tab.Key == activeTab && strings.TrimSpace(tab.WhereSQL) != "" {
+				rebased := rebaseSQLPlaceholders(tab.WhereSQL, argIdx)
+				whereParts = append(whereParts, "("+rebased+")")
+				args = append(args, tab.WhereArgs...)
+				argIdx += len(tab.WhereArgs)
+				break
+			}
+		}
+	}
+
+	// Active Table Grouping
+	activeGroup := strings.TrimSpace(r.URL.Query().Get("group"))
+	validGroup := ""
+	for _, g := range res.Groups {
+		if g.Column == activeGroup {
+			validGroup = g.Column
+			break
+		}
+	}
 
 	// Search across searchable columns (PostgreSQL ILIKE)
 	if search != "" {
@@ -157,30 +192,52 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		return web.Fail(err)
 	}
 
-	// Compute filtered column summaries (SUM / AVG) in PostgreSQL
-	summaries := make(map[string]float64)
+	// Compute filtered column summaries (SUM / AVG / COUNT / RANGE) in PostgreSQL
+	summaries := make(map[string]any)
 	var sumExprs []string
-	var sumCols []string
+	type sumTarget struct {
+		col  string
+		kind string
+	}
+	var sumTargets []sumTarget
 	for _, c := range res.Columns {
 		switch strings.ToLower(c.Summarize) {
 		case "sum":
 			sumExprs = append(sumExprs, fmt.Sprintf(`COALESCE(SUM(base."%s"), 0)::float8`, c.Name))
-			sumCols = append(sumCols, c.Name)
+			sumTargets = append(sumTargets, sumTarget{col: c.Name, kind: "float"})
 		case "avg":
 			sumExprs = append(sumExprs, fmt.Sprintf(`COALESCE(AVG(base."%s"), 0)::float8`, c.Name))
-			sumCols = append(sumCols, c.Name)
+			sumTargets = append(sumTargets, sumTarget{col: c.Name, kind: "float"})
+		case "count":
+			sumExprs = append(sumExprs, fmt.Sprintf(`COUNT(base."%s")::float8`, c.Name))
+			sumTargets = append(sumTargets, sumTarget{col: c.Name, kind: "float"})
+		case "range":
+			sumExprs = append(sumExprs, fmt.Sprintf(`COALESCE(MIN(base."%s"), 0)::float8`, c.Name))
+			sumTargets = append(sumTargets, sumTarget{col: c.Name + "__min", kind: "range_min"})
+			sumExprs = append(sumExprs, fmt.Sprintf(`COALESCE(MAX(base."%s"), 0)::float8`, c.Name))
+			sumTargets = append(sumTargets, sumTarget{col: c.Name + "__max", kind: "range_max"})
 		}
 	}
 	if len(sumExprs) > 0 {
 		sumSQL := fmt.Sprintf(`SELECT %s FROM "%s" AS base%s WHERE %s`, strings.Join(sumExprs, ", "), res.Table, countJoinSQL, whereSQL)
-		vals := make([]float64, len(sumCols))
-		ptrs := make([]any, len(sumCols))
+		vals := make([]float64, len(sumTargets))
+		ptrs := make([]any, len(sumTargets))
 		for i := range vals {
 			ptrs[i] = &vals[i]
 		}
 		if err := conn.QueryRowContext(r, sumSQL, args...).Scan(ptrs...); err == nil {
-			for i, colName := range sumCols {
-				summaries[colName] = vals[i]
+			rangeMins := map[string]float64{}
+			for i, t := range sumTargets {
+				switch t.kind {
+				case "range_min":
+					colName := strings.TrimSuffix(t.col, "__min")
+					rangeMins[colName] = vals[i]
+				case "range_max":
+					colName := strings.TrimSuffix(t.col, "__max")
+					summaries[colName] = fmt.Sprintf("%.0f – %.0f", rangeMins[colName], vals[i])
+				default:
+					summaries[t.col] = vals[i]
+				}
 			}
 		}
 	}
@@ -189,6 +246,9 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	orderExpr := fmt.Sprintf(`base."%s" %s, base."id" DESC`, validSort, strings.ToUpper(sortDir))
 	if rj, ok := joinMap[validSort]; ok {
 		orderExpr = fmt.Sprintf(`%s."%s" %s NULLS LAST, base."id" DESC`, rj.alias, rj.labelCol, strings.ToUpper(sortDir))
+	}
+	if validGroup != "" {
+		orderExpr = fmt.Sprintf(`base."%s" ASC NULLS LAST, %s`, validGroup, orderExpr)
 	}
 
 	offset := (page - 1) * perPage
@@ -203,7 +263,16 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		return web.Fail(err)
 	}
 
+	// Evaluate per-record policy and row action visibility/URLs
+	recordMeta := make(map[string]any, len(rows))
+	for _, row := range rows {
+		if idVal, ok := row["id"]; ok {
+			recordMeta[fmt.Sprint(idVal)] = res.evaluateRecordMeta(r, row)
+		}
+	}
+
 	relationOptions := loadRelationOptions(r, conn, res)
+	resolvedTabs := p.resolveTableTabs(r, conn, res)
 
 	var stats []StatCard
 	if res.Stats != nil {
@@ -219,34 +288,29 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 
 	nav := p.navigation(r)
 	serverMs := float64(time.Since(started).Microseconds()) / 1000.0
+	schema := res.toSchema()
+	if len(resolvedTabs) > 0 {
+		schema.Tabs = resolvedTabs
+	}
 
 	return inertia.Render("Admin/ResourceIndex", inertia.Props{
 		"panelTitle": p.Title,
 		"prefix":     p.Prefix,
+		"panel":      p.panelMeta(r),
 		"navigation": nav,
 		"permissions": map[string]bool{
 			"create": res.Policy.AllowsCreate(r),
 			"update": res.Policy.AllowsUpdate(r),
 			"delete": res.Policy.AllowsDelete(r),
 		},
-		"schema": ResourceSchema{
-			Slug:          res.Slug,
-			Label:         res.Label,
-			SingularLabel: res.SingularLabel,
-			Icon:          res.Icon,
-			Group:         res.Group,
-			Columns:       res.Columns,
-			Filters:       res.Filters,
-			Fields:        res.EffectiveFields(),
-			FormSchema:    res.FormSchema,
-			RowActions:    res.RowActions,
-			BulkActions:   res.BulkActions,
-			Relations:     res.Relations,
-		},
+		"schema":          schema,
 		"relationOptions": relationOptions,
 		"stats":           stats,
+		"headerWidgets":   resolveWidgets(r, res.HeaderWidgets, activeFilters),
+		"footerWidgets":   resolveWidgets(r, res.FooterWidgets, activeFilters),
 		"summaries":       summaries,
 		"records":         rows,
+		"recordMeta":      recordMeta,
 		"serverMs":        serverMs,
 		"meta": map[string]any{
 			"total":        total,
@@ -259,9 +323,12 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 			"sort":     validSort,
 			"dir":      sortDir,
 			"per_page": perPage,
+			"tab":      activeTab,
+			"group":    validGroup,
 			"filters":  activeFilters,
 		},
-		"flash": r.Session().Get("flash"),
+		"flash":         r.Session().Get("flash"),
+		"notifications": p.popSessionNotifications(r),
 	})
 }
 
@@ -275,7 +342,14 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 		return web.Fail(err)
 	}
 
-	cols, placeholders, vals, fieldErrs := extractFieldValues(res, payload)
+	if res.Hooks.BeforeCreate != nil {
+		payload, err = res.Hooks.BeforeCreate(r, payload)
+		if err != nil {
+			return web.Fail(err)
+		}
+	}
+
+	cols, placeholders, vals, fieldErrs := extractFieldValuesForOp(res, payload, "create")
 	if len(fieldErrs) > 0 {
 		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
 	}
@@ -318,6 +392,10 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 		return web.Fail(err)
 	}
 
+	if res.Hooks.AfterCreate != nil {
+		_ = res.Hooks.AfterCreate(r, insertedID, payload)
+	}
+
 	if insertedID > 0 {
 		idCopy := insertedID
 		p.recordActivity(r, res.Slug, &idCopy, "created", fmt.Sprintf("Created %s #%d", res.SingularLabel, insertedID))
@@ -325,7 +403,9 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 		p.recordActivity(r, res.Slug, nil, "created", fmt.Sprintf("Created %s", res.SingularLabel))
 	}
 
-	r.Session().Flash("flash", fmt.Sprintf("Created %s successfully.", res.SingularLabel))
+	msg := fmt.Sprintf("Created %s successfully.", res.SingularLabel)
+	Notify(msg).Success().Send(r)
+	r.Session().Flash("flash", msg)
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 }
 
@@ -339,12 +419,32 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 		return web.Abort(http.StatusNotFound)
 	}
 
+	if res.Policy.CanUpdateRecord != nil {
+		existing, err := p.fetchRecordByID(r, res, id, res.SoftDeletes)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if existing == nil {
+			return web.Abort(http.StatusNotFound)
+		}
+		if !res.Policy.AllowsUpdateRecord(r, existing) {
+			return web.Abort(http.StatusForbidden)
+		}
+	}
+
 	payload, err := readJSONBody(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	cols, _, vals, fieldErrs := extractFieldValues(res, payload)
+	if res.Hooks.BeforeUpdate != nil {
+		payload, err = res.Hooks.BeforeUpdate(r, id, payload)
+		if err != nil {
+			return web.Fail(err)
+		}
+	}
+
+	cols, _, vals, fieldErrs := extractFieldValuesForOp(res, payload, "edit")
 	if len(fieldErrs) > 0 {
 		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
 	}
@@ -374,9 +474,15 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 		return web.Fail(err)
 	}
 
+	if res.Hooks.AfterUpdate != nil {
+		_ = res.Hooks.AfterUpdate(r, id, payload)
+	}
+
 	p.recordActivity(r, res.Slug, &id, "updated", fmt.Sprintf("Updated %s #%d", res.SingularLabel, id))
 
-	r.Session().Flash("flash", fmt.Sprintf("Updated %s #%d.", res.SingularLabel, id))
+	msg := fmt.Sprintf("Updated %s #%d.", res.SingularLabel, id)
+	Notify(msg).Success().Send(r)
+	r.Session().Flash("flash", msg)
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 }
 
@@ -445,67 +551,6 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 	return web.JSON(map[string]any{"ok": true, "server_ms": ms})
 }
 
-func (p *Panel) handleRelated(r *web.Request, res *Resource) *web.Response {
-	if !res.Policy.AllowsView(r) {
-		return web.Abort(http.StatusForbidden)
-	}
-
-	started := time.Now()
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		return web.Abort(http.StatusNotFound)
-	}
-
-	relSlug := r.PathValue("relSlug")
-	var rel *RelationTab
-	for i := range res.Relations {
-		if res.Relations[i].Slug == relSlug {
-			rel = &res.Relations[i]
-			break
-		}
-	}
-	if rel == nil {
-		return web.Abort(http.StatusNotFound)
-	}
-
-	whereParts := []string{fmt.Sprintf(`"%s" = $1`, rel.ForeignKey)}
-	args := []any{id}
-	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 2)
-	whereSQL := strings.Join(whereParts, " AND ")
-
-	conn := db.From(r)
-	var total int64
-	countSQL := fmt.Sprintf(`SELECT COUNT(*) FROM "%s" WHERE %s`, rel.Table, whereSQL)
-	if err := conn.QueryRowContext(r, countSQL, args...).Scan(&total); err != nil {
-		return web.Fail(err)
-	}
-
-	seen := map[string]bool{"id": true}
-	selectCols := []string{`"id"`}
-	for _, c := range rel.Columns {
-		if !seen[c.Name] {
-			seen[c.Name] = true
-			selectCols = append(selectCols, fmt.Sprintf(`"%s"`, c.Name))
-		}
-	}
-
-	querySQL := fmt.Sprintf(
-		`SELECT %s FROM "%s" WHERE %s ORDER BY "id" DESC LIMIT 50`,
-		strings.Join(selectCols, ", "), rel.Table, whereSQL,
-	)
-	rows, err := queryRowsAsMaps(r, conn, querySQL, args...)
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	ms := float64(time.Since(started).Microseconds()) / 1000.0
-	return web.JSON(map[string]any{
-		"records":   rows,
-		"total":     total,
-		"server_ms": ms,
-	})
-}
-
 func (p *Panel) handleDestroy(r *web.Request, res *Resource) *web.Response {
 	if !res.Policy.AllowsDelete(r) {
 		return web.Abort(http.StatusForbidden)
@@ -516,17 +561,50 @@ func (p *Panel) handleDestroy(r *web.Request, res *Resource) *web.Response {
 		return web.Abort(http.StatusNotFound)
 	}
 
-	whereParts := []string{`"id" = $1`}
-	args := []any{id}
-	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 2)
+	if res.Policy.CanDeleteRecord != nil {
+		existing, err := p.fetchRecordByID(r, res, id, res.SoftDeletes)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if existing == nil {
+			return web.Abort(http.StatusNotFound)
+		}
+		if !res.Policy.AllowsDeleteRecord(r, existing) {
+			return web.Abort(http.StatusForbidden)
+		}
+	}
 
-	if _, err := db.From(r).ExecContext(r, fmt.Sprintf(`DELETE FROM "%s" WHERE %s`, res.Table, strings.Join(whereParts, " AND ")), args...); err != nil {
-		return web.Fail(err)
+	if res.Hooks.BeforeDelete != nil {
+		if err := res.Hooks.BeforeDelete(r, id); err != nil {
+			return web.Fail(err)
+		}
+	}
+
+	if res.SoftDeletes {
+		whereParts := []string{`"id" = $2`}
+		args := []any{time.Now(), id}
+		whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 3)
+		if _, err := db.From(r).ExecContext(r, fmt.Sprintf(`UPDATE "%s" SET "deleted_at" = $1, "updated_at" = $1 WHERE %s`, res.Table, strings.Join(whereParts, " AND ")), args...); err != nil {
+			return web.Fail(err)
+		}
+	} else {
+		whereParts := []string{`"id" = $1`}
+		args := []any{id}
+		whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 2)
+		if _, err := db.From(r).ExecContext(r, fmt.Sprintf(`DELETE FROM "%s" WHERE %s`, res.Table, strings.Join(whereParts, " AND ")), args...); err != nil {
+			return web.Fail(err)
+		}
+	}
+
+	if res.Hooks.AfterDelete != nil {
+		_ = res.Hooks.AfterDelete(r, id)
 	}
 
 	p.recordActivity(r, res.Slug, &id, "deleted", fmt.Sprintf("Deleted %s #%d", res.SingularLabel, id))
 
-	r.Session().Flash("flash", fmt.Sprintf("Deleted %s #%d.", res.SingularLabel, id))
+	msg := fmt.Sprintf("Deleted %s #%d.", res.SingularLabel, id)
+	Notify(msg).Success().Send(r)
+	r.Session().Flash("flash", msg)
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 }
 
@@ -567,18 +645,23 @@ func (p *Panel) handleBulkDelete(r *web.Request, res *Resource) *web.Response {
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 }
 
-func findAction(res *Resource, name string) *Action {
+func findAction(res *Resource, name string) (*Action, bool) {
+	for i := range res.HeaderActions {
+		if res.HeaderActions[i].Name == name {
+			return &res.HeaderActions[i], true
+		}
+	}
 	for i := range res.RowActions {
 		if res.RowActions[i].Name == name {
-			return &res.RowActions[i]
+			return &res.RowActions[i], false
 		}
 	}
 	for i := range res.BulkActions {
 		if res.BulkActions[i].Name == name {
-			return &res.BulkActions[i]
+			return &res.BulkActions[i], false
 		}
 	}
-	return nil
+	return nil, false
 }
 
 func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
@@ -587,15 +670,21 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 	}
 
 	actionName := r.PathValue("action")
-	action := findAction(res, actionName)
-	if action == nil || action.Run == nil {
+	action, isHeader := findAction(res, actionName)
+	if action == nil || (action.Run == nil && action.RunWithForm == nil) {
 		return web.Abort(http.StatusNotFound)
 	}
 
 	var body struct {
-		IDs []int64 `json:"ids"`
+		IDs  []int64        `json:"ids"`
+		Data map[string]any `json:"data"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.IDs) == 0 {
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if !isHeader {
+			return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+		}
+	}
+	if !isHeader && len(body.IDs) == 0 {
 		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 	}
 
@@ -604,12 +693,38 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 	}
 
-	msg, err := action.Run(r, body.IDs)
+	formData := body.Data
+	if formData == nil {
+		formData = map[string]any{}
+	}
+	if len(action.Form) > 0 {
+		var formFields []Field
+		collectSchemaFields(action.Form, &formFields)
+		cleaned, errs := extractFieldsFromList(formFields, formData)
+		if len(errs) > 0 {
+			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
+		}
+		formData = cleaned
+	}
+
+	var (
+		msg string
+		err error
+	)
+	if action.RunWithForm != nil {
+		msg, err = action.RunWithForm(r, body.IDs, formData)
+	} else {
+		msg, err = action.Run(r, body.IDs)
+	}
 	if err != nil {
 		return web.Fail(err)
 	}
 	if strings.TrimSpace(msg) == "" {
-		msg = fmt.Sprintf("Executed %s on %d %s(s).", action.Label, len(body.IDs), res.SingularLabel)
+		if isHeader {
+			msg = fmt.Sprintf("Executed %s.", action.Label)
+		} else {
+			msg = fmt.Sprintf("Executed %s on %d %s(s).", action.Label, len(body.IDs), res.SingularLabel)
+		}
 	}
 
 	var recID *int64
@@ -619,6 +734,7 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 	}
 	p.recordActivity(r, res.Slug, recID, "action:"+action.Name, msg)
 
+	Notify(msg).Success().Send(r)
 	r.Session().Flash("flash", msg)
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 }
@@ -719,7 +835,7 @@ func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 }
 
-// buildFilterWhere constructs parameterized SQL predicates for select, date_range, and number_range filters.
+// buildFilterWhere constructs parameterized SQL predicates for select, date_range, number_range, ternary, custom, and trashed filters.
 func buildFilterWhere(
 	res *Resource,
 	q url.Values,
@@ -728,8 +844,41 @@ func buildFilterWhere(
 	argIdx int,
 ) (map[string]string, []string, []any, int) {
 	activeFilters := make(map[string]string)
-	for _, f := range res.Filters {
+	hasTrashedFilter := false
+	for _, f := range res.EffectiveFilters() {
 		switch f.Type {
+		case "trashed":
+			hasTrashedFilter = true
+			val := strings.TrimSpace(q.Get("filter_" + f.Name))
+			switch val {
+			case "only":
+				activeFilters[f.Name] = "only"
+				whereParts = append(whereParts, `base."deleted_at" IS NOT NULL`)
+			case "with":
+				activeFilters[f.Name] = "with"
+			default:
+				whereParts = append(whereParts, `base."deleted_at" IS NULL`)
+			}
+		case "ternary":
+			val := strings.TrimSpace(q.Get("filter_" + f.Name))
+			if val == "true" || val == "1" {
+				activeFilters[f.Name] = "true"
+				whereParts = append(whereParts, fmt.Sprintf(`base."%s" = TRUE`, f.Name))
+			} else if val == "false" || val == "0" {
+				activeFilters[f.Name] = "false"
+				whereParts = append(whereParts, fmt.Sprintf(`base."%s" = FALSE`, f.Name))
+			}
+		case "custom":
+			val := strings.TrimSpace(q.Get("filter_" + f.Name))
+			if val == "1" || val == "true" {
+				if strings.TrimSpace(f.WhereSQL) != "" {
+					activeFilters[f.Name] = "1"
+					rebased := rebaseSQLPlaceholders(f.WhereSQL, argIdx)
+					whereParts = append(whereParts, "("+rebased+")")
+					args = append(args, f.WhereArgs...)
+					argIdx += len(f.WhereArgs)
+				}
+			}
 		case "date_range":
 			from := strings.TrimSpace(q.Get("filter_" + f.Name + "_from"))
 			to := strings.TrimSpace(q.Get("filter_" + f.Name + "_to"))
@@ -773,6 +922,9 @@ func buildFilterWhere(
 				argIdx++
 			}
 		}
+	}
+	if res.SoftDeletes && !hasTrashedFilter {
+		whereParts = append(whereParts, `base."deleted_at" IS NULL`)
 	}
 	return activeFilters, whereParts, args, argIdx
 }
@@ -1458,6 +1610,10 @@ func validateRepeaterValue(f Field, raw any) (any, string) {
 }
 
 func extractFieldValues(res *Resource, payload map[string]any) ([]string, []string, []any, map[string]string) {
+	return extractFieldValuesForOp(res, payload, "")
+}
+
+func extractFieldValuesForOp(res *Resource, payload map[string]any, op string) ([]string, []string, []any, map[string]string) {
 	fields := res.EffectiveFields()
 	cols := make([]string, 0, len(fields))
 	placeholders := make([]string, 0, len(fields))
@@ -1465,6 +1621,9 @@ func extractFieldValues(res *Resource, payload map[string]any) ([]string, []stri
 	errs := make(map[string]string)
 
 	for _, f := range fields {
+		if f.SkipSave || (op != "" && f.HiddenOn == op) {
+			continue
+		}
 		val, errMsg := validateFieldValue(f, payload[f.Name])
 		if errMsg != "" {
 			errs[f.Name] = errMsg
@@ -1886,15 +2045,29 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 	nav := p.navigation(r)
 	serverMs := float64(time.Since(started).Microseconds()) / 1000.0
 
+	dashFilters := make(map[string]string)
+	for _, f := range p.DashboardFilters {
+		if v := strings.TrimSpace(r.URL.Query().Get("filter_" + f.Name)); v != "" {
+			dashFilters[f.Name] = v
+		}
+	}
+
 	return inertia.Render("Admin/Dashboard", inertia.Props{
-		"panelTitle":      p.Title,
-		"prefix":          p.Prefix,
-		"navigation":      nav,
-		"serverMs":        serverMs,
-		"kpis":            kpis,
-		"statusBreakdown": statusBreakdown,
-		"topCustomers":    topCustomers,
-		"recentOrders":    recentOrders,
+		"panelTitle":       p.Title,
+		"prefix":           p.Prefix,
+		"panel":            p.panelMeta(r),
+		"navigation":       nav,
+		"serverMs":         serverMs,
+		"kpis":             kpis,
+		"statusBreakdown":  statusBreakdown,
+		"topCustomers":     topCustomers,
+		"recentOrders":     recentOrders,
+		"widgets":          resolveWidgets(r, p.Widgets, dashFilters),
+		"dashboardFilters": p.DashboardFilters,
+		"activeFilters":    dashFilters,
+		"pollIntervalSec":  p.DashboardPollSec,
+		"flash":            r.Session().Get("flash"),
+		"notifications":    p.popSessionNotifications(r),
 	})
 }
 

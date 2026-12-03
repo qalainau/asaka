@@ -38,8 +38,9 @@ export type SchemaOption = {
 
 export type SchemaCondition = {
     field: string;
-    op: '==' | '!=' | string;
-    value: string;
+    op: '==' | '!=' | 'in' | 'not_in' | '>' | '<' | '>=' | '<=' | 'truthy' | 'falsy' | string;
+    value?: string;
+    values?: string[];
 };
 
 export type SchemaBuilderBlock = {
@@ -90,6 +91,14 @@ export type SchemaField = {
     max?: number;
     step?: number;
     placeholder?: string;
+    helper_text?: string;
+    hint?: string;
+    prefix?: string;
+    suffix?: string;
+    disabled?: boolean;
+    read_only?: boolean;
+    live?: boolean;
+    async_search?: boolean;
     default?: unknown;
     options?: SchemaOption[];
     suggestions?: string[];
@@ -109,13 +118,21 @@ export type SchemaField = {
 };
 
 export type SchemaNode = {
-    kind: 'section' | 'tabs' | 'tab' | 'grid' | 'field';
+    kind: 'section' | 'tabs' | 'tab' | 'grid' | 'wizard' | 'step' | 'fieldset' | 'split' | 'callout' | 'placeholder' | 'field';
     label?: string;
     description?: string;
+    icon?: string;
+    tone?: string;
+    content?: string;
     columns?: number;
+    collapsible?: boolean;
+    collapsed?: boolean;
+    aside?: boolean;
     field?: SchemaField;
     children?: SchemaNode[];
     visible_when?: SchemaCondition;
+    required_when?: SchemaCondition;
+    disabled_when?: SchemaCondition;
 };
 
 export type AsakaCustomFieldProps = {
@@ -186,10 +203,33 @@ export function evaluateCondition(
     values: Record<string, unknown>,
 ): boolean {
     if (!cond) return true;
-    const actual = String(values[cond.field] ?? '');
-    if (cond.op === '==') return actual === cond.value;
-    if (cond.op === '!=') return actual !== cond.value;
-    return true;
+    const raw = values[cond.field];
+    const actual = String(raw ?? '');
+    const target = cond.value ?? '';
+    switch (cond.op) {
+        case '==':
+            return actual === target;
+        case '!=':
+            return actual !== target;
+        case 'in':
+            return (cond.values ?? []).includes(actual);
+        case 'not_in':
+            return !(cond.values ?? []).includes(actual);
+        case '>':
+            return Number(raw) > Number(target);
+        case '<':
+            return Number(raw) < Number(target);
+        case '>=':
+            return Number(raw) >= Number(target);
+        case '<=':
+            return Number(raw) <= Number(target);
+        case 'truthy':
+            return Boolean(raw) && raw !== 'false' && raw !== '0';
+        case 'falsy':
+            return !raw || raw === 'false' || raw === '0';
+        default:
+            return true;
+    }
 }
 
 export function collectFieldsFromSchema(nodes: SchemaNode[] | undefined): SchemaField[] {
@@ -495,6 +535,19 @@ function renderMarkdownToHtml(md: string): string {
 }
 
 type RendererProps = {
+    nodes: SchemaNode[];
+    formValues?: Record<string, unknown>;
+    formData?: Record<string, unknown>;
+    formErrors: Record<string, string>;
+    relationOptions: Record<string, SchemaOption[]>;
+    onChange: (name: string, value: unknown) => void;
+    t?: (key: string, vars?: Record<string, string | number>) => string;
+    tLabel?: (enText: string) => string;
+    prefix?: string;
+    uploadEndpoint?: string;
+};
+
+type InternalRendererProps = {
     nodes: SchemaNode[];
     formValues: Record<string, unknown>;
     formErrors: Record<string, string>;
@@ -2150,7 +2203,7 @@ function TabsNodeView({
     t,
     tLabel,
     prefix,
-}: Omit<RendererProps, 'nodes'> & { node: SchemaNode }) {
+}: Omit<InternalRendererProps, 'nodes'> & { node: SchemaNode }) {
     const visibleTabs = (node.children ?? []).filter(
         (child) => child.kind === 'tab' && evaluateCondition(child.visible_when, formValues),
     );
@@ -2216,7 +2269,7 @@ function FieldNodeView({
     t,
     tLabel,
     prefix = '/admin',
-}: Omit<RendererProps, 'nodes'> & { field: SchemaField }) {
+}: Omit<InternalRendererProps, 'nodes'> & { field: SchemaField }) {
     // Hidden field renders without taking visible layout space
     if (field.type === 'hidden') {
         return <input type="hidden" name={field.name} value={String(formValues[field.name] ?? '')} />;
@@ -2426,8 +2479,160 @@ function FieldNodeView({
                 />
             )}
 
+            {field.helper_text && !formErrors[field.name] && (
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{field.helper_text}</p>
+            )}
+
             {formErrors[field.name] && (
                 <p className="mt-1 text-xs text-rose-600">{formErrors[field.name]}</p>
+            )}
+        </div>
+    );
+}
+
+function WizardNodeView({
+    node,
+    formValues,
+    formErrors,
+    relationOptions,
+    onChange,
+    t,
+    tLabel,
+    prefix,
+}: Omit<InternalRendererProps, 'nodes'> & { node: SchemaNode }) {
+    const steps = (node.children ?? []).filter((s) => evaluateCondition(s.visible_when, formValues));
+    const [activeStep, setActiveStep] = useState(0);
+    if (steps.length === 0) return null;
+    const current = steps[Math.min(activeStep, steps.length - 1)];
+
+    return (
+        <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-800/40">
+                {steps.map((step, idx) => {
+                    const isCurrent = idx === activeStep;
+                    const isDone = idx < activeStep;
+                    return (
+                        <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setActiveStep(idx)}
+                            className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                                isCurrent
+                                    ? 'bg-cyan-600 text-white shadow-xs'
+                                    : isDone
+                                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                      : 'text-slate-500 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:bg-slate-800'
+                            }`}
+                        >
+                            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-black/10 text-[11px]">
+                                {idx + 1}
+                            </span>
+                            {tLabel(step.label || `Step ${idx + 1}`)}
+                        </button>
+                    );
+                })}
+            </div>
+            <div className="p-5">
+                {current.description && (
+                    <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">{tLabel(current.description)}</p>
+                )}
+                <div className={gridColsClass(current.columns ?? 2)}>
+                    {(current.children ?? []).map((child, idx) => (
+                        <SchemaNodeView
+                            key={child.field?.name || child.label || `wiz-${idx}`}
+                            node={child}
+                            formValues={formValues}
+                            formErrors={formErrors}
+                            relationOptions={relationOptions}
+                            onChange={onChange}
+                            t={t}
+                            tLabel={tLabel}
+                            prefix={prefix}
+                        />
+                    ))}
+                </div>
+            </div>
+            <div className="flex items-center justify-between border-t border-slate-200 px-5 py-3 dark:border-slate-800">
+                <button
+                    type="button"
+                    disabled={activeStep === 0}
+                    onClick={() => setActiveStep((s) => Math.max(0, s - 1))}
+                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"
+                >
+                    Previous
+                </button>
+                <span className="text-xs text-slate-400">
+                    Step {activeStep + 1} of {steps.length}
+                </span>
+                <button
+                    type="button"
+                    disabled={activeStep >= steps.length - 1}
+                    onClick={() => setActiveStep((s) => Math.min(steps.length - 1, s + 1))}
+                    className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40 dark:bg-cyan-600"
+                >
+                    Next
+                </button>
+            </div>
+        </div>
+    );
+}
+
+function CollapsibleSectionNodeView({
+    node,
+    formValues,
+    formErrors,
+    relationOptions,
+    onChange,
+    t,
+    tLabel,
+    prefix,
+}: Omit<InternalRendererProps, 'nodes'> & { node: SchemaNode }) {
+    const [collapsed, setCollapsed] = useState(Boolean(node.collapsed));
+    return (
+        <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-900/40">
+            {(node.label || node.description) && (
+                <div
+                    onClick={() => node.collapsible && setCollapsed((c) => !c)}
+                    className={`flex items-center justify-between border-b border-slate-200 pb-2 dark:border-slate-800 ${
+                        collapsed ? '' : 'mb-3.5'
+                    } ${node.collapsible ? 'cursor-pointer select-none' : ''}`}
+                >
+                    <div>
+                        {node.label && (
+                            <h3 className="text-xs font-semibold tracking-wider text-slate-600 uppercase dark:text-slate-300">
+                                {tLabel(node.label)}
+                            </h3>
+                        )}
+                        {node.description && (
+                            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                                {tLabel(node.description)}
+                            </p>
+                        )}
+                    </div>
+                    {node.collapsible &&
+                        (collapsed ? (
+                            <ChevronRight className="h-4 w-4 text-slate-400" />
+                        ) : (
+                            <ChevronDown className="h-4 w-4 text-slate-400" />
+                        ))}
+                </div>
+            )}
+            {!collapsed && (
+                <div className={gridColsClass(node.columns)}>
+                    {(node.children ?? []).map((child, idx) => (
+                        <SchemaNodeView
+                            key={child.field?.name || child.label || `sec-child-${idx}`}
+                            node={child}
+                            formValues={formValues}
+                            formErrors={formErrors}
+                            relationOptions={relationOptions}
+                            onChange={onChange}
+                            t={t}
+                            tLabel={tLabel}
+                            prefix={prefix}
+                        />
+                    ))}
+                </div>
             )}
         </div>
     );
@@ -2442,7 +2647,7 @@ function SchemaNodeView({
     t,
     tLabel,
     prefix,
-}: Omit<RendererProps, 'nodes'> & { node: SchemaNode }) {
+}: Omit<InternalRendererProps, 'nodes'> & { node: SchemaNode }) {
     if (!evaluateCondition(node.visible_when, formValues)) {
         return null;
     }
@@ -2481,27 +2686,46 @@ function SchemaNodeView({
                 </div>
             );
 
+        case 'wizard':
+            return (
+                <WizardNodeView
+                    node={node}
+                    formValues={formValues}
+                    formErrors={formErrors}
+                    relationOptions={relationOptions}
+                    onChange={onChange}
+                    t={t}
+                    tLabel={tLabel}
+                    prefix={prefix}
+                />
+            );
+
         case 'section':
             return (
-                <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-900/40">
-                    {(node.label || node.description) && (
-                        <div className="mb-3.5 border-b border-slate-200 pb-2 dark:border-slate-800">
-                            {node.label && (
-                                <h3 className="text-xs font-semibold tracking-wider text-slate-600 uppercase dark:text-slate-300">
-                                    {tLabel(node.label)}
-                                </h3>
-                            )}
-                            {node.description && (
-                                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                                    {tLabel(node.description)}
-                                </p>
-                            )}
-                        </div>
+                <CollapsibleSectionNodeView
+                    node={node}
+                    formValues={formValues}
+                    formErrors={formErrors}
+                    relationOptions={relationOptions}
+                    onChange={onChange}
+                    t={t}
+                    tLabel={tLabel}
+                    prefix={prefix}
+                />
+            );
+
+        case 'fieldset':
+            return (
+                <fieldset className="col-span-full rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+                    {node.label && (
+                        <legend className="px-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                            {tLabel(node.label)}
+                        </legend>
                     )}
-                    <div className={gridColsClass(node.columns)}>
+                    <div className={gridColsClass(node.columns ?? 2)}>
                         {(node.children ?? []).map((child, idx) => (
                             <SchemaNodeView
-                                key={child.field?.name || child.label || `sec-child-${idx}`}
+                                key={child.field?.name || child.label || `fs-child-${idx}`}
                                 node={child}
                                 formValues={formValues}
                                 formErrors={formErrors}
@@ -2513,6 +2737,53 @@ function SchemaNodeView({
                             />
                         ))}
                     </div>
+                </fieldset>
+            );
+
+        case 'split':
+            return (
+                <div className="col-span-full grid grid-cols-1 gap-5 lg:grid-cols-3">
+                    {(node.children ?? []).map((child, idx) => (
+                        <div key={idx} className={idx === 0 ? 'lg:col-span-2' : 'lg:col-span-1'}>
+                            <SchemaNodeView
+                                node={child}
+                                formValues={formValues}
+                                formErrors={formErrors}
+                                relationOptions={relationOptions}
+                                onChange={onChange}
+                                t={t}
+                                tLabel={tLabel}
+                                prefix={prefix}
+                            />
+                        </div>
+                    ))}
+                </div>
+            );
+
+        case 'callout': {
+            const toneMap: Record<string, string> = {
+                success: 'border-emerald-500/30 bg-emerald-50/70 text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200',
+                warning: 'border-amber-500/30 bg-amber-50/70 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200',
+                danger: 'border-rose-500/30 bg-rose-50/70 text-rose-900 dark:bg-rose-950/30 dark:text-rose-200',
+                info: 'border-sky-500/30 bg-sky-50/70 text-sky-900 dark:bg-sky-950/30 dark:text-sky-200',
+            };
+            return (
+                <div className={`col-span-full rounded-xl border px-4 py-3 text-xs ${toneMap[node.tone || 'info'] ?? toneMap.info}`}>
+                    {node.label && <p className="font-semibold">{tLabel(node.label)}</p>}
+                    {node.content && <p className="mt-0.5 opacity-90">{node.content}</p>}
+                </div>
+            );
+        }
+
+        case 'placeholder':
+            return (
+                <div>
+                    {node.label && (
+                        <p className="mb-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                            {tLabel(node.label)}
+                        </p>
+                    )}
+                    <p className="text-sm text-slate-800 dark:text-slate-200">{node.content || '—'}</p>
                 </div>
             );
 
@@ -2558,26 +2829,33 @@ function SchemaNodeView({
 export function SchemaRenderer({
     nodes,
     formValues,
+    formData,
     formErrors,
     relationOptions,
     onChange,
     t,
     tLabel,
     prefix = '/admin',
+    uploadEndpoint,
 }: RendererProps) {
+    const resolvedValues = formValues ?? formData ?? {};
+    const resolvedT = t ?? ((key: string) => key);
+    const resolvedTLabel = tLabel ?? ((label: string) => label);
+    const resolvedPrefix = uploadEndpoint ? uploadEndpoint.replace(/\/upload$/, '') : prefix;
+
     return (
         <div className="space-y-5">
             {nodes.map((node, idx) => (
                 <SchemaNodeView
                     key={node.field?.name || node.label || `root-${idx}`}
                     node={node}
-                    formValues={formValues}
+                    formValues={resolvedValues}
                     formErrors={formErrors}
                     relationOptions={relationOptions}
                     onChange={onChange}
-                    t={t}
-                    tLabel={tLabel}
-                    prefix={prefix}
+                    t={resolvedT}
+                    tLabel={resolvedTLabel}
+                    prefix={resolvedPrefix}
                 />
             ))}
         </div>

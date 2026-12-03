@@ -14,6 +14,8 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 
 import GlobalSearchModal from '@/components/GlobalSearchModal';
+import { type AsakaNotification, NotificationBell, ToastStack } from '@/components/NotificationCenter';
+import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer';
 import { useI18n } from '@/lib/i18n';
 
 type StatCard = {
@@ -29,6 +31,8 @@ type NavItem = {
     icon: string;
     group: string;
     count: number;
+    badge?: string;
+    kind?: string;
 };
 
 type StatusBreakdownItem = {
@@ -65,6 +69,10 @@ type Props = {
     statusBreakdown: StatusBreakdownItem[];
     topCustomers: TopCustomerItem[];
     recentOrders: RecentOrderItem[];
+    widgets?: WidgetPayload[];
+    pollIntervalSec?: number;
+    flash?: string | null;
+    notifications?: AsakaNotification[] | null;
     gaId?: string;
 };
 
@@ -121,6 +129,10 @@ export default function Dashboard({
     statusBreakdown = [],
     topCustomers = [],
     recentOrders = [],
+    widgets,
+    pollIntervalSec,
+    flash,
+    notifications,
     gaId,
 }: Props) {
     const { lang, toggleLang, t, tLabel } = useI18n();
@@ -163,6 +175,14 @@ export default function Dashboard({
             return next;
         });
     }
+
+    useEffect(() => {
+        if (!pollIntervalSec || pollIntervalSec <= 0) return;
+        const id = window.setInterval(() => {
+            router.reload({ only: ['widgets', 'kpis', 'statusBreakdown', 'topCustomers', 'recentOrders', 'serverMs'] });
+        }, pollIntervalSec * 1000);
+        return () => window.clearInterval(id);
+    }, [pollIntervalSec]);
 
     const navGroups = useMemo(() => {
         const grouped: Record<string, NavItem[]> = {};
@@ -226,17 +246,19 @@ export default function Dashboard({
                                 <div className="space-y-1">
                                     {items.map((item) => (
                                         <Link
-                                            key={item.slug}
-                                            href={`${prefix}/${item.slug}`}
+                                            key={`${item.kind || 'res'}-${item.slug}`}
+                                            href={item.kind === 'page' ? `${prefix}/pages/${item.slug}` : `${prefix}/${item.slug}`}
                                             className="flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
                                         >
                                             <span className="flex items-center gap-2.5">
                                                 <NavIcon name={item.icon} />
                                                 {tLabel(item.label)}
                                             </span>
-                                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                                                {item.count}
-                                            </span>
+                                            {(item.badge || item.kind !== 'page') && (
+                                                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                                                    {item.badge || item.count}
+                                                </span>
+                                            )}
                                         </Link>
                                     ))}
                                 </div>
@@ -287,6 +309,7 @@ export default function Dashboard({
                                     JA
                                 </span>
                             </button>
+                            <NotificationBell prefix={prefix} />
                             <button
                                 type="button"
                                 onClick={toggleDarkMode}
@@ -299,6 +322,8 @@ export default function Dashboard({
                     </header>
 
                     <div className="mx-auto max-w-7xl space-y-6 p-6">
+                        <ToastStack notifications={notifications} flash={flash} />
+                        {widgets && widgets.length > 0 && <WidgetRenderer widgets={widgets} />}
                         {/* 4 KPI Cards */}
                         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                             {kpis.map((st) => (

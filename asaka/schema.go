@@ -13,13 +13,16 @@ type Option struct {
 	Color string `json:"color,omitempty"`
 }
 
-// Policy controls per-resource CRUD authorization.
+// Policy controls per-resource and per-record CRUD authorization.
 // Any nil callback defaults to allowed (true).
 type Policy struct {
-	CanView   func(*web.Request) bool
-	CanCreate func(*web.Request) bool
-	CanUpdate func(*web.Request) bool
-	CanDelete func(*web.Request) bool
+	CanView         func(*web.Request) bool
+	CanCreate       func(*web.Request) bool
+	CanUpdate       func(*web.Request) bool
+	CanDelete       func(*web.Request) bool
+	CanViewRecord   func(*web.Request, map[string]any) bool
+	CanUpdateRecord func(*web.Request, map[string]any) bool
+	CanDeleteRecord func(*web.Request, map[string]any) bool
 }
 
 func (p Policy) AllowsView(r *web.Request) bool {
@@ -50,20 +53,74 @@ func (p Policy) AllowsDelete(r *web.Request) bool {
 	return p.CanDelete(r)
 }
 
+func (p Policy) AllowsViewRecord(r *web.Request, record map[string]any) bool {
+	if !p.AllowsView(r) {
+		return false
+	}
+	if p.CanViewRecord == nil {
+		return true
+	}
+	return p.CanViewRecord(r, record)
+}
+
+func (p Policy) AllowsUpdateRecord(r *web.Request, record map[string]any) bool {
+	if !p.AllowsUpdate(r) {
+		return false
+	}
+	if p.CanUpdateRecord == nil {
+		return true
+	}
+	return p.CanUpdateRecord(r, record)
+}
+
+func (p Policy) AllowsDeleteRecord(r *web.Request, record map[string]any) bool {
+	if !p.AllowsDelete(r) {
+		return false
+	}
+	if p.CanDeleteRecord == nil {
+		return true
+	}
+	return p.CanDeleteRecord(r, record)
+}
+
+// ResourceHooks defines Filament-style lifecycle callbacks around CRUD operations.
+type ResourceHooks struct {
+	BeforeFill   func(ctx context.Context, record map[string]any) map[string]any
+	BeforeCreate func(ctx context.Context, data map[string]any) (map[string]any, error)
+	AfterCreate  func(ctx context.Context, id int64, data map[string]any) error
+	BeforeUpdate func(ctx context.Context, id int64, data map[string]any) (map[string]any, error)
+	AfterUpdate  func(ctx context.Context, id int64, data map[string]any) error
+	BeforeDelete func(ctx context.Context, id int64) error
+	AfterDelete  func(ctx context.Context, id int64) error
+}
+
 // Column defines a table column in Filament-like fluent style.
 type Column struct {
-	Name             string            `json:"name"`
-	Label            string            `json:"label"`
-	Type             string            `json:"type"` // text, badge, money, date, belongs_to
-	Sortable         bool              `json:"sortable"`
-	Searchable       bool              `json:"searchable"`
-	Editable         bool              `json:"editable,omitempty"`
-	Align            string            `json:"align,omitempty"`
-	Summarize        string            `json:"summarize,omitempty"` // sum, avg
-	Colors           map[string]string `json:"colors,omitempty"`
-	Labels           map[string]string `json:"labels,omitempty"`
-	RelationTable    string            `json:"relation_table,omitempty"`
-	RelationLabelCol string            `json:"relation_label_col,omitempty"`
+	Name                   string            `json:"name"`
+	Label                  string            `json:"label"`
+	Type                   string            `json:"type"` // text, badge, money, date, belongs_to, icon, boolean, image, color, toggle, checkbox, select, text_input
+	Sortable               bool              `json:"sortable"`
+	Searchable             bool              `json:"searchable"`
+	Editable               bool              `json:"editable,omitempty"`
+	Copyable               bool              `json:"copyable,omitempty"`
+	Toggleable             bool              `json:"toggleable,omitempty"`
+	ToggledHiddenByDefault bool              `json:"toggled_hidden_by_default,omitempty"`
+	Align                  string            `json:"align,omitempty"`
+	Summarize              string            `json:"summarize,omitempty"` // sum, avg, count, range
+	Colors                 map[string]string `json:"colors,omitempty"`
+	Labels                 map[string]string `json:"labels,omitempty"`
+	Options                []Option          `json:"options,omitempty"`
+	RelationTable          string            `json:"relation_table,omitempty"`
+	RelationLabelCol       string            `json:"relation_label_col,omitempty"`
+	DescriptionCol         string            `json:"description_col,omitempty"`
+	Prefix                 string            `json:"prefix,omitempty"`
+	Suffix                 string            `json:"suffix,omitempty"`
+	Limit                  int               `json:"limit,omitempty"`
+	Wrap                   bool              `json:"wrap,omitempty"`
+	Tooltip                string            `json:"tooltip,omitempty"`
+	Placeholder            string            `json:"placeholder,omitempty"`
+	URLCol                 string            `json:"url_col,omitempty"`
+	Circular               bool              `json:"circular,omitempty"`
 }
 
 func TextColumn(name, label string) Column {
@@ -100,6 +157,38 @@ func BelongsToColumn(name, label, relTable, relLabelCol string) Column {
 	}
 }
 
+func IconColumn(name, label string) Column {
+	return Column{Name: name, Label: label, Type: "icon", Align: "center"}
+}
+
+func BooleanColumn(name, label string) Column {
+	return Column{Name: name, Label: label, Type: "boolean", Align: "center"}
+}
+
+func ImageColumn(name, label string) Column {
+	return Column{Name: name, Label: label, Type: "image"}
+}
+
+func ColorColumn(name, label string) Column {
+	return Column{Name: name, Label: label, Type: "color", Copyable: true}
+}
+
+func ToggleColumn(name, label string) Column {
+	return Column{Name: name, Label: label, Type: "toggle", Editable: true, Align: "center"}
+}
+
+func CheckboxColumn(name, label string) Column {
+	return Column{Name: name, Label: label, Type: "checkbox", Editable: true, Align: "center"}
+}
+
+func SelectColumn(name, label string, options []Option) Column {
+	return Column{Name: name, Label: label, Type: "select", Options: options, Editable: true}
+}
+
+func TextInputColumn(name, label string) Column {
+	return Column{Name: name, Label: label, Type: "text_input", Editable: true}
+}
+
 func (c Column) MakeSortable() Column {
 	c.Sortable = true
 	return c
@@ -115,6 +204,64 @@ func (c Column) MakeEditable() Column {
 	return c
 }
 
+func (c Column) MakeCopyable() Column {
+	c.Copyable = true
+	return c
+}
+
+func (c Column) MakeToggleable(hiddenByDefault ...bool) Column {
+	c.Toggleable = true
+	if len(hiddenByDefault) > 0 && hiddenByDefault[0] {
+		c.ToggledHiddenByDefault = true
+	}
+	return c
+}
+
+func (c Column) WithDescriptionCol(col string) Column {
+	c.DescriptionCol = col
+	return c
+}
+
+func (c Column) WithPrefix(p string) Column {
+	c.Prefix = p
+	return c
+}
+
+func (c Column) WithSuffix(s string) Column {
+	c.Suffix = s
+	return c
+}
+
+func (c Column) WithLimit(n int) Column {
+	c.Limit = n
+	return c
+}
+
+func (c Column) MakeWrap() Column {
+	c.Wrap = true
+	return c
+}
+
+func (c Column) WithTooltip(t string) Column {
+	c.Tooltip = t
+	return c
+}
+
+func (c Column) WithPlaceholder(p string) Column {
+	c.Placeholder = p
+	return c
+}
+
+func (c Column) WithURLCol(col string) Column {
+	c.URLCol = col
+	return c
+}
+
+func (c Column) MakeCircular() Column {
+	c.Circular = true
+	return c
+}
+
 func (c Column) SummarizeSum() Column {
 	c.Summarize = "sum"
 	return c
@@ -125,21 +272,94 @@ func (c Column) SummarizeAvg() Column {
 	return c
 }
 
-// Action defines a custom row or bulk action button.
-type Action struct {
-	Name           string                                               `json:"name"`
-	Label          string                                               `json:"label"`
-	Tone           string                                               `json:"tone,omitempty"` // default, emerald, sky, amber, rose
-	ConfirmMessage string                                               `json:"confirm_message,omitempty"`
-	Run            func(ctx context.Context, ids []int64) (string, error) `json:"-"`
+func (c Column) SummarizeCount() Column {
+	c.Summarize = "count"
+	return c
 }
 
-// Filter defines a dropdown, date range, or number range filter above the table.
+func (c Column) SummarizeRange() Column {
+	c.Summarize = "range"
+	return c
+}
+
+// Action defines a custom row, header, or bulk action button with optional modal form.
+type Action struct {
+	Name                 string                                                                      `json:"name"`
+	Label                string                                                                      `json:"label"`
+	Icon                 string                                                                      `json:"icon,omitempty"`
+	Tone                 string                                                                      `json:"tone,omitempty"` // default, emerald, sky, amber, rose
+	Group                string                                                                      `json:"group,omitempty"`
+	ConfirmMessage       string                                                                      `json:"confirm_message,omitempty"`
+	RequiresConfirmation bool                                                                        `json:"requires_confirmation,omitempty"`
+	ModalHeading         string                                                                      `json:"modal_heading,omitempty"`
+	ModalDescription     string                                                                      `json:"modal_description,omitempty"`
+	ModalSubmitLabel     string                                                                      `json:"modal_submit_label,omitempty"`
+	SlideOver            bool                                                                        `json:"slide_over,omitempty"`
+	Form                 []SchemaNode                                                                `json:"form,omitempty"`
+	URL                  string                                                                      `json:"url,omitempty"`
+	OpenInNewTab         bool                                                                        `json:"open_in_new_tab,omitempty"`
+	Run                  func(ctx context.Context, ids []int64) (string, error)                      `json:"-"`
+	RunWithForm          func(ctx context.Context, ids []int64, data map[string]any) (string, error) `json:"-"`
+	Visible              func(record map[string]any) bool                                            `json:"-"`
+	Disabled             func(record map[string]any) bool                                            `json:"-"`
+	URLFunc              func(record map[string]any) string                                          `json:"-"`
+}
+
+func NewAction(name, label string) Action {
+	return Action{Name: name, Label: label}
+}
+
+func (a Action) WithIcon(icon string) Action   { a.Icon = icon; return a }
+func (a Action) WithTone(tone string) Action   { a.Tone = tone; return a }
+func (a Action) WithGroup(group string) Action { a.Group = group; return a }
+func (a Action) WithConfirm(msg string) Action {
+	a.ConfirmMessage = msg
+	a.RequiresConfirmation = true
+	return a
+}
+func (a Action) WithModal(heading, desc, submit string) Action {
+	a.ModalHeading = heading
+	a.ModalDescription = desc
+	a.ModalSubmitLabel = submit
+	return a
+}
+func (a Action) AsSlideOver() Action                 { a.SlideOver = true; return a }
+func (a Action) WithForm(nodes ...SchemaNode) Action { a.Form = nodes; return a }
+func (a Action) WithRun(fn func(context.Context, []int64) (string, error)) Action {
+	a.Run = fn
+	return a
+}
+func (a Action) WithRunForm(fn func(context.Context, []int64, map[string]any) (string, error)) Action {
+	a.RunWithForm = fn
+	return a
+}
+func (a Action) WithVisible(fn func(map[string]any) bool) Action  { a.Visible = fn; return a }
+func (a Action) WithDisabled(fn func(map[string]any) bool) Action { a.Disabled = fn; return a }
+func (a Action) WithURL(u string, openInNewTab ...bool) Action {
+	a.URL = u
+	if len(openInNewTab) > 0 {
+		a.OpenInNewTab = openInNewTab[0]
+	}
+	return a
+}
+func (a Action) WithURLFunc(fn func(map[string]any) string, openInNewTab ...bool) Action {
+	a.URLFunc = fn
+	if len(openInNewTab) > 0 {
+		a.OpenInNewTab = openInNewTab[0]
+	}
+	return a
+}
+
+// Filter defines a dropdown, date range, number range, ternary, or custom filter above the table.
 type Filter struct {
-	Name    string   `json:"name"`
-	Label   string   `json:"label"`
-	Type    string   `json:"type,omitempty"` // select (default), date_range, number_range
-	Options []Option `json:"options,omitempty"`
+	Name       string   `json:"name"`
+	Label      string   `json:"label"`
+	Type       string   `json:"type,omitempty"` // select (default), date_range, number_range, ternary, custom, trashed
+	Options    []Option `json:"options,omitempty"`
+	TrueLabel  string   `json:"true_label,omitempty"`
+	FalseLabel string   `json:"false_label,omitempty"`
+	WhereSQL   string   `json:"-"`
+	WhereArgs  []any    `json:"-"`
 }
 
 func SelectFilter(name, label string, options []Option) Filter {
@@ -152,6 +372,38 @@ func DateRangeFilter(name, label string) Filter {
 
 func NumberRangeFilter(name, label string) Filter {
 	return Filter{Name: name, Label: label, Type: "number_range"}
+}
+
+func TernaryFilter(name, label, trueLabel, falseLabel string) Filter {
+	if trueLabel == "" {
+		trueLabel = "Yes"
+	}
+	if falseLabel == "" {
+		falseLabel = "No"
+	}
+	return Filter{Name: name, Label: label, Type: "ternary", TrueLabel: trueLabel, FalseLabel: falseLabel}
+}
+
+func CustomFilter(name, label, whereSQL string, args ...any) Filter {
+	return Filter{Name: name, Label: label, Type: "custom", WhereSQL: whereSQL, WhereArgs: args}
+}
+
+// TableTab defines a Filament-style list page tab with live count badge.
+type TableTab struct {
+	Key        string `json:"key"`
+	Label      string `json:"label"`
+	Icon       string `json:"icon,omitempty"`
+	BadgeColor string `json:"badge_color,omitempty"`
+	WhereSQL   string `json:"-"`
+	WhereArgs  []any  `json:"-"`
+	Count      int64  `json:"count"`
+}
+
+// TableGroup defines a row grouping option for the resource table.
+type TableGroup struct {
+	Column      string `json:"column"`
+	Label       string `json:"label"`
+	Collapsible bool   `json:"collapsible,omitempty"`
 }
 
 // BuilderBlock defines a block type inside a Builder form field.
@@ -170,38 +422,52 @@ func Block(blockType, label string, fields ...Field) BuilderBlock {
 	}
 }
 
-// Field defines a form input for create/edit drawers.
+// Field defines a form input for create/edit drawers, pages, and action modals.
 type Field struct {
-	Name             string               `json:"name"`
-	Label            string               `json:"label"`
-	Type             string               `json:"type"` // text, email, number, password, select, belongs_to, textarea, repeater, date, datetime, time, checkbox, toggle, checkbox_list, radio, file_upload, rich_editor, markdown_editor, builder, tags, key_value, color, toggle_buttons, slider, code_editor, hidden, custom
-	Required         bool                 `json:"required"`
-	Unique           bool                 `json:"unique,omitempty"`
-	Searchable       bool                 `json:"searchable,omitempty"`
-	Multiple         bool                 `json:"multiple,omitempty"`
-	Inline           bool                 `json:"inline,omitempty"`
-	Columns          int                  `json:"columns,omitempty"`
-	Min              *int64               `json:"min,omitempty"`
-	Max              *int64               `json:"max,omitempty"`
-	Step             *float64             `json:"step,omitempty"`
-	Validator        func(val any) string `json:"-"`
-	Placeholder      string               `json:"placeholder,omitempty"`
-	Default          any                  `json:"default,omitempty"`
-	Options          []Option             `json:"options,omitempty"`
-	Suggestions      []string             `json:"suggestions,omitempty"`
-	Accept           string               `json:"accept,omitempty"`
-	MaxSizeKB        int                  `json:"max_size_kb,omitempty"`
-	KeyLabel         string               `json:"key_label,omitempty"`
-	ValueLabel       string               `json:"value_label,omitempty"`
-	Language         string               `json:"language,omitempty"`
-	CustomComponent  string               `json:"custom_component,omitempty"`
-	SpanFull         bool                 `json:"span_full,omitempty"`
-	Section          string               `json:"section,omitempty"`
-	RelationTable    string               `json:"relation_table,omitempty"`
-	RelationLabelCol string               `json:"relation_label_col,omitempty"`
-	SubFields        []Field              `json:"sub_fields,omitempty"`
-	Blocks           []BuilderBlock       `json:"blocks,omitempty"`
-	AddLabel         string               `json:"add_label,omitempty"`
+	Name              string                                                                 `json:"name"`
+	Label             string                                                                 `json:"label"`
+	Type              string                                                                 `json:"type"` // text, email, number, password, select, belongs_to, textarea, repeater, date, datetime, time, checkbox, toggle, checkbox_list, radio, file_upload, rich_editor, markdown_editor, builder, tags, key_value, color, toggle_buttons, slider, code_editor, hidden, custom
+	Required          bool                                                                   `json:"required"`
+	Unique            bool                                                                   `json:"unique,omitempty"`
+	Searchable        bool                                                                   `json:"searchable,omitempty"`
+	Multiple          bool                                                                   `json:"multiple,omitempty"`
+	Inline            bool                                                                   `json:"inline,omitempty"`
+	Columns           int                                                                    `json:"columns,omitempty"`
+	Min               *int64                                                                 `json:"min,omitempty"`
+	Max               *int64                                                                 `json:"max,omitempty"`
+	Step              *float64                                                               `json:"step,omitempty"`
+	Validator         func(val any) string                                                   `json:"-"`
+	Placeholder       string                                                                 `json:"placeholder,omitempty"`
+	HelperText        string                                                                 `json:"helper_text,omitempty"`
+	Hint              string                                                                 `json:"hint,omitempty"`
+	Prefix            string                                                                 `json:"prefix,omitempty"`
+	Suffix            string                                                                 `json:"suffix,omitempty"`
+	Disabled          bool                                                                   `json:"disabled,omitempty"`
+	ReadOnly          bool                                                                   `json:"read_only,omitempty"`
+	SkipSave          bool                                                                   `json:"skip_save,omitempty"`
+	HiddenOn          string                                                                 `json:"hidden_on,omitempty"` // "", "create", "edit"
+	Live              bool                                                                   `json:"live,omitempty"`
+	LiveDebounceMs    int                                                                    `json:"live_debounce_ms,omitempty"`
+	AsyncSearch       bool                                                                   `json:"async_search,omitempty"`
+	CreateOptionForm  []SchemaNode                                                           `json:"create_option_form,omitempty"`
+	AfterStateUpdated func(ctx context.Context, state map[string]any, set func(string, any)) `json:"-"`
+	OptionsResolver   func(ctx context.Context, state map[string]any) ([]Option, error)      `json:"-"`
+	Default           any                                                                    `json:"default,omitempty"`
+	Options           []Option                                                               `json:"options,omitempty"`
+	Suggestions       []string                                                               `json:"suggestions,omitempty"`
+	Accept            string                                                                 `json:"accept,omitempty"`
+	MaxSizeKB         int                                                                    `json:"max_size_kb,omitempty"`
+	KeyLabel          string                                                                 `json:"key_label,omitempty"`
+	ValueLabel        string                                                                 `json:"value_label,omitempty"`
+	Language          string                                                                 `json:"language,omitempty"`
+	CustomComponent   string                                                                 `json:"custom_component,omitempty"`
+	SpanFull          bool                                                                   `json:"span_full,omitempty"`
+	Section           string                                                                 `json:"section,omitempty"`
+	RelationTable     string                                                                 `json:"relation_table,omitempty"`
+	RelationLabelCol  string                                                                 `json:"relation_label_col,omitempty"`
+	SubFields         []Field                                                                `json:"sub_fields,omitempty"`
+	Blocks            []BuilderBlock                                                         `json:"blocks,omitempty"`
+	AddLabel          string                                                                 `json:"add_label,omitempty"`
 }
 
 func TextInput(name, label string) Field {
@@ -480,13 +746,70 @@ func (f Field) InSection(name string) Field {
 	return f
 }
 
-// RelationTab defines a related records tab inside the Edit modal.
+func (f Field) WithHelperText(text string) Field { f.HelperText = text; return f }
+func (f Field) WithHint(hint string) Field       { f.Hint = hint; return f }
+func (f Field) WithPrefix(p string) Field        { f.Prefix = p; return f }
+func (f Field) WithSuffix(s string) Field        { f.Suffix = s; return f }
+func (f Field) MakeDisabled() Field              { f.Disabled = true; return f }
+func (f Field) MakeReadOnly() Field              { f.ReadOnly = true; return f }
+func (f Field) MakeDehydrated(save bool) Field   { f.SkipSave = !save; return f }
+func (f Field) MakeHiddenOn(op string) Field     { f.HiddenOn = op; return f }
+func (f Field) MakeLive(debounceMs ...int) Field {
+	f.Live = true
+	if len(debounceMs) > 0 {
+		f.LiveDebounceMs = debounceMs[0]
+	}
+	return f
+}
+func (f Field) WithAfterStateUpdated(fn func(context.Context, map[string]any, func(string, any))) Field {
+	f.Live = true
+	f.AfterStateUpdated = fn
+	return f
+}
+func (f Field) WithOptionsResolver(fn func(context.Context, map[string]any) ([]Option, error)) Field {
+	f.OptionsResolver = fn
+	return f
+}
+func (f Field) MakeAsyncSearch() Field {
+	f.AsyncSearch = true
+	f.Searchable = true
+	return f
+}
+func (f Field) WithCreateOptionForm(nodes ...SchemaNode) Field {
+	f.CreateOptionForm = nodes
+	return f
+}
+
+// RelationTab defines a related records manager (HasMany, HasOne, or BelongsToMany)
+// inside Edit modals, View pages, and Edit pages.
 type RelationTab struct {
-	Slug       string   `json:"slug"`
-	Label      string   `json:"label"`
-	Table      string   `json:"-"`
-	ForeignKey string   `json:"-"`
-	Columns    []Column `json:"columns"`
+	Slug            string       `json:"slug"`
+	Label           string       `json:"label"`
+	Type            string       `json:"type,omitempty"` // has_many (default), belongs_to_many, has_one
+	Table           string       `json:"-"`
+	ForeignKey      string       `json:"-"`
+	PivotTable      string       `json:"-"`
+	ParentPivotKey  string       `json:"-"`
+	RelatedPivotKey string       `json:"-"`
+	TitleColumn     string       `json:"title_column,omitempty"`
+	Columns         []Column     `json:"columns"`
+	Fields          []Field      `json:"fields,omitempty"`
+	FormSchema      []SchemaNode `json:"form_schema,omitempty"`
+	PivotFields     []Field      `json:"pivot_fields,omitempty"`
+	CanCreate       bool         `json:"can_create,omitempty"`
+	CanUpdate       bool         `json:"can_update,omitempty"`
+	CanDelete       bool         `json:"can_delete,omitempty"`
+	CanAttach       bool         `json:"can_attach,omitempty"`
+	CanDetach       bool         `json:"can_detach,omitempty"`
+}
+
+func (rt RelationTab) EffectiveFields() []Field {
+	if len(rt.FormSchema) > 0 {
+		var out []Field
+		collectSchemaFields(rt.FormSchema, &out)
+		return out
+	}
+	return rt.Fields
 }
 
 // StatCard renders an overview metric above the resource table.
@@ -497,34 +820,55 @@ type StatCard struct {
 	Tone        string `json:"tone,omitempty"` // default, emerald, amber, sky, rose
 }
 
-// NavItem represents a sidebar navigation entry.
+// NavItem represents a sidebar or topbar navigation entry.
 type NavItem struct {
-	Slug  string `json:"slug"`
-	Label string `json:"label"`
-	Icon  string `json:"icon"`
-	Group string `json:"group"`
-	Count int64  `json:"count"`
+	Slug       string `json:"slug"`
+	Label      string `json:"label"`
+	Icon       string `json:"icon"`
+	Group      string `json:"group"`
+	Count      int64  `json:"count"`
+	Badge      string `json:"badge,omitempty"`
+	BadgeColor string `json:"badge_color,omitempty"`
+	Sort       int    `json:"sort,omitempty"`
+	Cluster    string `json:"cluster,omitempty"`
+	Kind       string `json:"kind,omitempty"` // resource (default), page
 }
 
 // Resource declares a full CRUD admin screen from a single Go struct.
 type Resource struct {
-	Slug          string
-	Table         string
-	Label         string
-	SingularLabel string
-	Icon          string // lucide icon key: shopping-cart, building, package, users
-	Group         string
-	DefaultSort   string
-	DefaultDir    string // asc or desc
-	PerPage       int
-	SkipTenant    bool
-	Policy        Policy
-	Columns       []Column
-	Filters       []Filter
-	Fields        []Field
-	FormSchema    []SchemaNode
-	RowActions    []Action
-	BulkActions   []Action
-	Relations     []RelationTab
-	Stats         func(ctx context.Context) ([]StatCard, error)
+	Slug            string
+	Table           string
+	Label           string
+	SingularLabel   string
+	Icon            string // lucide icon key: shopping-cart, building, package, users
+	Group           string
+	Cluster         string
+	NavigationSort  int
+	NavigationBadge func(ctx context.Context) (text string, color string)
+	DefaultSort     string
+	DefaultDir      string // asc or desc
+	PerPage         int
+	PageMode        string // modal (default), page, slideover
+	HasViewPage     bool
+	SoftDeletes     bool
+	ReorderColumn   string
+	TableLayout     string // table (default), grid, split
+	PollIntervalSec int
+	SkipTenant      bool
+	Policy          Policy
+	Hooks           ResourceHooks
+	Columns         []Column
+	Filters         []Filter
+	Tabs            []TableTab
+	Groups          []TableGroup
+	Fields          []Field
+	FormSchema      []SchemaNode
+	InfolistSchema  []InfolistNode
+	HeaderActions   []Action
+	RowActions      []Action
+	BulkActions     []Action
+	Relations       []RelationTab
+	HeaderWidgets   []Widget
+	FooterWidgets   []Widget
+	Stats           func(ctx context.Context) ([]StatCard, error)
 }

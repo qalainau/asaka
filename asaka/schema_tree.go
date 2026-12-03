@@ -1,21 +1,30 @@
 package asaka
 
-// Condition controls client-side reactive visibility of a schema node.
+// Condition controls client-side reactive visibility, required, or disabled state of a schema node.
 type Condition struct {
-	Field string `json:"field"`
-	Op    string `json:"op"` // "==", "!="
-	Value string `json:"value"`
+	Field  string   `json:"field"`
+	Op     string   `json:"op"` // "==", "!=", "in", "not_in", ">", "<", ">=", "<=", "truthy", "falsy"
+	Value  string   `json:"value,omitempty"`
+	Values []string `json:"values,omitempty"`
 }
 
 // SchemaNode is a unified recursive layout and field node for server-driven forms.
 type SchemaNode struct {
-	Kind        string       `json:"kind"` // "section", "tabs", "tab", "grid", "field"
-	Label       string       `json:"label,omitempty"`
-	Description string       `json:"description,omitempty"`
-	Columns     int          `json:"columns,omitempty"`
-	Field       *Field       `json:"field,omitempty"`
-	Children    []SchemaNode `json:"children,omitempty"`
-	Visibility  *Condition   `json:"visible_when,omitempty"`
+	Kind         string       `json:"kind"` // "section", "tabs", "tab", "grid", "wizard", "step", "fieldset", "split", "callout", "placeholder", "field"
+	Label        string       `json:"label,omitempty"`
+	Description  string       `json:"description,omitempty"`
+	Icon         string       `json:"icon,omitempty"`
+	Tone         string       `json:"tone,omitempty"` // info, success, warning, danger (for callout)
+	Content      string       `json:"content,omitempty"`
+	Columns      int          `json:"columns,omitempty"`
+	Collapsible  bool         `json:"collapsible,omitempty"`
+	Collapsed    bool         `json:"collapsed,omitempty"`
+	Aside        bool         `json:"aside,omitempty"`
+	Field        *Field       `json:"field,omitempty"`
+	Children     []SchemaNode `json:"children,omitempty"`
+	Visibility   *Condition   `json:"visible_when,omitempty"`
+	RequiredCond *Condition   `json:"required_when,omitempty"`
+	DisabledCond *Condition   `json:"disabled_when,omitempty"`
 }
 
 // Schema wraps top-level SchemaNodes into a slice for Resource.FormSchema.
@@ -58,6 +67,62 @@ func Grid(cols int, children ...SchemaNode) SchemaNode {
 	}
 }
 
+// Wizard creates a multi-step wizard container whose children are WizardStep nodes.
+func Wizard(steps ...SchemaNode) SchemaNode {
+	return SchemaNode{
+		Kind:     "wizard",
+		Children: steps,
+	}
+}
+
+// WizardStep creates a single step inside a Wizard container.
+func WizardStep(label string, children ...SchemaNode) SchemaNode {
+	return SchemaNode{
+		Kind:     "step",
+		Label:    label,
+		Children: children,
+	}
+}
+
+// Fieldset creates a bordered fieldset group with a legend label.
+func Fieldset(label string, children ...SchemaNode) SchemaNode {
+	return SchemaNode{
+		Kind:     "fieldset",
+		Label:    label,
+		Children: children,
+	}
+}
+
+// Split creates a 2-column Filament-style main + sidebar split layout.
+func Split(children ...SchemaNode) SchemaNode {
+	return SchemaNode{
+		Kind:     "split",
+		Children: children,
+	}
+}
+
+// Callout renders a styled informational banner inside a form or page.
+func Callout(label, content, tone string) SchemaNode {
+	if tone == "" {
+		tone = "info"
+	}
+	return SchemaNode{
+		Kind:    "callout",
+		Label:   label,
+		Content: content,
+		Tone:    tone,
+	}
+}
+
+// PlaceholderNode renders a read-only label/content block inside a form.
+func PlaceholderNode(label, content string) SchemaNode {
+	return SchemaNode{
+		Kind:    "placeholder",
+		Label:   label,
+		Content: content,
+	}
+}
+
 // FieldNode wraps a Field as a leaf SchemaNode.
 func FieldNode(f Field) SchemaNode {
 	fc := f
@@ -84,9 +149,60 @@ func (n SchemaNode) WithColumns(cols int) SchemaNode {
 	return n
 }
 
+func (n SchemaNode) WithIcon(icon string) SchemaNode {
+	n.Icon = icon
+	return n
+}
+
+func (n SchemaNode) MakeCollapsible() SchemaNode {
+	n.Collapsible = true
+	return n
+}
+
+func (n SchemaNode) MakeCollapsed() SchemaNode {
+	n.Collapsible = true
+	n.Collapsed = true
+	return n
+}
+
+func (n SchemaNode) MakeAside() SchemaNode {
+	n.Aside = true
+	return n
+}
+
 // VisibleWhen attaches a reactive client-side visibility condition to any SchemaNode.
 func (n SchemaNode) VisibleWhen(field, op, val string) SchemaNode {
 	n.Visibility = &Condition{
+		Field: field,
+		Op:    op,
+		Value: val,
+	}
+	return n
+}
+
+// VisibleWhenIn shows the node when field's value is in values.
+func (n SchemaNode) VisibleWhenIn(field string, values ...string) SchemaNode {
+	n.Visibility = &Condition{
+		Field:  field,
+		Op:     "in",
+		Values: values,
+	}
+	return n
+}
+
+// RequiredWhen makes the field required when the condition matches.
+func (n SchemaNode) RequiredWhen(field, op, val string) SchemaNode {
+	n.RequiredCond = &Condition{
+		Field: field,
+		Op:    op,
+		Value: val,
+	}
+	return n
+}
+
+// DisabledWhen disables the field when the condition matches.
+func (n SchemaNode) DisabledWhen(field, op, val string) SchemaNode {
+	n.DisabledCond = &Condition{
 		Field: field,
 		Op:    op,
 		Value: val,

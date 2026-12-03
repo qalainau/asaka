@@ -17,9 +17,9 @@ import (
 )
 
 const (
-	uploadBaseDir       = "public/uploads/asaka"
-	defaultMaxUploadKB  = 10240 // 10 MB
-	hardCapMaxUploadKB  = 20480 // 20 MB
+	uploadBaseDir      = "public/uploads/asaka"
+	defaultMaxUploadKB = 10240 // 10 MB
+	hardCapMaxUploadKB = 20480 // 20 MB
 )
 
 var allowedUploadExtensions = map[string]string{

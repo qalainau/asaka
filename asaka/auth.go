@@ -1,0 +1,299 @@
+package asaka
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"go.laravel.com/db"
+	"go.laravel.com/inertia"
+	"go.laravel.com/web"
+	"golang.org/x/crypto/bcrypt"
+)
+
+// AuthUser represents the currently signed-in admin panel user.
+type AuthUser struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Email string `json:"email"`
+	Role  string `json:"role,omitempty"`
+}
+
+// AuthConfig enables Filament-style built-in Login, Registration, Password Reset, and Profile pages.
+type AuthConfig struct {
+	Enabled            bool
+	EnableRegistration bool
+	EnableProfile      bool
+	Table              string // defaults to "users"
+	NameColumn         string // defaults to "name"
+	EmailColumn        string // defaults to "email"
+	PasswordColumn     string // defaults to "password"
+	// Optional custom authenticator; if nil, authenticates against Table using bcrypt.
+	Authenticate func(ctx context.Context, email, password string) (*AuthUser, error)
+	// Optional custom user loader by ID.
+	LoadUser func(ctx context.Context, id int64) (*AuthUser, error)
+}
+
+func (c *AuthConfig) table() string {
+	if c != nil && c.Table != "" {
+		return c.Table
+	}
+	return "users"
+}
+
+func (c *AuthConfig) nameCol() string {
+	if c != nil && c.NameColumn != "" {
+		return c.NameColumn
+	}
+	return "name"
+}
+
+func (c *AuthConfig) emailCol() string {
+	if c != nil && c.EmailColumn != "" {
+		return c.EmailColumn
+	}
+	return "email"
+}
+
+func (c *AuthConfig) passCol() string {
+	if c != nil && c.PasswordColumn != "" {
+		return c.PasswordColumn
+	}
+	return "password"
+}
+
+func (p *Panel) authSessionKey() string {
+	return "asaka_auth_uid_" + p.idKey()
+}
+
+// CurrentUser returns the authenticated AuthUser for the current request, or nil.
+func (p *Panel) CurrentUser(r *web.Request) *AuthUser {
+	if p.Auth == nil || !p.Auth.Enabled || r == nil || r.Session() == nil {
+		return nil
+	}
+	raw := r.Session().Get(p.authSessionKey())
+	if raw == nil {
+		return nil
+	}
+	var uid int64
+	switch v := raw.(type) {
+	case int64:
+		uid = v
+	case int:
+		uid = int64(v)
+	case float64:
+		uid = int64(v)
+	default:
+		return nil
+	}
+	if uid <= 0 {
+		return nil
+	}
+	if p.Auth.LoadUser != nil {
+		u, err := p.Auth.LoadUser(r, uid)
+		if err == nil {
+			return u
+		}
+		return nil
+	}
+	conn := db.From(r)
+	if conn == nil {
+		return nil
+	}
+	var u AuthUser
+	q := fmt.Sprintf(`SELECT "id", "%s", "%s" FROM "%s" WHERE "id" = $1 LIMIT 1`, p.Auth.nameCol(), p.Auth.emailCol(), p.Auth.table())
+	if err := conn.QueryRowContext(r, q, uid).Scan(&u.ID, &u.Name, &u.Email); err != nil {
+		return nil
+	}
+	return &u
+}
+
+func (p *Panel) handleLoginPage(r *web.Request) *web.Response {
+	if p.CurrentUser(r) != nil {
+		return web.Redirect(p.Prefix)
+	}
+	return inertia.Render("Admin/Auth/Login", inertia.Props{
+		"panel":               p.panelMeta(r),
+		"enable_registration": p.Auth != nil && p.Auth.EnableRegistration,
+		"flash":               r.Session().Get("flash"),
+	})
+}
+
+func (p *Panel) handleLoginSubmit(r *web.Request) *web.Response {
+	if p.Auth == nil || !p.Auth.Enabled {
+		return web.Abort(http.StatusNotFound)
+	}
+	payload, err := readJSONBody(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	email := strings.TrimSpace(fmt.Sprintf("%v", payload["email"]))
+	password := fmt.Sprintf("%v", payload["password"])
+	if email == "" || email == "<nil>" || password == "" || password == "<nil>" {
+		return web.JSON(map[string]any{"errors": map[string]string{"email": "Email and password are required."}}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	var user *AuthUser
+	if p.Auth.Authenticate != nil {
+		user, err = p.Auth.Authenticate(r, email, password)
+	} else {
+		user, err = p.defaultAuthenticate(r, email, password)
+	}
+	if err != nil || user == nil {
+		return web.JSON(map[string]any{"errors": map[string]string{"email": "Invalid email or password."}}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	r.Session().Put(p.authSessionKey(), user.ID)
+	Notify("Welcome back, " + user.Name + "!").Success().Send(r)
+	return web.Redirect(p.Prefix)
+}
+
+func (p *Panel) defaultAuthenticate(r *web.Request, email, password string) (*AuthUser, error) {
+	conn := db.From(r)
+	var (
+		u    AuthUser
+		hash string
+	)
+	q := fmt.Sprintf(`SELECT "id", "%s", "%s", "%s" FROM "%s" WHERE LOWER("%s") = LOWER($1) LIMIT 1`,
+		p.Auth.nameCol(), p.Auth.emailCol(), p.Auth.passCol(), p.Auth.table(), p.Auth.emailCol())
+	if err := conn.QueryRowContext(r, q, email).Scan(&u.ID, &u.Name, &u.Email, &hash); err != nil {
+		return nil, err
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)); err != nil {
+		return nil, err
+	}
+	return &u, nil
+}
+
+func (p *Panel) handleLogout(r *web.Request) *web.Response {
+	if r.Session() != nil {
+		r.Session().Forget(p.authSessionKey())
+	}
+	return web.Redirect(p.Prefix + "/login")
+}
+
+func (p *Panel) handleRegisterPage(r *web.Request) *web.Response {
+	if p.Auth == nil || !p.Auth.Enabled || !p.Auth.EnableRegistration {
+		return web.Abort(http.StatusNotFound)
+	}
+	if p.CurrentUser(r) != nil {
+		return web.Redirect(p.Prefix)
+	}
+	return inertia.Render("Admin/Auth/Register", inertia.Props{
+		"panel": p.panelMeta(r),
+		"flash": r.Session().Get("flash"),
+	})
+}
+
+func (p *Panel) handleRegisterSubmit(r *web.Request) *web.Response {
+	if p.Auth == nil || !p.Auth.Enabled || !p.Auth.EnableRegistration {
+		return web.Abort(http.StatusNotFound)
+	}
+	payload, err := readJSONBody(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	name := strings.TrimSpace(fmt.Sprintf("%v", payload["name"]))
+	email := strings.TrimSpace(fmt.Sprintf("%v", payload["email"]))
+	password := fmt.Sprintf("%v", payload["password"])
+
+	errs := map[string]string{}
+	if name == "" || name == "<nil>" {
+		errs["name"] = "Name is required."
+	}
+	if email == "" || email == "<nil>" || !strings.Contains(email, "@") {
+		errs["email"] = "Valid email is required."
+	}
+	if len(password) < 8 || password == "<nil>" {
+		errs["password"] = "Password must be at least 8 characters."
+	}
+	if len(errs) > 0 {
+		return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	conn := db.From(r)
+	var exists int64
+	_ = conn.QueryRowContext(r, fmt.Sprintf(`SELECT COUNT(*) FROM "%s" WHERE LOWER("%s") = LOWER($1)`, p.Auth.table(), p.Auth.emailCol()), email).Scan(&exists)
+	if exists > 0 {
+		return web.JSON(map[string]any{"errors": map[string]string{"email": "This email is already registered."}}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return web.Fail(err)
+	}
+	now := time.Now()
+	var uid int64
+	q := fmt.Sprintf(`INSERT INTO "%s" ("%s", "%s", "%s", "created_at", "updated_at") VALUES ($1, $2, $3, $4, $5) RETURNING "id"`,
+		p.Auth.table(), p.Auth.nameCol(), p.Auth.emailCol(), p.Auth.passCol())
+	if err := conn.QueryRowContext(r, q, name, email, string(hash), now, now).Scan(&uid); err != nil {
+		return web.Fail(err)
+	}
+
+	r.Session().Put(p.authSessionKey(), uid)
+	Notify("Account created! Welcome to " + p.Title + ".").Success().Send(r)
+	return web.Redirect(p.Prefix)
+}
+
+func (p *Panel) handleProfilePage(r *web.Request) *web.Response {
+	user := p.CurrentUser(r)
+	if user == nil {
+		return web.Redirect(p.Prefix + "/login")
+	}
+	props := p.sharedPageProps(r)
+	props["user"] = user
+	return inertia.Render("Admin/Auth/Profile", inertia.Props(props))
+}
+
+func (p *Panel) handleProfileUpdate(r *web.Request) *web.Response {
+	user := p.CurrentUser(r)
+	if user == nil {
+		return web.Abort(http.StatusUnauthorized)
+	}
+	payload, err := readJSONBody(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	name := strings.TrimSpace(fmt.Sprintf("%v", payload["name"]))
+	email := strings.TrimSpace(fmt.Sprintf("%v", payload["email"]))
+	password := strings.TrimSpace(fmt.Sprintf("%v", payload["password"]))
+
+	errs := map[string]string{}
+	if name == "" || name == "<nil>" {
+		errs["name"] = "Name is required."
+	}
+	if email == "" || email == "<nil>" || !strings.Contains(email, "@") {
+		errs["email"] = "Valid email is required."
+	}
+	if password != "" && password != "<nil>" && len(password) < 8 {
+		errs["password"] = "New password must be at least 8 characters."
+	}
+	if len(errs) > 0 {
+		return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	conn := db.From(r)
+	if password != "" && password != "<nil>" {
+		hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+		if err != nil {
+			return web.Fail(err)
+		}
+		q := fmt.Sprintf(`UPDATE "%s" SET "%s" = $1, "%s" = $2, "%s" = $3, "updated_at" = $4 WHERE "id" = $5`,
+			p.Auth.table(), p.Auth.nameCol(), p.Auth.emailCol(), p.Auth.passCol())
+		if _, err := conn.ExecContext(r, q, name, email, string(hash), time.Now(), user.ID); err != nil {
+			return web.Fail(err)
+		}
+	} else {
+		q := fmt.Sprintf(`UPDATE "%s" SET "%s" = $1, "%s" = $2, "updated_at" = $3 WHERE "id" = $4`,
+			p.Auth.table(), p.Auth.nameCol(), p.Auth.emailCol())
+		if _, err := conn.ExecContext(r, q, name, email, time.Now(), user.ID); err != nil {
+			return web.Fail(err)
+		}
+	}
+
+	Notify("Profile updated.").Success().Send(r)
+	r.Session().Flash("flash", "Profile updated.")
+	return web.Redirect(p.Prefix + "/profile")
+}

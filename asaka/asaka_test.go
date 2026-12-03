@@ -308,8 +308,8 @@ func TestFindAction_RowAndBulk(t *testing.T) {
 		},
 	}
 
-	rowAct := findAction(res, "mark_shipped")
-	if rowAct == nil || rowAct.Label != "Mark Shipped" {
+	rowAct, isHeader := findAction(res, "mark_shipped")
+	if rowAct == nil || isHeader || rowAct.Label != "Mark Shipped" {
 		t.Fatalf("expected to find row action mark_shipped, got %#v", rowAct)
 	}
 	msg, err := rowAct.Run(context.Background(), []int64{42})
@@ -317,12 +317,12 @@ func TestFindAction_RowAndBulk(t *testing.T) {
 		t.Fatalf("unexpected row action result: msg=%q err=%v ids=%v", msg, err, ranIDs)
 	}
 
-	bulkAct := findAction(res, "bulk_complete")
-	if bulkAct == nil || bulkAct.Tone != "emerald" {
+	bulkAct, isHeader := findAction(res, "bulk_complete")
+	if bulkAct == nil || isHeader || bulkAct.Tone != "emerald" {
 		t.Fatalf("expected to find bulk action bulk_complete, got %#v", bulkAct)
 	}
 
-	if missing := findAction(res, "nonexistent"); missing != nil {
+	if missing, _ := findAction(res, "nonexistent"); missing != nil {
 		t.Fatalf("expected nil for unknown action, got %#v", missing)
 	}
 }

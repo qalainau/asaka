@@ -3,6 +3,7 @@ package asaka
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"go.laravel.com/db"
@@ -10,22 +11,90 @@ import (
 	"go.laravel.com/web"
 )
 
-// Panel holds registered admin resources and mounts their routes.
+// PanelLink represents another mounted panel shown in a Multi-Panel switcher.
+type PanelLink struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Prefix string `json:"prefix"`
+	Color  string `json:"color,omitempty"`
+}
+
+// Panel holds registered admin resources, custom pages, widgets, clusters, auth, tenancy, and theme settings.
 type Panel struct {
-	Title             string
-	Prefix            string
-	Resources         []*Resource
-	Guard             func(*web.Request) *web.Response
-	TenantColumn      string
-	TenantResolver    func(context.Context) (any, bool)
-	EnableActivityLog bool
+	ID                    string
+	Title                 string
+	Prefix                string
+	BrandLogo             string
+	PrimaryColor          string // cyan (default), indigo, emerald, amber, rose, violet, slate
+	TopNavigation         bool
+	CollapsibleNavGroups  bool
+	Resources             []*Resource
+	Pages                 []*Page
+	Clusters              []Cluster
+	Widgets               []Widget
+	DashboardFilters      []Filter
+	DashboardPollSec      int
+	SiblingPanels         []PanelLink
+	Guard                 func(*web.Request) *web.Response
+	Auth                  *AuthConfig
+	Tenancy               *TenantConfig
+	TenantColumn          string
+	TenantResolver        func(context.Context) (any, bool)
+	NotificationRecipient func(*web.Request) string
+	EnableActivityLog     bool
 }
 
 func New(title, prefix string) *Panel {
 	return &Panel{
-		Title:  title,
-		Prefix: prefix,
+		ID:                   strings.Trim(strings.ReplaceAll(prefix, "/", "_"), "_"),
+		Title:                title,
+		Prefix:               prefix,
+		PrimaryColor:         "cyan",
+		CollapsibleNavGroups: true,
 	}
+}
+
+func (p *Panel) idKey() string {
+	if p.ID != "" {
+		return p.ID
+	}
+	k := strings.Trim(strings.ReplaceAll(p.Prefix, "/", "_"), "_")
+	if k == "" {
+		return "admin"
+	}
+	return k
+}
+
+func (p *Panel) WithPrimaryColor(color string) *Panel {
+	p.PrimaryColor = color
+	return p
+}
+
+func (p *Panel) WithBrandLogo(logoURL string) *Panel {
+	p.BrandLogo = logoURL
+	return p
+}
+
+func (p *Panel) WithTopNavigation(enabled bool) *Panel {
+	p.TopNavigation = enabled
+	return p
+}
+
+func (p *Panel) WithAuth(cfg AuthConfig) *Panel {
+	cfg.Enabled = true
+	p.Auth = &cfg
+	return p
+}
+
+func (p *Panel) WithTenancy(tenantCol string, cfg TenantConfig) *Panel {
+	p.TenantColumn = tenantCol
+	p.Tenancy = &cfg
+	return p
+}
+
+func (p *Panel) WithSiblingPanels(links ...PanelLink) *Panel {
+	p.SiblingPanels = append(p.SiblingPanels, links...)
+	return p
 }
 
 func (p *Panel) Register(resources ...*Resource) *Panel {
@@ -44,8 +113,28 @@ func (p *Panel) Register(resources ...*Resource) *Panel {
 	return p
 }
 
+func (p *Panel) RegisterPages(pages ...*Page) *Panel {
+	p.Pages = append(p.Pages, pages...)
+	return p
+}
+
+func (p *Panel) RegisterClusters(clusters ...Cluster) *Panel {
+	p.Clusters = append(p.Clusters, clusters...)
+	return p
+}
+
+func (p *Panel) RegisterWidgets(widgets ...Widget) *Panel {
+	p.Widgets = append(p.Widgets, widgets...)
+	return p
+}
+
 func (p *Panel) withGuard(next func(*web.Request) *web.Response) func(*web.Request) *web.Response {
 	return func(r *web.Request) *web.Response {
+		if p.Auth != nil && p.Auth.Enabled {
+			if p.CurrentUser(r) == nil {
+				return web.Redirect(p.Prefix + "/login")
+			}
+		}
 		if p.Guard != nil {
 			if resp := p.Guard(r); resp != nil {
 				return resp
@@ -55,51 +144,177 @@ func (p *Panel) withGuard(next func(*web.Request) *web.Response) func(*web.Reque
 	}
 }
 
-// Mount wires /admin dashboard, global search, plus CRUD + bulk-delete + CSV export routes for every resource.
-func (p *Panel) Mount(route *routing.Router) {
-	route.Get(p.Prefix, p.withGuard(func(r *web.Request) *web.Response {
-		return p.handleDashboard(r)
-	}))
-	route.Get(p.Prefix+"/search", p.withGuard(func(r *web.Request) *web.Response {
-		return p.handleGlobalSearch(r)
-	}))
-	route.Post(p.Prefix+"/upload", p.withGuard(func(r *web.Request) *web.Response {
-		return p.handleUpload(r)
-	}))
-	route.Get("/uploads/asaka/{filename}", func(r *web.Request) *web.Response {
-		return p.handleServeUpload(r)
-	})
+// WithGuard wraps a handler with the panel's configured Guard/Auth middleware.
+func (p *Panel) WithGuard(next func(*web.Request) *web.Response) func(*web.Request) *web.Response {
+	return p.withGuard(next)
+}
 
+// Mount wires dashboard, auth, notifications, tenancy, global search, custom pages,
+// and full CRUD + action + relation + reactivity routes for every resource.
+func (p *Panel) Mount(route *routing.Router) {
+	// Built-in Auth routes (unauthenticated login/register)
+	if p.Auth != nil && p.Auth.Enabled {
+		route.Get(p.Prefix+"/login", func(r *web.Request) *web.Response { return p.handleLoginPage(r) })
+		route.Post(p.Prefix+"/login", func(r *web.Request) *web.Response { return p.handleLoginSubmit(r) })
+		route.Post(p.Prefix+"/logout", func(r *web.Request) *web.Response { return p.handleLogout(r) })
+		if p.Auth.EnableRegistration {
+			route.Get(p.Prefix+"/register", func(r *web.Request) *web.Response { return p.handleRegisterPage(r) })
+			route.Post(p.Prefix+"/register", func(r *web.Request) *web.Response { return p.handleRegisterSubmit(r) })
+		}
+		if p.Auth.EnableProfile {
+			route.Get(p.Prefix+"/profile", p.withGuard(func(r *web.Request) *web.Response { return p.handleProfilePage(r) }))
+			route.Put(p.Prefix+"/profile", p.withGuard(func(r *web.Request) *web.Response { return p.handleProfileUpdate(r) }))
+		}
+	}
+
+	// Core Panel routes
+	route.Get(p.Prefix, p.withGuard(func(r *web.Request) *web.Response { return p.handleDashboard(r) }))
+	route.Get(p.Prefix+"/search", p.withGuard(func(r *web.Request) *web.Response { return p.handleGlobalSearch(r) }))
+	route.Post(p.Prefix+"/upload", p.withGuard(func(r *web.Request) *web.Response { return p.handleUpload(r) }))
+	hasUploadServe := false
+	for _, rt := range route.Routes() {
+		if rt.URI == "/uploads/asaka/{filename}" {
+			hasUploadServe = true
+			break
+		}
+	}
+	if !hasUploadServe {
+		route.Get("/uploads/asaka/{filename}", func(r *web.Request) *web.Response { return p.handleServeUpload(r) })
+	}
+
+	// Database Notifications routes
+	route.Get(p.Prefix+"/notifications", p.withGuard(func(r *web.Request) *web.Response { return p.handleNotificationsIndex(r) }))
+	route.Post(p.Prefix+"/notifications/read-all", p.withGuard(func(r *web.Request) *web.Response { return p.handleNotificationsMarkAllRead(r) }))
+	route.Post(p.Prefix+"/notifications/{id}/read", p.withGuard(func(r *web.Request) *web.Response { return p.handleNotificationMarkRead(r) }))
+	route.Delete(p.Prefix+"/notifications/{id}", p.withGuard(func(r *web.Request) *web.Response { return p.handleNotificationDelete(r) }))
+
+	// Multi-Tenancy switcher routes
+	if p.Tenancy != nil {
+		route.Post(p.Prefix+"/tenant/switch", p.withGuard(func(r *web.Request) *web.Response { return p.handleTenantSwitch(r) }))
+		route.Post(p.Prefix+"/tenant/create", p.withGuard(func(r *web.Request) *web.Response { return p.handleTenantCreate(r) }))
+	}
+
+	// Custom Pages routes
+	for _, page := range p.Pages {
+		page := page
+		base := fmt.Sprintf("%s/pages/%s", p.Prefix, page.Slug)
+		route.Get(base, p.withGuard(func(r *web.Request) *web.Response { return p.handleCustomPage(r, page) }))
+		route.Post(base, p.withGuard(func(r *web.Request) *web.Response { return p.handleCustomPageSubmit(r, page) }))
+		route.Post(base+"/actions/{action}", p.withGuard(func(r *web.Request) *web.Response { return p.handleCustomPageAction(r, page) }))
+	}
+
+	// Resource routes
 	for _, res := range p.Resources {
 		res := res
 		base := fmt.Sprintf("%s/%s", p.Prefix, res.Slug)
 		route.Get(base, p.withGuard(func(r *web.Request) *web.Response { return p.handleIndex(r, res) }))
+		route.Get(base+"/create", p.withGuard(func(r *web.Request) *web.Response { return p.handleCreatePage(r, res) }))
 		route.Get(base+"/export.csv", p.withGuard(func(r *web.Request) *web.Response { return p.handleExportCSV(r, res) }))
 		route.Post(base+"/import.csv", p.withGuard(func(r *web.Request) *web.Response { return p.handleImportCSV(r, res) }))
 		route.Post(base+"/actions/{action}", p.withGuard(func(r *web.Request) *web.Response { return p.handleAction(r, res) }))
+		route.Post(base+"/bulk-delete", p.withGuard(func(r *web.Request) *web.Response { return p.handleBulkDelete(r, res) }))
+		route.Post(base+"/reorder", p.withGuard(func(r *web.Request) *web.Response { return p.handleReorder(r, res) }))
+		route.Post(base+"/live", p.withGuard(func(r *web.Request) *web.Response { return p.handleLiveFormUpdate(r, res) }))
+		route.Get(base+"/_api/options/{field}", p.withGuard(func(r *web.Request) *web.Response { return p.handleFieldOptions(r, res) }))
+		route.Post(base+"/_api/options/{field}/create", p.withGuard(func(r *web.Request) *web.Response { return p.handleCreateOption(r, res) }))
+		route.Post(base+"/_api/restore/{id}", p.withGuard(func(r *web.Request) *web.Response { return p.handleRestore(r, res) }))
+		route.Delete(base+"/_api/force-delete/{id}", p.withGuard(func(r *web.Request) *web.Response { return p.handleForceDelete(r, res) }))
 		route.Post(base, p.withGuard(func(r *web.Request) *web.Response { return p.handleStore(r, res) }))
+		route.Get(base+"/{id}", p.withGuard(func(r *web.Request) *web.Response { return p.handleViewPage(r, res) }))
+		route.Get(base+"/{id}/edit", p.withGuard(func(r *web.Request) *web.Response { return p.handleEditPage(r, res) }))
 		route.Put(base+"/{id}", p.withGuard(func(r *web.Request) *web.Response { return p.handleUpdate(r, res) }))
 		route.Patch(base+"/{id}/inline", p.withGuard(func(r *web.Request) *web.Response { return p.handleInlineUpdate(r, res) }))
-		route.Get(base+"/{id}/related/{relSlug}", p.withGuard(func(r *web.Request) *web.Response { return p.handleRelated(r, res) }))
+		route.Get(base+"/{id}/related/{relSlug}", p.withGuard(func(r *web.Request) *web.Response { return p.handleRelatedList(r, res) }))
+		route.Get(base+"/{id}/related/{relSlug}/attachable", p.withGuard(func(r *web.Request) *web.Response { return p.handleRelatedAttachableOptions(r, res) }))
+		route.Post(base+"/{id}/related/{relSlug}", p.withGuard(func(r *web.Request) *web.Response { return p.handleRelatedCreate(r, res) }))
+		route.Post(base+"/{id}/related/{relSlug}/attach", p.withGuard(func(r *web.Request) *web.Response { return p.handleRelatedAttach(r, res) }))
+		route.Put(base+"/{id}/related/{relSlug}/{childId}", p.withGuard(func(r *web.Request) *web.Response { return p.handleRelatedUpdate(r, res) }))
+		route.Delete(base+"/{id}/related/{relSlug}/detach/{childId}", p.withGuard(func(r *web.Request) *web.Response { return p.handleRelatedDetach(r, res) }))
+		route.Delete(base+"/{id}/related/{relSlug}/{childId}", p.withGuard(func(r *web.Request) *web.Response { return p.handleRelatedDestroy(r, res) }))
 		route.Delete(base+"/{id}", p.withGuard(func(r *web.Request) *web.Response { return p.handleDestroy(r, res) }))
-		route.Post(base+"/bulk-delete", p.withGuard(func(r *web.Request) *web.Response { return p.handleBulkDelete(r, res) }))
+	}
+}
+
+func (p *Panel) panelMeta(r *web.Request) map[string]any {
+	color := p.PrimaryColor
+	if color == "" {
+		color = "cyan"
+	}
+	meta := map[string]any{
+		"id":                     p.idKey(),
+		"title":                  p.Title,
+		"prefix":                 p.Prefix,
+		"primary_color":          color,
+		"brand_logo":             p.BrandLogo,
+		"top_navigation":         p.TopNavigation,
+		"collapsible_nav_groups": p.CollapsibleNavGroups,
+		"auth_enabled":           p.Auth != nil && p.Auth.Enabled,
+		"profile_enabled":        p.Auth != nil && p.Auth.Enabled && p.Auth.EnableProfile,
+		"clusters":               p.Clusters,
+		"sibling_panels":         p.SiblingPanels,
+	}
+	if u := p.CurrentUser(r); u != nil {
+		meta["user"] = u
+	}
+	if p.Tenancy != nil {
+		label := p.Tenancy.Label
+		if label == "" {
+			label = "Workspace"
+		}
+		var tenants []TenantOption
+		if p.Tenancy.ListTenants != nil {
+			if list, err := p.Tenancy.ListTenants(r); err == nil {
+				tenants = list
+			}
+		}
+		currentID, _ := p.SelectedTenantID(r)
+		if currentID == "" && len(tenants) > 0 {
+			currentID = tenants[0].ID
+		}
+		meta["tenancy"] = map[string]any{
+			"label":      label,
+			"current_id": currentID,
+			"tenants":    tenants,
+			"can_create": p.Tenancy.CreateTenant != nil,
+		}
+	}
+	return meta
+}
+
+func (p *Panel) sharedPageProps(r *web.Request) map[string]any {
+	var flash any
+	if r != nil && r.Session() != nil {
+		flash = r.Session().Get("flash")
+	}
+	return map[string]any{
+		"panel":         p.panelMeta(r),
+		"nav":           p.navigation(r),
+		"flash":         flash,
+		"notifications": p.popSessionNotifications(r),
 	}
 }
 
 // tenantScope returns the tenant column name, resolved tenant value, and true
 // when multi-tenant scoping applies to the given resource and context.
 func (p *Panel) tenantScope(ctx context.Context, res *Resource) (string, any, bool) {
-	if p.TenantColumn == "" || p.TenantResolver == nil {
+	if p.TenantColumn == "" {
 		return "", nil, false
 	}
 	if res != nil && res.SkipTenant {
 		return "", nil, false
 	}
-	val, ok := p.TenantResolver(ctx)
-	if !ok {
-		return "", nil, false
+	if p.TenantResolver != nil {
+		val, ok := p.TenantResolver(ctx)
+		if ok {
+			return p.TenantColumn, val, true
+		}
 	}
-	return p.TenantColumn, val, true
+	if req, ok := ctx.(*web.Request); ok && p.Tenancy != nil {
+		if tid, ok := p.SelectedTenantID(req); ok {
+			return p.TenantColumn, tid, true
+		}
+	}
+	return "", nil, false
 }
 
 // appendTenantWhere appends a tenant equality predicate to whereParts/args and returns the updated argIdx.
@@ -124,24 +339,59 @@ func (p *Panel) appendTenantWhere(
 	return whereParts, args, argIdx + 1
 }
 
+// Navigation returns the sidebar/topbar navigation items (resources + custom pages) with live counts/badges.
+func (p *Panel) Navigation(ctx context.Context) []NavItem {
+	return p.navigation(ctx)
+}
+
 func (p *Panel) navigation(ctx context.Context) []NavItem {
-	items := make([]NavItem, 0, len(p.Resources))
+	items := make([]NavItem, 0, len(p.Resources)+len(p.Pages))
 	conn := db.From(ctx)
 	for _, res := range p.Resources {
 		var cnt int64
-		whereParts, args, _ := p.appendTenantWhere(ctx, res, "", nil, nil, 1)
-		q := fmt.Sprintf(`SELECT COUNT(*) FROM "%s"`, res.Table)
-		if len(whereParts) > 0 {
-			q += " WHERE " + strings.Join(whereParts, " AND ")
+		whereParts := []string{"1=1"}
+		args := []any{}
+		if res.SoftDeletes {
+			whereParts = append(whereParts, `"deleted_at" IS NULL`)
 		}
-		_ = conn.QueryRowContext(ctx, q, args...).Scan(&cnt)
+		whereParts, args, _ = p.appendTenantWhere(ctx, res, "", whereParts, args, 1)
+		q := fmt.Sprintf(`SELECT COUNT(*) FROM "%s" WHERE %s`, res.Table, strings.Join(whereParts, " AND "))
+		if conn != nil {
+			_ = conn.QueryRowContext(ctx, q, args...).Scan(&cnt)
+		}
+		var badge, badgeColor string
+		if res.NavigationBadge != nil {
+			badge, badgeColor = res.NavigationBadge(ctx)
+		}
 		items = append(items, NavItem{
-			Slug:  res.Slug,
-			Label: res.Label,
-			Icon:  res.Icon,
-			Group: res.Group,
-			Count: cnt,
+			Slug:       res.Slug,
+			Label:      res.Label,
+			Icon:       res.Icon,
+			Group:      res.Group,
+			Count:      cnt,
+			Badge:      badge,
+			BadgeColor: badgeColor,
+			Sort:       res.NavigationSort,
+			Cluster:    res.Cluster,
+			Kind:       "resource",
 		})
 	}
+	for _, page := range p.Pages {
+		items = append(items, NavItem{
+			Slug:    page.Slug,
+			Label:   page.Title,
+			Icon:    page.Icon,
+			Group:   page.Group,
+			Sort:    page.NavigationSort,
+			Cluster: page.Cluster,
+			Kind:    "page",
+		})
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].Sort != items[j].Sort {
+			return items[i].Sort < items[j].Sort
+		}
+		return false
+	})
 	return items
 }

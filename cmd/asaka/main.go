@@ -23,6 +23,26 @@ func main() {
 			fmt.Fprintf(os.Stderr, "asaka install: %v\n", err)
 			os.Exit(1)
 		}
+	case "make:resource":
+		if err := runMakeResource(os.Args[2:]); err != nil {
+			fmt.Fprintf(os.Stderr, "asaka make:resource: %v\n", err)
+			os.Exit(1)
+		}
+	case "make:page":
+		if err := runMakePage(os.Args[2:]); err != nil {
+			fmt.Fprintf(os.Stderr, "asaka make:page: %v\n", err)
+			os.Exit(1)
+		}
+	case "make:widget":
+		if err := runMakeWidget(os.Args[2:]); err != nil {
+			fmt.Fprintf(os.Stderr, "asaka make:widget: %v\n", err)
+			os.Exit(1)
+		}
+	case "make:relation-manager":
+		if err := runMakeRelationManager(os.Args[2:]); err != nil {
+			fmt.Fprintf(os.Stderr, "asaka make:relation-manager: %v\n", err)
+			os.Exit(1)
+		}
 	case "-h", "--help", "help":
 		printUsage()
 	default:
@@ -36,10 +56,14 @@ func printUsage() {
 	fmt.Println(`Asaka CLI — Server-driven admin panel for Laravel Go
 
 Usage:
-  asaka install [--force]
+  asaka <command> [arguments] [flags]
 
 Commands:
-  install    Copy the Asaka Core React/TypeScript UI files into resources/js/
+  install                                      Copy Asaka Core React/TypeScript UI files into resources/js/
+  make:resource <Name> [--table=...]           Generate a new asaka.Resource Go file
+  make:page <Name>                             Generate a new custom asaka.Page Go file
+  make:widget <Name> [--type=stats|chart|table] Generate a new asaka.Widget Go file
+  make:relation-manager <Resource> <Relation>  Generate a new CRUD asaka.RelationTab Go file
 
 Flags:
   --force, -f    Overwrite existing files`)

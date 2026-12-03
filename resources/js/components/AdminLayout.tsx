@@ -1,0 +1,544 @@
+import { Link, router } from '@inertiajs/react';
+import {
+    Activity,
+    Building2,
+    ChevronDown,
+    ChevronRight,
+    FileText,
+    FolderKanban,
+    LayoutDashboard,
+    LogOut,
+    Menu,
+    Moon,
+    Package,
+    Plus,
+    Search,
+    Settings,
+    ShoppingCart,
+    Sparkles,
+    Sun,
+    User,
+    Users,
+    X,
+} from 'lucide-react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
+
+import GlobalSearchModal from '@/components/GlobalSearchModal';
+import { type AsakaNotification, NotificationBell, ToastStack } from '@/components/NotificationCenter';
+import { useI18n } from '@/lib/i18n';
+
+export type NavItemDef = {
+    slug: string;
+    label: string;
+    icon?: string;
+    group?: string;
+    count?: number;
+    badge?: string;
+    badge_color?: string;
+    cluster?: string;
+    kind?: 'resource' | 'page' | string;
+};
+
+export type PanelMeta = {
+    id?: string;
+    title: string;
+    prefix: string;
+    primary_color?: string;
+    brand_logo?: string;
+    top_navigation?: boolean;
+    collapsible_nav_groups?: boolean;
+    auth_enabled?: boolean;
+    profile_enabled?: boolean;
+    clusters?: { slug: string; label: string; icon?: string; description?: string; group?: string }[];
+    sibling_panels?: { id: string; title: string; prefix: string; color?: string }[];
+    user?: { id: number; name: string; email: string; role?: string } | null;
+    tenancy?: {
+        label: string;
+        current_id: string;
+        tenants: { id: string; name: string; slug?: string }[];
+        can_create?: boolean;
+    } | null;
+};
+
+const PRIMARY_ACCENT: Record<string, { bg: string; active: string; badge: string }> = {
+    cyan: {
+        bg: 'bg-cyan-600',
+        active: 'bg-cyan-500/12 text-cyan-700 dark:text-cyan-300',
+        badge: 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300',
+    },
+    indigo: {
+        bg: 'bg-indigo-600',
+        active: 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300',
+        badge: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300',
+    },
+    emerald: {
+        bg: 'bg-emerald-600',
+        active: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+        badge: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+    },
+    amber: {
+        bg: 'bg-amber-600',
+        active: 'bg-amber-500/12 text-amber-700 dark:text-amber-300',
+        badge: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+    },
+    rose: {
+        bg: 'bg-rose-600',
+        active: 'bg-rose-500/12 text-rose-700 dark:text-rose-300',
+        badge: 'bg-rose-500/15 text-rose-700 dark:text-rose-300',
+    },
+    violet: {
+        bg: 'bg-violet-600',
+        active: 'bg-violet-500/12 text-violet-700 dark:text-violet-300',
+        badge: 'bg-violet-500/15 text-violet-700 dark:text-violet-300',
+    },
+    slate: {
+        bg: 'bg-slate-800',
+        active: 'bg-slate-500/15 text-slate-900 dark:text-slate-100',
+        badge: 'bg-slate-500/15 text-slate-700 dark:text-slate-300',
+    },
+};
+
+function NavIcon({ name }: { name?: string }) {
+    switch (name) {
+        case 'shopping-cart':
+            return <ShoppingCart className="h-4 w-4 shrink-0" />;
+        case 'building':
+        case 'building-2':
+            return <Building2 className="h-4 w-4 shrink-0" />;
+        case 'users':
+            return <Users className="h-4 w-4 shrink-0" />;
+        case 'package':
+            return <Package className="h-4 w-4 shrink-0" />;
+        case 'activity':
+            return <Activity className="h-4 w-4 shrink-0" />;
+        case 'settings':
+            return <Settings className="h-4 w-4 shrink-0" />;
+        case 'sparkles':
+            return <Sparkles className="h-4 w-4 shrink-0" />;
+        case 'folder':
+            return <FolderKanban className="h-4 w-4 shrink-0" />;
+        default:
+            return <FileText className="h-4 w-4 shrink-0" />;
+    }
+}
+
+export default function AdminLayout({
+    panel,
+    nav,
+    activeSlug,
+    activeCluster,
+    flash,
+    notifications,
+    children,
+}: {
+    panel: PanelMeta;
+    nav: NavItemDef[];
+    activeSlug?: string;
+    activeCluster?: string;
+    flash?: string | null;
+    notifications?: AsakaNotification[] | null;
+    children: ReactNode;
+}) {
+    const { lang, toggleLang, t, tLabel } = useI18n();
+    const [dark, setDark] = useState(false);
+    const [searchOpen, setSearchOpen] = useState(false);
+    const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+    const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+    const [newTenantOpen, setNewTenantOpen] = useState(false);
+    const [newTenantName, setNewTenantName] = useState('');
+
+    const accent = PRIMARY_ACCENT[panel.primary_color || 'cyan'] ?? PRIMARY_ACCENT.cyan;
+
+    useEffect(() => {
+        const stored = window.localStorage.getItem('asaka_theme');
+        if (stored === 'dark') {
+            document.documentElement.classList.add('dark');
+            setDark(true);
+        }
+    }, []);
+
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+                e.preventDefault();
+                setSearchOpen(true);
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, []);
+
+    const toggleDark = () => {
+        const next = !dark;
+        setDark(next);
+        document.documentElement.classList.toggle('dark', next);
+        window.localStorage.setItem('asaka_theme', next ? 'dark' : 'light');
+    };
+
+    const groupedNav = useMemo(() => {
+        const groups = new Map<string, NavItemDef[]>();
+        for (const item of nav) {
+            const g = item.group || 'General';
+            if (!groups.has(g)) groups.set(g, []);
+            groups.get(g)!.push(item);
+        }
+        return Array.from(groups.entries());
+    }, [nav]);
+
+    const clusterItems = useMemo(() => {
+        if (!activeCluster) return [];
+        return nav.filter((n) => n.cluster === activeCluster);
+    }, [nav, activeCluster]);
+
+    const itemHref = (item: NavItemDef) =>
+        item.kind === 'page' ? `${panel.prefix}/pages/${item.slug}` : `${panel.prefix}/${item.slug}`;
+
+    const switchTenant = async (tenantId: string) => {
+        await fetch(`${panel.prefix}/tenant/switch`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tenant_id: tenantId }),
+        });
+        router.reload();
+    };
+
+    const createTenant = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!newTenantName.trim()) return;
+        await fetch(`${panel.prefix}/tenant/create`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: newTenantName.trim() }),
+        });
+        setNewTenantName('');
+        setNewTenantOpen(false);
+        router.reload();
+    };
+
+    const renderNavList = () => (
+        <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-4">
+            <Link
+                href={panel.prefix}
+                className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                    !activeSlug
+                        ? accent.active
+                        : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/70'
+                }`}
+            >
+                <LayoutDashboard className="h-4 w-4" />
+                <span>Dashboard</span>
+            </Link>
+
+            {groupedNav.map(([group, items]) => {
+                const isCollapsed = Boolean(collapsedGroups[group]);
+                return (
+                    <div key={group}>
+                        <button
+                            type="button"
+                            onClick={() =>
+                                panel.collapsible_nav_groups !== false &&
+                                setCollapsedGroups((prev) => ({ ...prev, [group]: !prev[group] }))
+                            }
+                            className="mb-1 flex w-full items-center justify-between px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                        >
+                            <span>{group}</span>
+                            {panel.collapsible_nav_groups !== false &&
+                                (isCollapsed ? <ChevronRight className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
+                        </button>
+                        {!isCollapsed && (
+                            <div className="space-y-0.5">
+                                {items.map((item) => {
+                                    const active = activeSlug === item.slug;
+                                    const badgeText = item.badge || (item.kind !== 'page' && item.count !== undefined ? String(item.count) : '');
+                                    return (
+                                        <Link
+                                            key={`${item.kind || 'res'}-${item.slug}`}
+                                            href={itemHref(item)}
+                                            className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                                                active
+                                                    ? accent.active
+                                                    : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/70'
+                                            }`}
+                                        >
+                                            <span className="flex min-w-0 items-center gap-2.5">
+                                                <NavIcon name={item.icon} />
+                                                <span className="truncate">{item.label}</span>
+                                            </span>
+                                            {badgeText && (
+                                                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${accent.badge}`}>
+                                                    {badgeText}
+                                                </span>
+                                            )}
+                                        </Link>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
+                );
+            })}
+        </nav>
+    );
+
+    const renderSidebarFooter = () => (
+        <div className="space-y-2 border-t border-slate-200 p-3 dark:border-slate-800">
+            {panel.sibling_panels && panel.sibling_panels.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                    {panel.sibling_panels.map((sp) => (
+                        <a
+                            key={sp.id}
+                            href={sp.prefix}
+                            className="rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                        >
+                            {sp.title}
+                        </a>
+                    ))}
+                </div>
+            )}
+            {panel.user && (
+                <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-2 dark:bg-slate-800/60">
+                    <Link
+                        href={panel.profile_enabled ? `${panel.prefix}/profile` : panel.prefix}
+                        className="flex min-w-0 items-center gap-2"
+                    >
+                        <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white ${accent.bg}`}>
+                            {panel.user.name.slice(0, 1).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                            <p className="truncate text-xs font-semibold text-slate-900 dark:text-white">
+                                {panel.user.name}
+                            </p>
+                            <p className="truncate text-[10px] text-slate-500">{panel.user.email}</p>
+                        </div>
+                    </Link>
+                    <button
+                        type="button"
+                        onClick={() => router.post(`${panel.prefix}/logout`)}
+                        className="rounded p-1.5 text-slate-400 hover:bg-slate-200 hover:text-rose-600 dark:hover:bg-slate-700"
+                        title="Sign out"
+                    >
+                        <LogOut className="h-3.5 w-3.5" />
+                    </button>
+                </div>
+            )}
+        </div>
+    );
+
+    return (
+        <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+            <ToastStack notifications={notifications} flash={flash} />
+            <GlobalSearchModal
+                open={searchOpen}
+                onOpen={() => setSearchOpen(true)}
+                onClose={() => setSearchOpen(false)}
+                prefix={panel.prefix}
+                t={t}
+                tLabel={tLabel}
+            />
+
+            <div className="flex min-h-screen">
+                {!panel.top_navigation && (
+                    <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex dark:border-slate-800 dark:bg-slate-900">
+                        <div className="flex h-14 items-center gap-2.5 border-b border-slate-200 px-4 dark:border-slate-800">
+                            {panel.brand_logo ? (
+                                <img src={panel.brand_logo} alt={panel.title} className="h-7 w-auto" />
+                            ) : (
+                                <span className={`flex h-7 w-7 items-center justify-center rounded-lg text-xs font-bold text-white ${accent.bg}`}>
+                                    {panel.title.slice(0, 1).toUpperCase()}
+                                </span>
+                            )}
+                            <Link href={panel.prefix} className="truncate text-sm font-bold tracking-tight">
+                                {panel.title}
+                            </Link>
+                        </div>
+
+                        {panel.tenancy && panel.tenancy.tenants && (
+                            <div className="border-b border-slate-200 px-3 py-2.5 dark:border-slate-800">
+                                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                                    {panel.tenancy.label}
+                                </label>
+                                <div className="flex items-center gap-1.5">
+                                    <select
+                                        value={panel.tenancy.current_id}
+                                        onChange={(e) => switchTenant(e.target.value)}
+                                        className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-medium text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                    >
+                                        {panel.tenancy.tenants.map((t) => (
+                                            <option key={t.id} value={t.id}>
+                                                {t.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    {panel.tenancy.can_create && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setNewTenantOpen(true)}
+                                            className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                                            title={`New ${panel.tenancy.label}`}
+                                        >
+                                            <Plus className="h-3.5 w-3.5" />
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
+                        {renderNavList()}
+                        {renderSidebarFooter()}
+                    </aside>
+                )}
+
+                {mobileMenuOpen && (
+                    <div className="fixed inset-0 z-40 flex lg:hidden">
+                        <div className="fixed inset-0 bg-slate-950/50" onClick={() => setMobileMenuOpen(false)} />
+                        <div className="relative flex w-64 flex-col bg-white shadow-xl dark:bg-slate-900">
+                            <div className="flex h-14 items-center justify-between border-b border-slate-200 px-4 dark:border-slate-800">
+                                <span className="text-sm font-bold">{panel.title}</span>
+                                <button type="button" onClick={() => setMobileMenuOpen(false)}>
+                                    <X className="h-4 w-4" />
+                                </button>
+                            </div>
+                            {renderNavList()}
+                            {renderSidebarFooter()}
+                        </div>
+                    </div>
+                )}
+
+                <div className="flex min-w-0 flex-1 flex-col">
+                    <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
+                        <div className="flex items-center gap-3">
+                            {!panel.top_navigation && (
+                                <button
+                                    type="button"
+                                    onClick={() => setMobileMenuOpen(true)}
+                                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 lg:hidden dark:hover:bg-slate-800"
+                                >
+                                    <Menu className="h-5 w-5" />
+                                </button>
+                            )}
+                            {panel.top_navigation && (
+                                <div className="flex items-center gap-4">
+                                    <Link href={panel.prefix} className="text-sm font-bold tracking-tight">
+                                        {panel.title}
+                                    </Link>
+                                    <div className="hidden items-center gap-1 md:flex">
+                                        {nav.map((item) => (
+                                            <Link
+                                                key={item.slug}
+                                                href={itemHref(item)}
+                                                className={`rounded-lg px-2.5 py-1.5 text-xs font-medium ${
+                                                    activeSlug === item.slug
+                                                        ? accent.active
+                                                        : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                                                }`}
+                                            >
+                                                {item.label}
+                                            </Link>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => setSearchOpen(true)}
+                                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-500 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+                            >
+                                <Search className="h-3.5 w-3.5" />
+                                <span className="hidden sm:inline">Search…</span>
+                                <kbd className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 shadow-2xs dark:bg-slate-900">
+                                    ⌘K
+                                </kbd>
+                            </button>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                            <NotificationBell prefix={panel.prefix} />
+                            <button
+                                type="button"
+                                onClick={toggleLang}
+                                className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                            >
+                                {lang === 'en' ? '日本語' : 'EN'}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={toggleDark}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                                title="Toggle theme"
+                            >
+                                {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                            </button>
+                            {panel.user && panel.profile_enabled && (
+                                <Link
+                                    href={`${panel.prefix}/profile`}
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                                    title="Profile"
+                                >
+                                    <User className="h-4 w-4" />
+                                </Link>
+                            )}
+                        </div>
+                    </header>
+
+                    {clusterItems.length > 0 && (
+                        <div className="border-b border-slate-200 bg-white px-6 dark:border-slate-800 dark:bg-slate-900">
+                            <div className="mx-auto flex max-w-7xl items-center gap-1 overflow-x-auto py-2">
+                                {clusterItems.map((ci) => (
+                                    <Link
+                                        key={ci.slug}
+                                        href={itemHref(ci)}
+                                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                                            activeSlug === ci.slug
+                                                ? accent.active
+                                                : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                                        }`}
+                                    >
+                                        {ci.label}
+                                    </Link>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
+                    <main className="mx-auto w-full max-w-7xl flex-1 p-5 sm:p-6">{children}</main>
+                </div>
+            </div>
+
+            {newTenantOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
+                    <form
+                        onSubmit={createTenant}
+                        className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+                    >
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                            New {panel.tenancy?.label || 'Workspace'}
+                        </h3>
+                        <input
+                            type="text"
+                            required
+                            value={newTenantName}
+                            onChange={(e) => setNewTenantName(e.target.value)}
+                            placeholder="Workspace name"
+                            className="mt-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                        />
+                        <div className="mt-4 flex justify-end gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setNewTenantOpen(false)}
+                                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                className="rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-700"
+                            >
+                                Create
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
+        </div>
+    );
+}
