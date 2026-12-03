@@ -15,12 +15,65 @@ import (
 func NewPanel() *asaka.Panel {
 	p := asaka.New("Asaka", "/admin")
 	p.EnableActivityLog = true
-	return p.Register(
-		OrdersResource(),
-		CustomersResource(),
-		FormShowcaseResource(),
-		ActivityLogsResource(),
-	)
+	up := true
+	return p.
+		RegisterWidgets(
+			asaka.StatsWidget("live-velocity", "Live Operations Pulse", func(ctx context.Context, _ map[string]string) ([]asaka.WidgetStat, error) {
+				conn := db.From(ctx)
+				var ordersCnt, customersCnt int64
+				_ = conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM "orders"`).Scan(&ordersCnt)
+				_ = conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM "customers"`).Scan(&customersCnt)
+				return []asaka.WidgetStat{
+					{Label: "Indexed Orders", Value: formatCount(ordersCnt), Trend: "+14.2%", TrendUp: &up, Tone: "emerald", Sparkline: []float64{42, 48, 45, 56, 63, 71}},
+					{Label: "Active Accounts", Value: formatCount(customersCnt), Trend: "+6.8%", TrendUp: &up, Tone: "sky", Sparkline: []float64{18, 20, 22, 21, 25, 29}},
+				}, nil
+			}),
+		).
+		RegisterPages(SettingsPage()).
+		Register(
+			OrdersResource(),
+			CustomersResource(),
+			FormShowcaseResource(),
+			ActivityLogsResource(),
+		)
+}
+
+func SettingsPage() *asaka.Page {
+	return &asaka.Page{
+		Slug:        "settings",
+		Title:       "Workspace Settings",
+		Description: "Custom Filament-style admin page with Wizard, Split, and Callout schema nodes.",
+		Icon:        "settings",
+		Group:       "System",
+		FormSchema: asaka.Schema(
+			asaka.Callout("Server-Driven Custom Page", "This page is declared purely in Go using asaka.Page without custom React.", "info"),
+			asaka.Wizard(
+				asaka.WizardStep("General",
+					asaka.TextInput("workspace_name", "Workspace Name").MakeRequired().WithHelperText("Displayed in emails and invoices.").Node(),
+					asaka.SelectInput("timezone", "Timezone", []asaka.Option{
+						{Value: "Asia/Tokyo", Label: "Asia/Tokyo (JST)"},
+						{Value: "UTC", Label: "UTC"},
+						{Value: "America/New_York", Label: "America/New_York (EST)"},
+					}).Node(),
+				),
+				asaka.WizardStep("Notifications",
+					asaka.ToggleInput("email_alerts", "Enable Email Alerts").Node(),
+					asaka.ToggleInput("slack_digest", "Daily Slack Digest").Node(),
+				),
+			),
+		),
+		LoadState: func(ctx context.Context) (map[string]any, error) {
+			return map[string]any{
+				"workspace_name": "Asaka Manufacturing",
+				"timezone":       "Asia/Tokyo",
+				"email_alerts":   true,
+				"slack_digest":   false,
+			}, nil
+		},
+		OnSubmit: func(ctx context.Context, data map[string]any) (string, error) {
+			return fmt.Sprintf("Saved settings for %v.", data["workspace_name"]), nil
+		},
+	}
 }
 
 func orderStatuses() []asaka.Option {
@@ -46,6 +99,42 @@ func OrdersResource() *asaka.Resource {
 		DefaultSort:   "id",
 		DefaultDir:    "desc",
 		PerPage:       25,
+		HasViewPage:   true,
+		Tabs: []asaka.TableTab{
+			{Key: "", Label: "All Orders"},
+			{Key: "pending", Label: "Pending", WhereSQL: `base."status" = $1`, WhereArgs: []any{"pending"}},
+			{Key: "processing", Label: "Processing", WhereSQL: `base."status" = $1`, WhereArgs: []any{"processing"}},
+			{Key: "shipped", Label: "Shipped", WhereSQL: `base."status" = $1`, WhereArgs: []any{"shipped"}},
+			{Key: "completed", Label: "Completed", WhereSQL: `base."status" = $1`, WhereArgs: []any{"completed"}},
+		},
+		HeaderActions: []asaka.Action{
+			asaka.NewAction("broadcast_notice", "Send Notice").
+				WithModal("Send Database Notification", "Persist a notification to the bell drawer.", "Send Notification").
+				WithForm(
+					asaka.TextInput("title", "Title").MakeRequired().WithDefault("Dispatch Update").Node(),
+					asaka.TextareaInput("body", "Message").WithDefault("All priority orders have been queued for shipment.").Node(),
+				).
+				WithRunForm(func(ctx context.Context, _ []int64, data map[string]any) (string, error) {
+					title := fmt.Sprint(data["title"])
+					body := fmt.Sprint(data["body"])
+					_ = asaka.Notify(title).Info().WithBody(body).SendToDatabase(ctx, "")
+					return "Sent database notification: " + title, nil
+				}),
+		},
+		InfolistSchema: asaka.Infolist(
+			asaka.InfoSplit(
+				asaka.InfoSection("Order Summary",
+					asaka.TextEntry("order_number", "Order #").MakeCopyable().Node(),
+					asaka.BadgeEntry("status", "Status", statuses).Node(),
+					asaka.TextEntry("item_summary", "Line Item").MakeSpanFull().Node(),
+					asaka.MoneyEntry("amount", "Amount").MakeCopyable().Node(),
+					asaka.DateEntry("due_date", "Due Date").Node(),
+				).WithColumns(2),
+				asaka.InfoSection("Notes",
+					asaka.TextEntry("notes", "Delivery Notes").WithPlaceholder("No delivery notes").MakeSpanFull().Node(),
+				).WithColumns(1).MakeCollapsible(),
+			),
+		),
 		Columns: []asaka.Column{
 			asaka.TextColumn("order_number", "Order #").MakeSortable().MakeSearchable(),
 			asaka.BelongsToColumn("customer_id", "Customer", "customers", "company_name").MakeSortable().MakeSearchable(),
@@ -75,6 +164,24 @@ func OrdersResource() *asaka.Resource {
 					return fmt.Sprintf("Marked %d order(s) as shipped.", len(ids)), nil
 				},
 			},
+			asaka.NewAction("append_note", "Add Note").
+				WithTone("amber").
+				AsSlideOver().
+				WithModal("Add Delivery Note", "Appends a note to this order via slide-over Action form.", "Save Note").
+				WithForm(
+					asaka.TextareaInput("note", "Note").MakeRequired().WithPlaceholder("Confirmed dock window...").Node(),
+				).
+				WithRunForm(func(ctx context.Context, ids []int64, data map[string]any) (string, error) {
+					if len(ids) == 0 {
+						return "", nil
+					}
+					note := strings.TrimSpace(fmt.Sprint(data["note"]))
+					_, err := db.From(ctx).ExecContext(ctx, `UPDATE "orders" SET "notes" = $1, "updated_at" = NOW() WHERE "id" = $2`, note, ids[0])
+					if err != nil {
+						return "", err
+					}
+					return fmt.Sprintf("Updated note on order #%d.", ids[0]), nil
+				}),
 		},
 		BulkActions: []asaka.Action{
 			{
@@ -148,6 +255,7 @@ func CustomersResource() *asaka.Resource {
 		DefaultSort:   "total_sales",
 		DefaultDir:    "desc",
 		PerPage:       25,
+		HasViewPage:   true,
 		Columns: []asaka.Column{
 			asaka.TextColumn("company_name", "Company").MakeSortable().MakeSearchable(),
 			asaka.TextColumn("contact_name", "Contact").MakeSortable().MakeSearchable(),
@@ -176,12 +284,22 @@ func CustomersResource() *asaka.Resource {
 				Label:      "Related Orders",
 				Table:      "orders",
 				ForeignKey: "customer_id",
+				CanCreate:  true,
+				CanUpdate:  true,
+				CanDelete:  true,
 				Columns: []asaka.Column{
-					asaka.TextColumn("order_number", "Order #"),
-					asaka.TextColumn("item_summary", "Line Item"),
+					asaka.TextColumn("order_number", "Order #").MakeSearchable(),
+					asaka.TextColumn("item_summary", "Line Item").MakeSearchable(),
 					asaka.BadgeColumn("status", "Status", orderStatuses()),
 					asaka.MoneyColumn("amount", "Amount"),
 					asaka.DateColumn("due_date", "Due Date"),
+				},
+				Fields: []asaka.Field{
+					asaka.TextInput("order_number", "Order #").MakeRequired(),
+					asaka.TextInput("item_summary", "Line Item").MakeRequired(),
+					asaka.SelectInput("status", "Status", orderStatuses()).MakeRequired(),
+					asaka.NumberInput("amount", "Amount").MakeRequired().WithDefault(500),
+					asaka.DateInput("due_date", "Due Date").WithDefault("2026-12-30"),
 				},
 			},
 		},

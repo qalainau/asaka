@@ -2,6 +2,7 @@ import { Link2, Loader2, Pencil, Plus, Search, Trash2, Unlink, X } from 'lucide-
 import { useCallback, useEffect, useState } from 'react';
 
 import SchemaRenderer, { type SchemaField, type SchemaNode, type SchemaOption } from '@/components/SchemaRenderer';
+import { asakaHeaders } from '@/lib/csrf';
 
 export type RelationTabDef = {
     slug: string;
@@ -99,19 +100,19 @@ export default function RelationManagerPanel({
             if (modalMode === 'attach') {
                 res = await fetch(`${base}/attach`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                    headers: asakaHeaders(true),
                     body: JSON.stringify({ related_id: Number(selectedAttachId), pivot: formData }),
                 });
             } else if (modalMode === 'edit' && editingId) {
                 res = await fetch(`${base}/${editingId}`, {
                     method: 'PUT',
-                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                    headers: asakaHeaders(true),
                     body: JSON.stringify(formData),
                 });
             } else {
                 res = await fetch(base, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                    headers: asakaHeaders(true),
                     body: JSON.stringify(formData),
                 });
             }
@@ -129,13 +130,13 @@ export default function RelationManagerPanel({
 
     const handleDelete = async (childId: number) => {
         if (!window.confirm('Delete this related record?')) return;
-        await fetch(`${base}/${childId}`, { method: 'DELETE' });
+        await fetch(`${base}/${childId}`, { method: 'DELETE', headers: asakaHeaders(false) });
         fetchRecords();
     };
 
     const handleDetach = async (childId: number) => {
         if (!window.confirm('Detach this record?')) return;
-        await fetch(`${base}/detach/${childId}`, { method: 'DELETE' });
+        await fetch(`${base}/detach/${childId}`, { method: 'DELETE', headers: asakaHeaders(false) });
         fetchRecords();
     };
 

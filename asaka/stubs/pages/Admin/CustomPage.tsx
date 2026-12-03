@@ -8,6 +8,7 @@ import InfolistRenderer, { type InfolistNode } from '@/components/InfolistRender
 import type { AsakaNotification } from '@/components/NotificationCenter';
 import SchemaRenderer, { type SchemaNode } from '@/components/SchemaRenderer';
 import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer';
+import { asakaHeaders } from '@/lib/csrf';
 
 type PageDef = {
     slug: string;
@@ -50,7 +51,7 @@ export default function CustomPage({
         try {
             const res = await fetch(`${panel.prefix}/pages/${page.slug}`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                headers: asakaHeaders(true),
                 body: JSON.stringify(formData),
             });
             if (res.status === 422) {

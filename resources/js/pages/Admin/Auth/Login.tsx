@@ -3,6 +3,7 @@ import { Loader2, Lock } from 'lucide-react';
 import { useState } from 'react';
 
 import type { PanelMeta } from '@/components/AdminLayout';
+import { asakaHeaders } from '@/lib/csrf';
 
 export default function Login({
     panel,
@@ -23,7 +24,7 @@ export default function Login({
         try {
             const res = await fetch(`${panel.prefix}/login`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                headers: asakaHeaders(true),
                 body: JSON.stringify({ email, password }),
             });
             if (res.status === 422) {

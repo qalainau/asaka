@@ -879,8 +879,12 @@ export default function ResourceIndex({
                                         const active = item.slug === schema.slug;
                                         return (
                                             <Link
-                                                key={item.slug}
-                                                href={`${prefix}/${item.slug}`}
+                                                key={`${item.kind || 'res'}-${item.slug}`}
+                                                href={
+                                                    item.kind === 'page'
+                                                        ? `${prefix}/pages/${item.slug}`
+                                                        : `${prefix}/${item.slug}`
+                                                }
                                                 className={`flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
                                                     active
                                                         ? 'bg-cyan-500/12 text-cyan-700 dark:text-cyan-300'
@@ -891,15 +895,17 @@ export default function ResourceIndex({
                                                     <NavIcon name={item.icon} />
                                                     {tLabel(item.label)}
                                                 </span>
-                                                <span
-                                                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                                                        active
-                                                            ? 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300'
-                                                            : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                                                    }`}
-                                                >
-                                                    {item.count}
-                                                </span>
+                                                {(item.badge || item.kind !== 'page') && (
+                                                    <span
+                                                        className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                                                            active
+                                                                ? 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300'
+                                                                : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                                                        }`}
+                                                    >
+                                                        {item.badge || item.count}
+                                                    </span>
+                                                )}
                                             </Link>
                                         );
                                     })}

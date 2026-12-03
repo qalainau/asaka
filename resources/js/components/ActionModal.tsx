@@ -3,6 +3,7 @@ import { Loader2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import SchemaRenderer, { type SchemaField, type SchemaNode, type SchemaOption } from '@/components/SchemaRenderer';
+import { asakaHeaders } from '@/lib/csrf';
 
 export type ActionDef = {
     name: string;
@@ -82,10 +83,7 @@ export default function ActionModal({
         try {
             const res = await fetch(endpoint, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Accept: 'application/json',
-                },
+                headers: asakaHeaders(true),
                 body: JSON.stringify({ ids, data: formData }),
             });
             if (res.status === 422) {

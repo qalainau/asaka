@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import AdminLayout, { type NavItemDef, type PanelMeta } from '@/components/AdminLayout';
 import type { AsakaNotification } from '@/components/NotificationCenter';
+import { asakaHeaders } from '@/lib/csrf';
 
 export default function Profile({
     panel,
@@ -31,7 +32,7 @@ export default function Profile({
         try {
             const res = await fetch(`${panel.prefix}/profile`, {
                 method: 'PUT',
-                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                headers: asakaHeaders(true),
                 body: JSON.stringify({ name, email, password }),
             });
             if (res.status === 422) {

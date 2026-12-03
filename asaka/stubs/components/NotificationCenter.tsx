@@ -11,6 +11,9 @@ import {
     XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+
+import { asakaHeaders } from '@/lib/csrf';
 
 export type AsakaNotificationAction = {
     label: string;
@@ -186,19 +189,19 @@ export function NotificationBell({ prefix }: { prefix: string }) {
     }, [fetchNotifications]);
 
     const markRead = async (id: number) => {
-        await fetch(`${prefix}/notifications/${id}/read`, { method: 'POST' });
+        await fetch(`${prefix}/notifications/${id}/read`, { method: 'POST', headers: asakaHeaders(false) });
         setItems((prev) => prev.map((n) => (n.id === id ? { ...n, read_at: new Date().toISOString() } : n)));
         setUnread((u) => Math.max(0, u - 1));
     };
 
     const markAllRead = async () => {
-        await fetch(`${prefix}/notifications/read-all`, { method: 'POST' });
+        await fetch(`${prefix}/notifications/read-all`, { method: 'POST', headers: asakaHeaders(false) });
         setItems((prev) => prev.map((n) => ({ ...n, read_at: n.read_at ?? new Date().toISOString() })));
         setUnread(0);
     };
 
     const removeItem = async (id: number) => {
-        await fetch(`${prefix}/notifications/${id}`, { method: 'DELETE' });
+        await fetch(`${prefix}/notifications/${id}`, { method: 'DELETE', headers: asakaHeaders(false) });
         setItems((prev) => prev.filter((n) => n.id !== id));
         fetchNotifications();
     };
@@ -222,9 +225,17 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                 )}
             </button>
 
-            {open && (
-                <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/40 backdrop-blur-xs">
-                    <div className="flex h-full w-full max-w-md flex-col bg-white shadow-2xl dark:bg-slate-900">
+            {open &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                    <div
+                        className="fixed inset-0 z-50 flex justify-end bg-slate-950/40 backdrop-blur-xs"
+                        onClick={() => setOpen(false)}
+                    >
+                        <div
+                            className="flex h-full w-full max-w-md flex-col bg-white shadow-2xl dark:bg-slate-900"
+                            onClick={(e) => e.stopPropagation()}
+                        >
                         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
                             <div className="flex items-center gap-2">
                                 <Bell className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
@@ -345,9 +356,10 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                 </div>
                             )}
                         </div>
-                    </div>
-                </div>
-            )}
+                        </div>
+                    </div>,
+                    document.body,
+                )}
         </>
     );
 }

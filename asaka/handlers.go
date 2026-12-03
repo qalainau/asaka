@@ -634,7 +634,13 @@ func (p *Panel) handleBulkDelete(r *web.Request, res *Resource) *web.Response {
 	whereParts := []string{fmt.Sprintf(`"id" IN (%s)`, strings.Join(ph, ", "))}
 	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, len(args)+1)
 
-	sqlStr := fmt.Sprintf(`DELETE FROM "%s" WHERE %s`, res.Table, strings.Join(whereParts, " AND "))
+	var sqlStr string
+	if res.SoftDeletes {
+		args = append(args, time.Now())
+		sqlStr = fmt.Sprintf(`UPDATE "%s" SET "deleted_at" = $%d, "updated_at" = $%d WHERE %s`, res.Table, len(args), len(args), strings.Join(whereParts, " AND "))
+	} else {
+		sqlStr = fmt.Sprintf(`DELETE FROM "%s" WHERE %s`, res.Table, strings.Join(whereParts, " AND "))
+	}
 	if _, err := db.From(r).ExecContext(r, sqlStr, args...); err != nil {
 		return web.Fail(err)
 	}

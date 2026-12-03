@@ -12,11 +12,12 @@ Declare a resource once in Go — get a complete, blazing-fast admin panel with 
 
 ## Highlights
 
-- **One Go struct → full React CRUD**: Define columns, `BelongsTo` relations, filters, sectioned forms, validation (`Unique`, `Min`/`Max`, custom validators), and live SQL stat cards in ~40 lines of Go (`asaka.Resource`).
+- **Full Filament Parity in Go**: Declare a resource once in Go (`asaka.Resource`) and get CRUD tables, **dedicated Create / View (Infolists) / Edit pages**, **Action Modal & Slide-Over Forms**, **List Page Tabs**, **Soft Deletes** (Restore / Force Delete), **Row Reordering**, **CRUD & Many-to-Many Relation Managers**, **Pluggable Widgets**, **Custom Pages & Clusters**, **Toast & Database Notifications**, **Built-in Auth & Profile**, **Multi-Panel**, and **Multi-Tenancy UI**.
+- **All 20 Filament Form Fields + Layouts + Reactivity**: Complete 20-field catalog (`Builder`, `Repeater`, `FileUpload`, `RichEditor`, `MarkdownEditor`, `CodeEditor`, `ColorPicker`, `Slider`, `Tags`, `KeyValue`, `ToggleButtons`, `CustomField`, etc.), `Wizard` / `Split` / `Fieldset` / `Tabs` / `Collapsible Section` / `Callout`, plus server-driven `live()` reactivity and async `BelongsToSelect` with `CreateOptionForm`.
 - **Built for real data volume**: Tested with **10,000 PostgreSQL rows** and up to **1,000 rows per page** (~9 ms LEFT JOIN query, ~11 ms full Dashboard aggregation, ~3.9 ms `Cmd+K` global search on a standard VPS).
-- **Zero-latency UX**: Live debounced search, click-any-row centered edit modal, inline editing for badges / money / dates (`PATCH /admin/{slug}/{id}/inline` in ~1.5 ms), and a **Relation Manager** tab inside modals.
-- **Production foundations**: Panel-level `Guard` hook, per-resource `Policy` (`CanView / CanCreate / CanUpdate / CanDelete`), automatic multi-tenant scoping (`TenantColumn` + `TenantResolver`), and EN/JA i18n.
-- **Single binary**: Compiles with `go build` into a self-contained ~35 MB binary alongside Vite+ assets.
+- **Zero-latency UX**: Live debounced search, inline editing for badges / money / dates / toggles (`PATCH /admin/{slug}/{id}/inline` in ~1.5 ms), and EN/JA i18n.
+- **Production foundations**: Panel-level `Guard` & built-in `Auth`, per-resource & **per-record** `Policy`, lifecycle `Hooks`, automatic multi-tenant scoping + Tenant Switcher UI, `asaka make:*` CLI generators, and `asakatest` helpers.
+- **Single binary**: Compiles with `go build` into a self-contained binary alongside Vite+ assets.
 
 ## Defining a Resource
 
@@ -109,6 +110,16 @@ asaka.New("Admin", "/admin").Register(
 3. Build your frontend assets (`npm run build` or `npm run dev`) and open `/admin`.
 
 Pass `--force` to `asaka install` to overwrite existing UI files when upgrading.
+
+### CLI Generators
+
+```bash
+go run github.com/qalainau/asaka/cmd/asaka install --force
+go run github.com/qalainau/asaka/cmd/asaka make:resource Invoice
+go run github.com/qalainau/asaka/cmd/asaka make:page GeneralSettings
+go run github.com/qalainau/asaka/cmd/asaka make:widget RevenueTrend --type=chart
+go run github.com/qalainau/asaka/cmd/asaka make:relation-manager Customer Order
+```
 
 ### B. Run the standalone 10,000-row demo locally
 

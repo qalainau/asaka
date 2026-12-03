@@ -238,7 +238,8 @@ func (p *Panel) handleNotificationMarkRead(r *web.Request) *web.Response {
 	if err := ensureNotificationsTable(r, conn); err != nil {
 		return web.Fail(err)
 	}
-	if _, err := conn.ExecContext(r, `UPDATE "asaka_notifications" SET "read_at" = NOW() WHERE "id" = $1`, id); err != nil {
+	recipient := p.notificationRecipient(r)
+	if _, err := conn.ExecContext(r, `UPDATE "asaka_notifications" SET "read_at" = NOW() WHERE "id" = $1 AND ("recipient_id" = '' OR "recipient_id" = $2)`, id, recipient); err != nil {
 		return web.Fail(err)
 	}
 	return web.JSON(map[string]any{"ok": true})
@@ -265,7 +266,8 @@ func (p *Panel) handleNotificationDelete(r *web.Request) *web.Response {
 	if err := ensureNotificationsTable(r, conn); err != nil {
 		return web.Fail(err)
 	}
-	if _, err := conn.ExecContext(r, `DELETE FROM "asaka_notifications" WHERE "id" = $1`, id); err != nil {
+	recipient := p.notificationRecipient(r)
+	if _, err := conn.ExecContext(r, `DELETE FROM "asaka_notifications" WHERE "id" = $1 AND ("recipient_id" = '' OR "recipient_id" = $2)`, id, recipient); err != nil {
 		return web.Fail(err)
 	}
 	return web.JSON(map[string]any{"ok": true})

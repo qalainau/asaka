@@ -8,6 +8,7 @@ import type { AsakaNotification } from '@/components/NotificationCenter';
 import RelationManagerPanel, { type RelationTabDef } from '@/components/RelationManagerPanel';
 import SchemaRenderer, { type SchemaField, type SchemaNode, type SchemaOption } from '@/components/SchemaRenderer';
 import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer';
+import { asakaHeaders } from '@/lib/csrf';
 
 type ResourceSchemaProp = {
     slug: string;
@@ -66,7 +67,7 @@ export default function ResourceEdit({
             try {
                 const res = await fetch(`${panel.prefix}/${resource.slug}/live`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                    headers: asakaHeaders(true),
                     body: JSON.stringify({ changed_field: name, state: nextState }),
                 });
                 if (res.ok) {
@@ -91,7 +92,7 @@ export default function ResourceEdit({
         try {
             const res = await fetch(`${panel.prefix}/${resource.slug}/${id}`, {
                 method: 'PUT',
-                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                headers: asakaHeaders(true),
                 body: JSON.stringify(formData),
             });
             if (res.status === 422) {

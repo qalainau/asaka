@@ -26,6 +26,7 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import GlobalSearchModal from '@/components/GlobalSearchModal';
 import { type AsakaNotification, NotificationBell, ToastStack } from '@/components/NotificationCenter';
 import { useI18n } from '@/lib/i18n';
+import { asakaHeaders } from '@/lib/csrf';
 
 export type NavItemDef = {
     slug: string;
@@ -196,7 +197,7 @@ export default function AdminLayout({
     const switchTenant = async (tenantId: string) => {
         await fetch(`${panel.prefix}/tenant/switch`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: asakaHeaders(true),
             body: JSON.stringify({ tenant_id: tenantId }),
         });
         router.reload();
@@ -207,7 +208,7 @@ export default function AdminLayout({
         if (!newTenantName.trim()) return;
         await fetch(`${panel.prefix}/tenant/create`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: asakaHeaders(true),
             body: JSON.stringify({ name: newTenantName.trim() }),
         });
         setNewTenantName('');
