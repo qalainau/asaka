@@ -1,5 +1,34 @@
-import { ArrowDown, ArrowUp, Check, ChevronDown, Plus, Search, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+    ArrowDown,
+    ArrowUp,
+    Bold,
+    Check,
+    ChevronDown,
+    ChevronRight,
+    Code,
+    Copy,
+    Eye,
+    EyeOff,
+    FileText,
+    Heading2,
+    Heading3,
+    Italic,
+    Link2,
+    List,
+    ListOrdered,
+    Loader2,
+    Plus,
+    Quote,
+    RemoveFormatting,
+    Search,
+    Star,
+    Strikethrough,
+    Trash2,
+    Underline,
+    UploadCloud,
+    X,
+} from 'lucide-react';
+import { type ComponentType, useEffect, useMemo, useRef, useState } from 'react';
 
 export type SchemaOption = {
     value: string;
@@ -13,20 +42,69 @@ export type SchemaCondition = {
     value: string;
 };
 
+export type SchemaBuilderBlock = {
+    type: string;
+    label: string;
+    fields: SchemaField[];
+};
+
+export type SchemaFieldType =
+    | 'text'
+    | 'email'
+    | 'number'
+    | 'password'
+    | 'select'
+    | 'belongs_to'
+    | 'textarea'
+    | 'repeater'
+    | 'date'
+    | 'datetime'
+    | 'time'
+    | 'checkbox'
+    | 'toggle'
+    | 'checkbox_list'
+    | 'radio'
+    | 'file_upload'
+    | 'rich_editor'
+    | 'markdown_editor'
+    | 'builder'
+    | 'tags'
+    | 'key_value'
+    | 'color'
+    | 'toggle_buttons'
+    | 'slider'
+    | 'code_editor'
+    | 'hidden'
+    | 'custom';
+
 export type SchemaField = {
     name: string;
     label: string;
-    type: 'text' | 'email' | 'number' | 'select' | 'date' | 'textarea' | 'belongs_to' | 'repeater';
+    type: SchemaFieldType;
     required: boolean;
     searchable?: boolean;
+    multiple?: boolean;
+    inline?: boolean;
+    columns?: number;
+    min?: number;
+    max?: number;
+    step?: number;
     placeholder?: string;
-    default?: string | number;
+    default?: unknown;
     options?: SchemaOption[];
+    suggestions?: string[];
+    accept?: string;
+    max_size_kb?: number;
+    key_label?: string;
+    value_label?: string;
+    language?: string;
+    custom_component?: string;
     span_full?: boolean;
     section?: string;
     relation_table?: string;
     relation_label_col?: string;
     sub_fields?: SchemaField[];
+    blocks?: SchemaBuilderBlock[];
     add_label?: string;
 };
 
@@ -39,6 +117,69 @@ export type SchemaNode = {
     children?: SchemaNode[];
     visible_when?: SchemaCondition;
 };
+
+export type AsakaCustomFieldProps = {
+    field: SchemaField;
+    value: unknown;
+    onChange: (value: unknown) => void;
+    error?: string;
+    formValues: Record<string, unknown>;
+    t: (key: string, vars?: Record<string, string | number>) => string;
+    tLabel: (enText: string) => string;
+};
+
+export type AsakaCustomFieldComponent = ComponentType<AsakaCustomFieldProps>;
+
+const customFieldRegistry = new Map<string, AsakaCustomFieldComponent>();
+
+export function registerAsakaField(name: string, component: AsakaCustomFieldComponent): void {
+    customFieldRegistry.set(name, component);
+}
+
+export function getAsakaField(name: string): AsakaCustomFieldComponent | undefined {
+    return customFieldRegistry.get(name);
+}
+
+// Built-in demo custom field: interactive 1-5 Star Rating
+function StarRatingCustomField({ value, onChange }: AsakaCustomFieldProps) {
+    const rating = Math.max(0, Math.min(5, Number(value ?? 0) || 0));
+    const [hover, setHover] = useState<number | null>(null);
+    const active = hover ?? rating;
+    const labels = ['Unrated', 'Needs work', 'Fair', 'Good', 'Very good', 'Outstanding'];
+
+    return (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 dark:border-slate-700 dark:bg-slate-800/80">
+            <div className="flex items-center gap-1" onMouseLeave={() => setHover(null)}>
+                {[1, 2, 3, 4, 5].map((star) => {
+                    const filled = star <= active;
+                    return (
+                        <button
+                            key={star}
+                            type="button"
+                            onMouseEnter={() => setHover(star)}
+                            onClick={() => onChange(star)}
+                            aria-label={`Rate ${star} out of 5`}
+                            className="rounded-md p-1 transition hover:scale-110 focus:outline-none"
+                        >
+                            <Star
+                                className={`h-5 w-5 transition ${
+                                    filled
+                                        ? 'fill-amber-400 text-amber-400'
+                                        : 'text-slate-300 dark:text-slate-600'
+                                }`}
+                            />
+                        </button>
+                    );
+                })}
+            </div>
+            <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                {active} / 5 · {labels[active] ?? ''}
+            </span>
+        </div>
+    );
+}
+
+registerAsakaField('star_rating', StarRatingCustomField);
 
 export function evaluateCondition(
     cond: SchemaCondition | undefined,
@@ -90,6 +231,112 @@ export function parseRepeaterItems(raw: unknown): Record<string, unknown>[] {
     return [];
 }
 
+export function parseStringArray(raw: unknown): string[] {
+    if (Array.isArray(raw)) {
+        return raw
+            .map((v) => (v === null || v === undefined ? '' : String(v).trim()))
+            .filter(Boolean);
+    }
+    if (typeof raw === 'string') {
+        const trimmed = raw.trim();
+        if (!trimmed) return [];
+        if (trimmed.startsWith('[')) {
+            try {
+                const parsed = JSON.parse(trimmed);
+                if (Array.isArray(parsed)) {
+                    return parsed
+                        .map((v) => (v === null || v === undefined ? '' : String(v).trim()))
+                        .filter(Boolean);
+                }
+            } catch {
+                // fall through
+            }
+        }
+        return trimmed
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+    }
+    return [];
+}
+
+export function parseKeyValueObject(raw: unknown): Record<string, string> {
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        const out: Record<string, string> = {};
+        for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+            if (k.trim() !== '') {
+                out[k] = v === null || v === undefined ? '' : String(v);
+            }
+        }
+        return out;
+    }
+    if (typeof raw === 'string') {
+        const trimmed = raw.trim();
+        if (trimmed.startsWith('{')) {
+            try {
+                const parsed = JSON.parse(trimmed);
+                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                    return parseKeyValueObject(parsed);
+                }
+            } catch {
+                // ignore malformed json
+            }
+        }
+    }
+    return {};
+}
+
+export type BuilderItem = {
+    type: string;
+    data: Record<string, unknown>;
+};
+
+export function parseBuilderItems(raw: unknown): BuilderItem[] {
+    const arr = parseRepeaterItems(raw);
+    return arr
+        .map((item) => ({
+            type: String(item.type ?? ''),
+            data:
+                item.data && typeof item.data === 'object' && !Array.isArray(item.data)
+                    ? (item.data as Record<string, unknown>)
+                    : {},
+        }))
+        .filter((b) => b.type !== '');
+}
+
+export function parseBoolValue(raw: unknown): boolean {
+    if (typeof raw === 'boolean') return raw;
+    if (typeof raw === 'number') return raw !== 0;
+    if (typeof raw === 'string') {
+        const s = raw.trim().toLowerCase();
+        return s === 'true' || s === '1' || s === 'yes' || s === 'on';
+    }
+    return false;
+}
+
+function normalizeDateTimeLocal(raw: unknown): string {
+    const s = String(raw ?? '').trim();
+    if (!s) return '';
+    // Convert "YYYY-MM-DD HH:MM:SS" -> "YYYY-MM-DDTHH:MM"
+    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(s)) {
+        return s.slice(0, 16).replace(' ', 'T');
+    }
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) {
+        return s.slice(0, 16);
+    }
+    return s;
+}
+
+function getXsrfToken(): string {
+    if (typeof document === 'undefined') return '';
+    const m = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : '';
+}
+
+function isImageUrl(url: string): boolean {
+    return /\.(png|jpe?g|gif|webp|svg)(\?.*)?$/i.test(url);
+}
+
 function nodeHasError(node: SchemaNode, errors: Record<string, string>): boolean {
     if (node.kind === 'field' && node.field && errors[node.field.name]) {
         return true;
@@ -101,6 +348,7 @@ function nodeHasError(node: SchemaNode, errors: Record<string, string>): boolean
 }
 
 function gridColsClass(columns?: number): string {
+    if (columns === 4) return 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4';
     if (columns === 3) return 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3';
     if (columns === 2) return 'grid grid-cols-1 gap-4 sm:grid-cols-2';
     return 'grid grid-cols-1 gap-4';
@@ -111,6 +359,141 @@ function formatUSD(n: number): string {
     return `$${Math.round(n).toLocaleString('en-US')}`;
 }
 
+function escapeHtml(text: string): string {
+    return text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function renderInlineMarkdown(line: string): string {
+    let out = escapeHtml(line);
+    out = out.replace(/`([^`]+)`/g, '<code class="rounded bg-slate-200/80 px-1 py-0.5 font-mono text-xs dark:bg-slate-700">$1</code>');
+    out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+    out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+    out = out.replace(
+        /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+        '<a href="$2" target="_blank" rel="noopener noreferrer" class="text-cyan-600 underline dark:text-cyan-400">$1</a>',
+    );
+    return out;
+}
+
+function renderMarkdownToHtml(md: string): string {
+    const lines = md.replace(/\r\n/g, '\n').split('\n');
+    const html: string[] = [];
+    let inCode = false;
+    let codeBuf: string[] = [];
+    let inUl = false;
+    let inOl = false;
+
+    const closeLists = () => {
+        if (inUl) {
+            html.push('</ul>');
+            inUl = false;
+        }
+        if (inOl) {
+            html.push('</ol>');
+            inOl = false;
+        }
+    };
+
+    for (const line of lines) {
+        if (line.trim().startsWith('```')) {
+            closeLists();
+            if (inCode) {
+                html.push(
+                    `<pre class="my-2 overflow-x-auto rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-100"><code>${escapeHtml(codeBuf.join('\n'))}</code></pre>`,
+                );
+                codeBuf = [];
+                inCode = false;
+            } else {
+                inCode = true;
+            }
+            continue;
+        }
+        if (inCode) {
+            codeBuf.push(line);
+            continue;
+        }
+
+        const trimmed = line.trim();
+        if (!trimmed) {
+            closeLists();
+            continue;
+        }
+
+        if (/^---+$/.test(trimmed)) {
+            closeLists();
+            html.push('<hr class="my-3 border-slate-200 dark:border-slate-700" />');
+            continue;
+        }
+
+        const hMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
+        if (hMatch) {
+            closeLists();
+            const level = hMatch[1].length;
+            const cls =
+                level === 1
+                    ? 'mb-2 mt-3 text-base font-bold text-slate-900 dark:text-white'
+                    : level === 2
+                      ? 'mb-1.5 mt-2.5 text-sm font-bold text-slate-900 dark:text-white'
+                      : 'mb-1 mt-2 text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200';
+            html.push(`<h${level} class="${cls}">${renderInlineMarkdown(hMatch[2])}</h${level}>`);
+            continue;
+        }
+
+        if (trimmed.startsWith('> ')) {
+            closeLists();
+            html.push(
+                `<blockquote class="my-2 border-l-3 border-cyan-500 pl-3 text-xs italic text-slate-600 dark:text-slate-300">${renderInlineMarkdown(trimmed.slice(2))}</blockquote>`,
+            );
+            continue;
+        }
+
+        const ulMatch = trimmed.match(/^[-*]\s+(.*)$/);
+        if (ulMatch) {
+            if (inOl) {
+                html.push('</ol>');
+                inOl = false;
+            }
+            if (!inUl) {
+                html.push('<ul class="my-1.5 list-disc space-y-1 pl-5 text-xs">');
+                inUl = true;
+            }
+            html.push(`<li>${renderInlineMarkdown(ulMatch[1])}</li>`);
+            continue;
+        }
+
+        const olMatch = trimmed.match(/^\d+\.\s+(.*)$/);
+        if (olMatch) {
+            if (inUl) {
+                html.push('</ul>');
+                inUl = false;
+            }
+            if (!inOl) {
+                html.push('<ol class="my-1.5 list-decimal space-y-1 pl-5 text-xs">');
+                inOl = true;
+            }
+            html.push(`<li>${renderInlineMarkdown(olMatch[1])}</li>`);
+            continue;
+        }
+
+        closeLists();
+        html.push(`<p class="my-1.5 text-xs leading-relaxed">${renderInlineMarkdown(trimmed)}</p>`);
+    }
+
+    closeLists();
+    if (inCode && codeBuf.length > 0) {
+        html.push(
+            `<pre class="my-2 overflow-x-auto rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-100"><code>${escapeHtml(codeBuf.join('\n'))}</code></pre>`,
+        );
+    }
+
+    return html.join('');
+}
+
 type RendererProps = {
     nodes: SchemaNode[];
     formValues: Record<string, unknown>;
@@ -119,7 +502,51 @@ type RendererProps = {
     onChange: (name: string, value: unknown) => void;
     t: (key: string, vars?: Record<string, string | number>) => string;
     tLabel: (enText: string) => string;
+    prefix?: string;
 };
+
+const COLOR_PRESETS = [
+    '#06b6d4',
+    '#10b981',
+    '#3b82f6',
+    '#6366f1',
+    '#8b5cf6',
+    '#f59e0b',
+    '#f43f5e',
+    '#0f172a',
+];
+
+function PasswordInputField({
+    field,
+    value,
+    onChange,
+}: {
+    field: SchemaField;
+    value: string;
+    onChange: (val: string) => void;
+}) {
+    const [visible, setVisible] = useState(false);
+    return (
+        <div className="relative">
+            <input
+                type={visible ? 'text' : 'password'}
+                required={field.required}
+                placeholder={field.placeholder}
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-9 pl-3 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+            />
+            <button
+                type="button"
+                onClick={() => setVisible((v) => !v)}
+                aria-label={visible ? 'Hide password' : 'Show password'}
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-400 transition hover:text-slate-600 dark:hover:text-slate-200"
+            >
+                {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+        </div>
+    );
+}
 
 function SearchableSelect({
     field,
@@ -280,6 +707,1235 @@ function SearchableSelect({
     );
 }
 
+function MultiSelectField({
+    field,
+    options,
+    value,
+    onChange,
+    t,
+    tLabel,
+}: {
+    field: SchemaField;
+    options: SchemaOption[];
+    value: unknown;
+    onChange: (vals: string[]) => void;
+    t: (key: string, vars?: Record<string, string | number>) => string;
+    tLabel: (enText: string) => string;
+}) {
+    const selected = useMemo(() => parseStringArray(value), [value]);
+    const [open, setOpen] = useState(false);
+    const [query, setQuery] = useState('');
+    const containerRef = useRef<HTMLDivElement | null>(null);
+    const inputRef = useRef<HTMLInputElement | null>(null);
+
+    const optByVal = useMemo(() => new Map(options.map((o) => [o.value, o])), [options]);
+
+    const filteredOptions = useMemo(() => {
+        const q = query.trim().toLowerCase();
+        if (!q) return options;
+        return options.filter(
+            (opt) =>
+                tLabel(opt.label).toLowerCase().includes(q) ||
+                opt.label.toLowerCase().includes(q) ||
+                opt.value.toLowerCase().includes(q),
+        );
+    }, [options, query, tLabel]);
+
+    useEffect(() => {
+        if (!open) return;
+        const onMouseDown = (e: MouseEvent) => {
+            if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+                setOpen(false);
+                setQuery('');
+            }
+        };
+        document.addEventListener('mousedown', onMouseDown);
+        return () => document.removeEventListener('mousedown', onMouseDown);
+    }, [open]);
+
+    function toggleOption(val: string) {
+        if (selected.includes(val)) {
+            onChange(selected.filter((v) => v !== val));
+        } else {
+            onChange([...selected, val]);
+        }
+    }
+
+    return (
+        <div ref={containerRef} className="relative">
+            <div
+                onClick={() => {
+                    setOpen(true);
+                    window.setTimeout(() => inputRef.current?.focus(), 0);
+                }}
+                className="flex min-h-[38px] w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm transition hover:border-slate-400 focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800"
+            >
+                {selected.length === 0 ? (
+                    <span className="px-0.5 text-slate-400 dark:text-slate-500">
+                        {t('selectPlaceholder', { label: tLabel(field.label) })}
+                    </span>
+                ) : (
+                    selected.map((val) => {
+                        const opt = optByVal.get(val);
+                        return (
+                            <span
+                                key={val}
+                                className="inline-flex items-center gap-1 rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-800 ring-1 ring-cyan-500/25 dark:bg-cyan-950/60 dark:text-cyan-200"
+                            >
+                                <span>{opt ? tLabel(opt.label) : val}</span>
+                                <button
+                                    type="button"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        toggleOption(val);
+                                    }}
+                                    className="rounded hover:text-rose-600"
+                                    aria-label={`Remove ${val}`}
+                                >
+                                    <X className="h-3 w-3" />
+                                </button>
+                            </span>
+                        );
+                    })
+                )}
+                <ChevronDown
+                    className={`ml-auto h-4 w-4 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`}
+                />
+            </div>
+
+            {open && (
+                <div className="absolute left-0 z-50 mt-1.5 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                    {field.searchable && (
+                        <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2 dark:border-slate-800">
+                            <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                            <input
+                                ref={inputRef}
+                                type="text"
+                                value={query}
+                                onChange={(e) => setQuery(e.target.value)}
+                                placeholder={t('searchOptionsPlaceholder')}
+                                className="w-full bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none dark:text-slate-100"
+                            />
+                        </div>
+                    )}
+                    <ul className="max-h-56 overflow-y-auto p-1">
+                        {filteredOptions.length === 0 ? (
+                            <li className="px-3 py-4 text-center text-xs text-slate-400">{t('noMatches')}</li>
+                        ) : (
+                            filteredOptions.map((opt) => {
+                                const isSel = selected.includes(opt.value);
+                                return (
+                                    <li key={opt.value}>
+                                        <button
+                                            type="button"
+                                            onClick={() => toggleOption(opt.value)}
+                                            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition ${
+                                                isSel
+                                                    ? 'bg-cyan-50 font-semibold text-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-200'
+                                                    : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'
+                                            }`}
+                                        >
+                                            <span>{tLabel(opt.label)}</span>
+                                            {isSel && <Check className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />}
+                                        </button>
+                                    </li>
+                                );
+                            })
+                        )}
+                    </ul>
+                </div>
+            )}
+        </div>
+    );
+}
+
+function CheckboxField({
+    field,
+    checked,
+    onChange,
+    tLabel,
+}: {
+    field: SchemaField;
+    checked: boolean;
+    onChange: (val: boolean) => void;
+    tLabel: (enText: string) => string;
+}) {
+    return (
+        <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2.5 transition hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800/80 dark:hover:border-slate-600">
+            <input
+                type="checkbox"
+                checked={checked}
+                required={field.required}
+                onChange={(e) => onChange(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500 dark:border-slate-600 dark:bg-slate-900"
+            />
+            <span className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                {tLabel(field.label)}
+                {field.required && <span className="ml-1 text-rose-500">*</span>}
+            </span>
+        </label>
+    );
+}
+
+function ToggleField({
+    field,
+    checked,
+    onChange,
+    tLabel,
+}: {
+    field: SchemaField;
+    checked: boolean;
+    onChange: (val: boolean) => void;
+    tLabel: (enText: string) => string;
+}) {
+    return (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-slate-700 dark:bg-slate-800/80">
+            <span className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                {tLabel(field.label)}
+                {field.required && <span className="ml-1 text-rose-500">*</span>}
+            </span>
+            <button
+                type="button"
+                role="switch"
+                aria-checked={checked}
+                onClick={() => onChange(!checked)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 focus:ring-2 focus:ring-cyan-500 focus:ring-offset-1 focus:outline-none dark:focus:ring-offset-slate-900 ${
+                    checked ? 'bg-emerald-500 dark:bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
+                }`}
+            >
+                <span
+                    className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition duration-200 ${
+                        checked ? 'translate-x-5.5' : 'translate-x-0.5'
+                    }`}
+                />
+            </button>
+        </div>
+    );
+}
+
+function CheckboxListField({
+    field,
+    value,
+    onChange,
+    tLabel,
+}: {
+    field: SchemaField;
+    value: unknown;
+    onChange: (vals: string[]) => void;
+    tLabel: (enText: string) => string;
+}) {
+    const selected = useMemo(() => parseStringArray(value), [value]);
+    const options = field.options ?? [];
+
+    function toggle(val: string) {
+        if (selected.includes(val)) {
+            onChange(selected.filter((s) => s !== val));
+        } else {
+            onChange([...selected, val]);
+        }
+    }
+
+    return (
+        <div className={gridColsClass(field.columns ?? 2)}>
+            {options.map((opt) => {
+                const isChecked = selected.includes(opt.value);
+                return (
+                    <label
+                        key={opt.value}
+                        className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                            isChecked
+                                ? 'border-cyan-400 bg-cyan-50/70 text-cyan-900 dark:border-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-100'
+                                : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200'
+                        }`}
+                    >
+                        <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggle(opt.value)}
+                            className="h-3.5 w-3.5 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
+                        />
+                        <span>{tLabel(opt.label)}</span>
+                    </label>
+                );
+            })}
+        </div>
+    );
+}
+
+function RadioField({
+    field,
+    value,
+    onChange,
+    tLabel,
+}: {
+    field: SchemaField;
+    value: string;
+    onChange: (val: string) => void;
+    tLabel: (enText: string) => string;
+}) {
+    const options = field.options ?? [];
+    return (
+        <div className={field.inline ? 'flex flex-wrap items-center gap-3' : 'space-y-2'}>
+            {options.map((opt) => {
+                const isSelected = value === opt.value;
+                return (
+                    <label
+                        key={opt.value}
+                        className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                            isSelected
+                                ? 'border-cyan-500 bg-cyan-50/70 text-cyan-900 dark:border-cyan-600 dark:bg-cyan-950/40 dark:text-cyan-100'
+                                : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200'
+                        }`}
+                    >
+                        <input
+                            type="radio"
+                            name={`asaka-radio-${field.name}`}
+                            value={opt.value}
+                            checked={isSelected}
+                            onChange={() => onChange(opt.value)}
+                            className="h-3.5 w-3.5 border-slate-300 text-cyan-600 focus:ring-cyan-500"
+                        />
+                        <span>{tLabel(opt.label)}</span>
+                    </label>
+                );
+            })}
+        </div>
+    );
+}
+
+function ToggleButtonsField({
+    field,
+    value,
+    onChange,
+    tLabel,
+}: {
+    field: SchemaField;
+    value: unknown;
+    onChange: (val: unknown) => void;
+    tLabel: (enText: string) => string;
+}) {
+    const options = field.options ?? [];
+    const selectedArr = useMemo(() => (field.multiple ? parseStringArray(value) : []), [field.multiple, value]);
+    const singleVal = String(value ?? '');
+
+    function handleClick(optVal: string) {
+        if (field.multiple) {
+            if (selectedArr.includes(optVal)) {
+                onChange(selectedArr.filter((v) => v !== optVal));
+            } else {
+                onChange([...selectedArr, optVal]);
+            }
+        } else {
+            onChange(optVal);
+        }
+    }
+
+    return (
+        <div className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-700 dark:bg-slate-800/80">
+            {options.map((opt) => {
+                const isActive = field.multiple ? selectedArr.includes(opt.value) : singleVal === opt.value;
+                return (
+                    <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => handleClick(opt.value)}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                            isActive
+                                ? 'bg-emerald-600 text-white shadow-xs dark:bg-emerald-500 dark:text-slate-950'
+                                : 'text-slate-600 hover:bg-white/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700/70'
+                        }`}
+                    >
+                        {tLabel(opt.label)}
+                    </button>
+                );
+            })}
+        </div>
+    );
+}
+
+function SliderField({
+    field,
+    value,
+    onChange,
+}: {
+    field: SchemaField;
+    value: unknown;
+    onChange: (val: number) => void;
+}) {
+    const min = field.min ?? 0;
+    const max = field.max ?? 100;
+    const step = field.step ?? 1;
+    const numVal = Number.isFinite(Number(value)) && value !== '' && value !== null && value !== undefined ? Number(value) : min;
+
+    return (
+        <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-3 dark:border-slate-700 dark:bg-slate-800/80">
+            <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-slate-400 tabular-nums">{min}</span>
+                <span className="rounded-full bg-cyan-50 px-2.5 py-0.5 text-xs font-bold text-cyan-700 tabular-nums ring-1 ring-cyan-500/25 dark:bg-cyan-950/60 dark:text-cyan-300">
+                    {numVal}
+                </span>
+                <span className="text-[11px] font-medium text-slate-400 tabular-nums">{max}</span>
+            </div>
+            <input
+                type="range"
+                min={min}
+                max={max}
+                step={step}
+                value={numVal}
+                onChange={(e) => onChange(Number(e.target.value))}
+                className="h-2 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-cyan-600 dark:bg-slate-700"
+            />
+        </div>
+    );
+}
+
+function ColorPickerField({
+    value,
+    onChange,
+}: {
+    value: string;
+    onChange: (val: string) => void;
+}) {
+    const safeColor = /^#[0-9a-fA-F]{6}$/.test(value) ? value : '#06b6d4';
+
+    return (
+        <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-800/80">
+            <div className="flex items-center gap-2">
+                <input
+                    type="color"
+                    value={safeColor}
+                    onChange={(e) => onChange(e.target.value)}
+                    className="h-8 w-10 cursor-pointer rounded-md border border-slate-300 bg-transparent p-0.5 dark:border-slate-600"
+                />
+                <input
+                    type="text"
+                    value={value}
+                    onChange={(e) => onChange(e.target.value)}
+                    placeholder="#06b6d4"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                />
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+                {COLOR_PRESETS.map((preset) => (
+                    <button
+                        key={preset}
+                        type="button"
+                        title={preset}
+                        onClick={() => onChange(preset)}
+                        className={`h-5 w-5 rounded-full border transition hover:scale-110 ${
+                            value.toLowerCase() === preset.toLowerCase()
+                                ? 'ring-2 ring-cyan-500 ring-offset-1 dark:ring-offset-slate-800'
+                                : 'border-slate-300/70 dark:border-slate-600'
+                        }`}
+                        style={{ backgroundColor: preset }}
+                    />
+                ))}
+            </div>
+        </div>
+    );
+}
+
+function FileUploadField({
+    field,
+    value,
+    onChange,
+    prefix,
+}: {
+    field: SchemaField;
+    value: unknown;
+    onChange: (val: unknown) => void;
+    prefix: string;
+}) {
+    const fileInputRef = useRef<HTMLInputElement | null>(null);
+    const [uploading, setUploading] = useState(false);
+    const [dragActive, setDragActive] = useState(false);
+    const [uploadErr, setUploadErr] = useState('');
+
+    const urls = useMemo(() => {
+        if (field.multiple) return parseStringArray(value);
+        const s = String(value ?? '').trim();
+        return s ? [s] : [];
+    }, [field.multiple, value]);
+
+    async function handleFiles(fileList: FileList | null) {
+        if (!fileList || fileList.length === 0) return;
+        setUploadErr('');
+        setUploading(true);
+
+        const uploaded: string[] = [];
+        try {
+            const filesToSend = field.multiple ? Array.from(fileList) : [fileList[0]];
+            for (const file of filesToSend) {
+                const fd = new FormData();
+                fd.append('file', file);
+                if (field.max_size_kb) {
+                    fd.append('max_size_kb', String(field.max_size_kb));
+                }
+                const resp = await fetch(`${prefix}/upload`, {
+                    method: 'POST',
+                    headers: {
+                        'X-XSRF-TOKEN': getXsrfToken(),
+                    },
+                    body: fd,
+                });
+                const json = (await resp.json()) as { url?: string; error?: string };
+                if (!resp.ok || !json.url) {
+                    setUploadErr(json.error || 'Upload failed.');
+                    break;
+                }
+                uploaded.push(json.url);
+            }
+            if (uploaded.length > 0) {
+                if (field.multiple) {
+                    onChange([...urls, ...uploaded]);
+                } else {
+                    onChange(uploaded[0]);
+                }
+            }
+        } catch {
+            setUploadErr('Network error while uploading file.');
+        } finally {
+            setUploading(false);
+            if (fileInputRef.current) fileInputRef.current.value = '';
+        }
+    }
+
+    function removeUrl(target: string) {
+        if (field.multiple) {
+            onChange(urls.filter((u) => u !== target));
+        } else {
+            onChange('');
+        }
+    }
+
+    return (
+        <div className="space-y-2.5">
+            <div
+                onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragActive(true);
+                }}
+                onDragLeave={() => setDragActive(false)}
+                onDrop={(e) => {
+                    e.preventDefault();
+                    setDragActive(false);
+                    void handleFiles(e.dataTransfer.files);
+                }}
+                onClick={() => fileInputRef.current?.click()}
+                className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed px-4 py-5 text-center transition ${
+                    dragActive
+                        ? 'border-cyan-500 bg-cyan-50/70 dark:bg-cyan-950/30'
+                        : 'border-slate-300 bg-slate-50/70 hover:border-cyan-400 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900/40 dark:hover:border-cyan-600'
+                }`}
+            >
+                <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept={field.accept}
+                    multiple={field.multiple}
+                    onChange={(e) => void handleFiles(e.target.files)}
+                    className="hidden"
+                />
+                {uploading ? (
+                    <Loader2 className="h-5 w-5 animate-spin text-cyan-600" />
+                ) : (
+                    <UploadCloud className="h-5 w-5 text-slate-400" />
+                )}
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    {uploading ? 'Uploading...' : 'Drop file(s) here or click to browse'}
+                </p>
+                <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                    {field.accept ? `Accepted: ${field.accept}` : 'PNG, JPG, GIF, WEBP, SVG, PDF, CSV, TXT, JSON'}
+                    {field.max_size_kb ? ` · Max ${Math.round(field.max_size_kb / 1024)} MB` : ''}
+                </p>
+            </div>
+
+            {uploadErr && <p className="text-xs text-rose-600">{uploadErr}</p>}
+
+            {urls.length > 0 && (
+                <div className="flex flex-wrap gap-2.5">
+                    {urls.map((url) => {
+                        const fileName = url.split('/').pop() || url;
+                        return isImageUrl(url) ? (
+                            <div
+                                key={url}
+                                className="group relative h-20 w-24 overflow-hidden rounded-lg border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800"
+                            >
+                                <img src={url} alt={fileName} className="h-full w-full object-cover" />
+                                <button
+                                    type="button"
+                                    onClick={() => removeUrl(url)}
+                                    aria-label={`Remove ${fileName}`}
+                                    className="absolute top-1 right-1 rounded-full bg-slate-900/75 p-1 text-white opacity-90 transition hover:bg-rose-600"
+                                >
+                                    <X className="h-3 w-3" />
+                                </button>
+                            </div>
+                        ) : (
+                            <div
+                                key={url}
+                                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                            >
+                                <FileText className="h-3.5 w-3.5 text-cyan-600" />
+                                <a
+                                    href={url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="max-w-[200px] truncate hover:underline"
+                                >
+                                    {fileName}
+                                </a>
+                                <button
+                                    type="button"
+                                    onClick={() => removeUrl(url)}
+                                    aria-label={`Remove ${fileName}`}
+                                    className="text-slate-400 hover:text-rose-600"
+                                >
+                                    <X className="h-3.5 w-3.5" />
+                                </button>
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+        </div>
+    );
+}
+
+function RichEditorField({
+    value,
+    onChange,
+}: {
+    value: string;
+    onChange: (html: string) => void;
+}) {
+    const editorRef = useRef<HTMLDivElement | null>(null);
+    const lastInternalHtml = useRef<string>('');
+
+    useEffect(() => {
+        if (editorRef.current && value !== lastInternalHtml.current && editorRef.current.innerHTML !== value) {
+            editorRef.current.innerHTML = value;
+            lastInternalHtml.current = value;
+        }
+    }, [value]);
+
+    function emitHtml() {
+        if (!editorRef.current) return;
+        const html = editorRef.current.innerHTML;
+        lastInternalHtml.current = html;
+        onChange(html);
+    }
+
+    function exec(cmd: string, arg?: string) {
+        editorRef.current?.focus();
+        document.execCommand(cmd, false, arg);
+        emitHtml();
+    }
+
+    function insertLink() {
+        const url = window.prompt('Enter URL (https://...)');
+        if (url && /^https?:\/\//i.test(url.trim())) {
+            exec('createLink', url.trim());
+        }
+    }
+
+    const btnClass =
+        'rounded-md p-1.5 text-slate-600 transition hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white';
+
+    return (
+        <div className="overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800">
+            <div className="flex flex-wrap items-center gap-0.5 border-b border-slate-200 bg-slate-50 px-2 py-1.5 dark:border-slate-700 dark:bg-slate-900/70">
+                <button type="button" title="Bold" onClick={() => exec('bold')} className={btnClass}>
+                    <Bold className="h-3.5 w-3.5" />
+                </button>
+                <button type="button" title="Italic" onClick={() => exec('italic')} className={btnClass}>
+                    <Italic className="h-3.5 w-3.5" />
+                </button>
+                <button type="button" title="Underline" onClick={() => exec('underline')} className={btnClass}>
+                    <Underline className="h-3.5 w-3.5" />
+                </button>
+                <button type="button" title="Strikethrough" onClick={() => exec('strikeThrough')} className={btnClass}>
+                    <Strikethrough className="h-3.5 w-3.5" />
+                </button>
+                <span className="mx-1 h-4 w-px bg-slate-200 dark:bg-slate-700" />
+                <button type="button" title="Heading 2" onClick={() => exec('formatBlock', 'H2')} className={btnClass}>
+                    <Heading2 className="h-3.5 w-3.5" />
+                </button>
+                <button type="button" title="Heading 3" onClick={() => exec('formatBlock', 'H3')} className={btnClass}>
+                    <Heading3 className="h-3.5 w-3.5" />
+                </button>
+                <span className="mx-1 h-4 w-px bg-slate-200 dark:bg-slate-700" />
+                <button type="button" title="Bullet List" onClick={() => exec('insertUnorderedList')} className={btnClass}>
+                    <List className="h-3.5 w-3.5" />
+                </button>
+                <button type="button" title="Ordered List" onClick={() => exec('insertOrderedList')} className={btnClass}>
+                    <ListOrdered className="h-3.5 w-3.5" />
+                </button>
+                <button type="button" title="Blockquote" onClick={() => exec('formatBlock', 'BLOCKQUOTE')} className={btnClass}>
+                    <Quote className="h-3.5 w-3.5" />
+                </button>
+                <span className="mx-1 h-4 w-px bg-slate-200 dark:bg-slate-700" />
+                <button type="button" title="Link" onClick={insertLink} className={btnClass}>
+                    <Link2 className="h-3.5 w-3.5" />
+                </button>
+                <button type="button" title="Code Block" onClick={() => exec('formatBlock', 'PRE')} className={btnClass}>
+                    <Code className="h-3.5 w-3.5" />
+                </button>
+                <button type="button" title="Clear Formatting" onClick={() => exec('removeFormat')} className={btnClass}>
+                    <RemoveFormatting className="h-3.5 w-3.5" />
+                </button>
+            </div>
+            <div
+                ref={editorRef}
+                contentEditable
+                suppressContentEditableWarning
+                onInput={emitHtml}
+                onBlur={emitHtml}
+                className="min-h-[130px] px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none dark:text-slate-100 [&_blockquote]:border-l-2 [&_blockquote]:border-cyan-500 [&_blockquote]:pl-3 [&_h2]:text-base [&_h2]:font-bold [&_h3]:text-sm [&_h3]:font-semibold [&_ol]:list-decimal [&_ol]:pl-5 [&_pre]:rounded [&_pre]:bg-slate-900 [&_pre]:p-2 [&_pre]:font-mono [&_pre]:text-xs [&_pre]:text-slate-100 [&_ul]:list-disc [&_ul]:pl-5"
+            />
+        </div>
+    );
+}
+
+function MarkdownEditorField({
+    field,
+    value,
+    onChange,
+}: {
+    field: SchemaField;
+    value: string;
+    onChange: (val: string) => void;
+}) {
+    const [tab, setTab] = useState<'write' | 'preview'>('write');
+    const taRef = useRef<HTMLTextAreaElement | null>(null);
+
+    function wrapSelection(before: string, after = '') {
+        const el = taRef.current;
+        if (!el) return;
+        const start = el.selectionStart;
+        const end = el.selectionEnd;
+        const selected = value.slice(start, end) || 'text';
+        const next = value.slice(0, start) + before + selected + after + value.slice(end);
+        onChange(next);
+        window.setTimeout(() => {
+            el.focus();
+            el.setSelectionRange(start + before.length, start + before.length + selected.length);
+        }, 0);
+    }
+
+    const previewHtml = useMemo(() => (tab === 'preview' ? renderMarkdownToHtml(value) : ''), [tab, value]);
+    const btnClass =
+        'rounded-md p-1.5 text-slate-600 transition hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white';
+
+    return (
+        <div className="overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-2 py-1.5 dark:border-slate-700 dark:bg-slate-900/70">
+                <div className="flex items-center gap-1">
+                    <button
+                        type="button"
+                        onClick={() => setTab('write')}
+                        className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                            tab === 'write'
+                                ? 'bg-white text-cyan-700 shadow-xs dark:bg-slate-800 dark:text-cyan-300'
+                                : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                        }`}
+                    >
+                        Write
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setTab('preview')}
+                        className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                            tab === 'preview'
+                                ? 'bg-white text-cyan-700 shadow-xs dark:bg-slate-800 dark:text-cyan-300'
+                                : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                        }`}
+                    >
+                        Preview
+                    </button>
+                </div>
+                {tab === 'write' && (
+                    <div className="flex items-center gap-0.5">
+                        <button type="button" title="Bold" onClick={() => wrapSelection('**', '**')} className={btnClass}>
+                            <Bold className="h-3.5 w-3.5" />
+                        </button>
+                        <button type="button" title="Italic" onClick={() => wrapSelection('*', '*')} className={btnClass}>
+                            <Italic className="h-3.5 w-3.5" />
+                        </button>
+                        <button type="button" title="Heading" onClick={() => wrapSelection('## ', '')} className={btnClass}>
+                            <Heading2 className="h-3.5 w-3.5" />
+                        </button>
+                        <button type="button" title="Link" onClick={() => wrapSelection('[', '](https://example.com)')} className={btnClass}>
+                            <Link2 className="h-3.5 w-3.5" />
+                        </button>
+                        <button type="button" title="Code" onClick={() => wrapSelection('`', '`')} className={btnClass}>
+                            <Code className="h-3.5 w-3.5" />
+                        </button>
+                        <button type="button" title="List" onClick={() => wrapSelection('- ', '')} className={btnClass}>
+                            <List className="h-3.5 w-3.5" />
+                        </button>
+                        <button type="button" title="Quote" onClick={() => wrapSelection('> ', '')} className={btnClass}>
+                            <Quote className="h-3.5 w-3.5" />
+                        </button>
+                    </div>
+                )}
+            </div>
+
+            {tab === 'write' ? (
+                <textarea
+                    ref={taRef}
+                    rows={6}
+                    required={field.required}
+                    placeholder={field.placeholder}
+                    value={value}
+                    onChange={(e) => onChange(e.target.value)}
+                    className="w-full resize-y bg-transparent px-3.5 py-2.5 font-mono text-xs text-slate-800 focus:outline-none dark:text-slate-100"
+                />
+            ) : (
+                <div
+                    className="min-h-[140px] px-4 py-3 text-slate-700 dark:text-slate-200"
+                    dangerouslySetInnerHTML={{
+                        __html: previewHtml || '<p class="text-xs text-slate-400">Nothing to preview.</p>',
+                    }}
+                />
+            )}
+        </div>
+    );
+}
+
+function TagsInputField({
+    field,
+    value,
+    onChange,
+}: {
+    field: SchemaField;
+    value: unknown;
+    onChange: (tags: string[]) => void;
+}) {
+    const tags = useMemo(() => parseStringArray(value), [value]);
+    const [draft, setDraft] = useState('');
+
+    function addTag(raw: string) {
+        const cleaned = raw.trim();
+        if (!cleaned) return;
+        if (!tags.includes(cleaned)) {
+            onChange([...tags, cleaned]);
+        }
+        setDraft('');
+    }
+
+    function removeTag(tag: string) {
+        onChange(tags.filter((t) => t !== tag));
+    }
+
+    const availableSuggestions = (field.suggestions ?? []).filter((s) => !tags.includes(s));
+
+    return (
+        <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800">
+                {tags.map((tag) => (
+                    <span
+                        key={tag}
+                        className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-800 ring-1 ring-slate-200 dark:bg-slate-700 dark:text-slate-100 dark:ring-slate-600"
+                    >
+                        <span>{tag}</span>
+                        <button
+                            type="button"
+                            onClick={() => removeTag(tag)}
+                            aria-label={`Remove tag ${tag}`}
+                            className="text-slate-400 hover:text-rose-600"
+                        >
+                            <X className="h-3 w-3" />
+                        </button>
+                    </span>
+                ))}
+                <input
+                    type="text"
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ',') {
+                            e.preventDefault();
+                            addTag(draft);
+                        } else if (e.key === 'Backspace' && draft === '' && tags.length > 0) {
+                            removeTag(tags[tags.length - 1]);
+                        }
+                    }}
+                    onBlur={() => {
+                        if (draft.trim()) addTag(draft);
+                    }}
+                    placeholder={field.placeholder || 'Type tag and press Enter...'}
+                    className="min-w-[140px] flex-1 bg-transparent py-0.5 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none dark:text-slate-100"
+                />
+            </div>
+
+            {availableSuggestions.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-slate-400">Suggestions:</span>
+                    {availableSuggestions.map((s) => (
+                        <button
+                            key={s}
+                            type="button"
+                            onClick={() => addTag(s)}
+                            className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600 transition hover:border-cyan-400 hover:bg-cyan-50 hover:text-cyan-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-cyan-600"
+                        >
+                            + {s}
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
+function KeyValueField({
+    field,
+    value,
+    onChange,
+}: {
+    field: SchemaField;
+    value: unknown;
+    onChange: (obj: Record<string, string>) => void;
+}) {
+    const initialObj = useMemo(() => parseKeyValueObject(value), [value]);
+    const [rows, setRows] = useState<{ k: string; v: string }[]>(() => {
+        const entries = Object.entries(initialObj).map(([k, v]) => ({ k, v }));
+        return entries.length > 0 ? entries : [{ k: '', v: '' }];
+    });
+
+    function sync(nextRows: { k: string; v: string }[]) {
+        setRows(nextRows);
+        const obj: Record<string, string> = {};
+        for (const r of nextRows) {
+            if (r.k.trim() !== '') {
+                obj[r.k.trim()] = r.v;
+            }
+        }
+        onChange(obj);
+    }
+
+    return (
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900/50">
+            <div className="grid grid-cols-[1fr_1fr_auto] gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-900">
+                <span>{field.key_label || 'Key'}</span>
+                <span>{field.value_label || 'Value'}</span>
+                <span className="w-7" />
+            </div>
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {rows.map((row, idx) => (
+                    <div key={idx} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 px-2.5 py-2">
+                        <input
+                            type="text"
+                            value={row.k}
+                            placeholder="key"
+                            onChange={(e) => {
+                                const next = rows.map((r, i) => (i === idx ? { ...r, k: e.target.value } : r));
+                                sync(next);
+                            }}
+                            className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                        />
+                        <input
+                            type="text"
+                            value={row.v}
+                            placeholder="value"
+                            onChange={(e) => {
+                                const next = rows.map((r, i) => (i === idx ? { ...r, v: e.target.value } : r));
+                                sync(next);
+                            }}
+                            className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                        />
+                        <button
+                            type="button"
+                            onClick={() => {
+                                const next = rows.filter((_, i) => i !== idx);
+                                sync(next.length > 0 ? next : [{ k: '', v: '' }]);
+                            }}
+                            className="rounded-md p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
+                            aria-label="Remove row"
+                        >
+                            <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                    </div>
+                ))}
+            </div>
+            <div className="border-t border-slate-100 bg-slate-50/60 px-3 py-2 dark:border-slate-800 dark:bg-slate-900/40">
+                <button
+                    type="button"
+                    onClick={() => sync([...rows, { k: '', v: '' }])}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-700 hover:text-cyan-600 dark:text-cyan-400"
+                >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add row</span>
+                </button>
+            </div>
+        </div>
+    );
+}
+
+function CodeEditorField({
+    field,
+    value,
+    onChange,
+}: {
+    field: SchemaField;
+    value: unknown;
+    onChange: (val: string) => void;
+}) {
+    const strValue =
+        typeof value === 'string'
+            ? value
+            : value && typeof value === 'object'
+              ? JSON.stringify(value, null, 2)
+              : String(value ?? '');
+    const [copied, setCopied] = useState(false);
+    const lines = Math.max(4, strValue.split('\n').length);
+
+    function handleCopy() {
+        if (navigator.clipboard) {
+            void navigator.clipboard.writeText(strValue);
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1500);
+        }
+    }
+
+    return (
+        <div className="overflow-hidden rounded-xl border border-slate-300 bg-slate-950 text-slate-100 dark:border-slate-700">
+            <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-3 py-1.5">
+                <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-cyan-400 uppercase">
+                    {field.language || 'json'}
+                </span>
+                <button
+                    type="button"
+                    onClick={handleCopy}
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
+                >
+                    {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                    <span>{copied ? 'Copied' : 'Copy'}</span>
+                </button>
+            </div>
+            <div className="flex font-mono text-xs">
+                <div
+                    aria-hidden="true"
+                    className="select-none border-r border-slate-800 bg-slate-900/60 px-2.5 py-2.5 text-right leading-5 text-slate-500"
+                >
+                    {Array.from({ length: lines }, (_, i) => (
+                        <div key={i}>{i + 1}</div>
+                    ))}
+                </div>
+                <textarea
+                    rows={Math.min(14, Math.max(5, lines))}
+                    spellCheck={false}
+                    value={strValue}
+                    onChange={(e) => onChange(e.target.value)}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Tab') {
+                            e.preventDefault();
+                            const el = e.currentTarget;
+                            const start = el.selectionStart;
+                            const end = el.selectionEnd;
+                            const next = strValue.slice(0, start) + '  ' + strValue.slice(end);
+                            onChange(next);
+                            window.setTimeout(() => {
+                                el.selectionStart = el.selectionEnd = start + 2;
+                            }, 0);
+                        }
+                    }}
+                    className="w-full resize-y bg-transparent px-3 py-2.5 leading-5 text-emerald-300 focus:outline-none"
+                />
+            </div>
+        </div>
+    );
+}
+
+function BuilderField({
+    field,
+    value,
+    onChange,
+    t,
+    tLabel,
+}: {
+    field: SchemaField;
+    value: unknown;
+    onChange: (items: BuilderItem[]) => void;
+    t: (key: string, vars?: Record<string, string | number>) => string;
+    tLabel: (enText: string) => string;
+}) {
+    const blocksDef = field.blocks ?? [];
+    const blockMap = useMemo(() => new Map(blocksDef.map((b) => [b.type, b])), [blocksDef]);
+    const items = useMemo(() => parseBuilderItems(value), [value]);
+    const [collapsed, setCollapsed] = useState<Record<number, boolean>>({});
+
+    function addBlock(block: SchemaBuilderBlock) {
+        const data: Record<string, unknown> = {};
+        for (const f of block.fields) {
+            if (f.type === 'checkbox' || f.type === 'toggle') {
+                data[f.name] = parseBoolValue(f.default);
+            } else {
+                data[f.name] = f.default !== undefined ? f.default : '';
+            }
+        }
+        onChange([...items, { type: block.type, data }]);
+    }
+
+    function updateBlockField(idx: number, fieldName: string, fieldVal: unknown) {
+        const next = items.map((item, i) =>
+            i === idx ? { ...item, data: { ...item.data, [fieldName]: fieldVal } } : item,
+        );
+        onChange(next);
+    }
+
+    function moveBlock(idx: number, dir: -1 | 1) {
+        const target = idx + dir;
+        if (target < 0 || target >= items.length) return;
+        const next = [...items];
+        const tmp = next[idx];
+        next[idx] = next[target];
+        next[target] = tmp;
+        onChange(next);
+    }
+
+    function removeBlock(idx: number) {
+        onChange(items.filter((_, i) => i !== idx));
+    }
+
+    return (
+        <div className="space-y-3">
+            {items.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-4 py-6 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-400">
+                    No blocks added yet. Choose a block type below to start building.
+                </div>
+            ) : (
+                <div className="space-y-2.5">
+                    {items.map((item, idx) => {
+                        const def = blockMap.get(item.type);
+                        const isCollapsed = Boolean(collapsed[idx]);
+                        return (
+                            <div
+                                key={idx}
+                                className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900/70"
+                            >
+                                <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setCollapsed((prev) => ({ ...prev, [idx]: !prev[idx] }))
+                                        }
+                                        className="flex items-center gap-2 text-left text-xs font-semibold text-slate-700 dark:text-slate-200"
+                                    >
+                                        {isCollapsed ? (
+                                            <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                                        ) : (
+                                            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                                        )}
+                                        <span className="rounded bg-cyan-50 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-cyan-700 uppercase dark:bg-cyan-950/60 dark:text-cyan-300">
+                                            {def ? tLabel(def.label) : item.type}
+                                        </span>
+                                        <span className="text-[11px] font-normal text-slate-400">#{idx + 1}</span>
+                                    </button>
+                                    <div className="flex items-center gap-1">
+                                        <button
+                                            type="button"
+                                            title={t('moveUp')}
+                                            disabled={idx === 0}
+                                            onClick={() => moveBlock(idx, -1)}
+                                            className="rounded-md p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-800"
+                                        >
+                                            <ArrowUp className="h-3.5 w-3.5" />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            title={t('moveDown')}
+                                            disabled={idx === items.length - 1}
+                                            onClick={() => moveBlock(idx, 1)}
+                                            className="rounded-md p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-800"
+                                        >
+                                            <ArrowDown className="h-3.5 w-3.5" />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            title={t('removeItem')}
+                                            onClick={() => removeBlock(idx)}
+                                            className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
+                                        >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {!isCollapsed && def && (
+                                    <div className="grid grid-cols-1 gap-3 p-3.5 sm:grid-cols-2">
+                                        {def.fields.map((bf) => (
+                                            <div key={bf.name} className={bf.span_full || bf.type === 'textarea' ? 'sm:col-span-2' : ''}>
+                                                <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                                                    {tLabel(bf.label)}
+                                                    {bf.required && <span className="ml-0.5 text-rose-500">*</span>}
+                                                </label>
+                                                {bf.type === 'select' ? (
+                                                    <select
+                                                        required={bf.required}
+                                                        value={String(item.data[bf.name] ?? '')}
+                                                        onChange={(e) => updateBlockField(idx, bf.name, e.target.value)}
+                                                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                                    >
+                                                        {(bf.options ?? []).map((opt) => (
+                                                            <option key={opt.value} value={opt.value}>
+                                                                {tLabel(opt.label)}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                ) : bf.type === 'textarea' ? (
+                                                    <textarea
+                                                        rows={2}
+                                                        required={bf.required}
+                                                        placeholder={bf.placeholder}
+                                                        value={String(item.data[bf.name] ?? '')}
+                                                        onChange={(e) => updateBlockField(idx, bf.name, e.target.value)}
+                                                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                                    />
+                                                ) : bf.type === 'checkbox' || bf.type === 'toggle' ? (
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={parseBoolValue(item.data[bf.name])}
+                                                        onChange={(e) => updateBlockField(idx, bf.name, e.target.checked)}
+                                                        className="h-4 w-4 rounded border-slate-300 text-cyan-600"
+                                                    />
+                                                ) : (
+                                                    <input
+                                                        type={bf.type === 'number' || bf.type === 'date' ? bf.type : 'text'}
+                                                        required={bf.required}
+                                                        placeholder={bf.placeholder}
+                                                        value={String(item.data[bf.name] ?? '')}
+                                                        onChange={(e) => updateBlockField(idx, bf.name, e.target.value)}
+                                                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                                    />
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+                {blocksDef.map((block) => (
+                    <button
+                        key={block.type}
+                        type="button"
+                        onClick={() => addBlock(block)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-cyan-400 bg-cyan-50/70 px-3 py-1.5 text-xs font-semibold text-cyan-700 transition hover:bg-cyan-100/80 dark:border-cyan-800 dark:bg-cyan-950/40 dark:text-cyan-300 dark:hover:bg-cyan-950/70"
+                    >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{tLabel(block.label)}</span>
+                    </button>
+                ))}
+            </div>
+        </div>
+    );
+}
+
 function RepeaterField({
     field,
     value,
@@ -321,12 +1977,16 @@ function RepeaterField({
     function addRow() {
         const newRow: Record<string, unknown> = {};
         for (const sf of subFields) {
-            newRow[sf.name] = sf.default !== undefined ? sf.default : '';
+            if (sf.type === 'checkbox' || sf.type === 'toggle') {
+                newRow[sf.name] = parseBoolValue(sf.default);
+            } else {
+                newRow[sf.name] = sf.default !== undefined ? sf.default : '';
+            }
         }
         onChange([...items, newRow]);
     }
 
-    function updateRow(idx: number, subName: string, subVal: string) {
+    function updateRow(idx: number, subName: string, subVal: unknown) {
         const next = items.map((row, i) => (i === idx ? { ...row, [subName]: subVal } : row));
         onChange(next);
     }
@@ -427,9 +2087,19 @@ function RepeaterField({
                                                         </option>
                                                     ))}
                                                 </select>
+                                            ) : sf.type === 'checkbox' || sf.type === 'toggle' ? (
+                                                <label className="inline-flex cursor-pointer items-center gap-2 py-1 text-xs text-slate-700 dark:text-slate-300">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={parseBoolValue(row[sf.name])}
+                                                        onChange={(e) => updateRow(idx, sf.name, e.target.checked)}
+                                                        className="h-4 w-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
+                                                    />
+                                                    <span>{parseBoolValue(row[sf.name]) ? 'Yes' : 'No'}</span>
+                                                </label>
                                             ) : (
                                                 <input
-                                                    type={sf.type === 'repeater' ? 'text' : sf.type}
+                                                    type={sf.type === 'number' || sf.type === 'date' || sf.type === 'email' ? sf.type : 'text'}
                                                     required={sf.required}
                                                     placeholder={sf.placeholder}
                                                     value={String(row[sf.name] ?? '')}
@@ -479,6 +2149,7 @@ function TabsNodeView({
     onChange,
     t,
     tLabel,
+    prefix,
 }: Omit<RendererProps, 'nodes'> & { node: SchemaNode }) {
     const visibleTabs = (node.children ?? []).filter(
         (child) => child.kind === 'tab' && evaluateCondition(child.visible_when, formValues),
@@ -491,7 +2162,7 @@ function TabsNodeView({
 
     return (
         <div className="space-y-4">
-            <div className="flex items-center gap-1 border-b border-slate-200 dark:border-slate-800">
+            <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 dark:border-slate-800">
                 {visibleTabs.map((tab, idx) => {
                     const isActive = idx === safeIdx;
                     const hasErr = nodeHasError(tab, formErrors);
@@ -500,7 +2171,7 @@ function TabsNodeView({
                             key={tab.label || `tab-${idx}`}
                             type="button"
                             onClick={() => setActiveIdx(idx)}
-                            className={`inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2 text-xs font-semibold transition ${
+                            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold transition ${
                                 isActive
                                     ? 'border-cyan-600 text-cyan-700 dark:text-cyan-300'
                                     : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -528,6 +2199,7 @@ function TabsNodeView({
                         onChange={onChange}
                         t={t}
                         tLabel={tLabel}
+                        prefix={prefix}
                     />
                 ))}
             </div>
@@ -543,21 +2215,150 @@ function FieldNodeView({
     onChange,
     t,
     tLabel,
+    prefix = '/admin',
 }: Omit<RendererProps, 'nodes'> & { field: SchemaField }) {
+    // Hidden field renders without taking visible layout space
+    if (field.type === 'hidden') {
+        return <input type="hidden" name={field.name} value={String(formValues[field.name] ?? '')} />;
+    }
+
     const selectOptions =
         field.type === 'belongs_to' ? (relationOptions[field.name] ?? []) : (field.options ?? []);
+    const selfLabeled = field.type === 'checkbox' || field.type === 'toggle';
+
+    const CustomComp =
+        field.type === 'custom' && field.custom_component ? getAsakaField(field.custom_component) : undefined;
 
     return (
         <div className={field.span_full ? 'col-span-full' : ''}>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                {tLabel(field.label)}
-                {field.required && <span className="ml-1 text-rose-500">*</span>}
-            </label>
-            {field.type === 'repeater' ? (
+            {!selfLabeled && (
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    {tLabel(field.label)}
+                    {field.required && <span className="ml-1 text-rose-500">*</span>}
+                </label>
+            )}
+
+            {field.type === 'checkbox' ? (
+                <CheckboxField
+                    field={field}
+                    checked={parseBoolValue(formValues[field.name])}
+                    onChange={(val) => onChange(field.name, val)}
+                    tLabel={tLabel}
+                />
+            ) : field.type === 'toggle' ? (
+                <ToggleField
+                    field={field}
+                    checked={parseBoolValue(formValues[field.name])}
+                    onChange={(val) => onChange(field.name, val)}
+                    tLabel={tLabel}
+                />
+            ) : field.type === 'checkbox_list' ? (
+                <CheckboxListField
+                    field={field}
+                    value={formValues[field.name]}
+                    onChange={(vals) => onChange(field.name, vals)}
+                    tLabel={tLabel}
+                />
+            ) : field.type === 'radio' ? (
+                <RadioField
+                    field={field}
+                    value={String(formValues[field.name] ?? '')}
+                    onChange={(val) => onChange(field.name, val)}
+                    tLabel={tLabel}
+                />
+            ) : field.type === 'toggle_buttons' ? (
+                <ToggleButtonsField
+                    field={field}
+                    value={formValues[field.name]}
+                    onChange={(val) => onChange(field.name, val)}
+                    tLabel={tLabel}
+                />
+            ) : field.type === 'slider' ? (
+                <SliderField
+                    field={field}
+                    value={formValues[field.name]}
+                    onChange={(val) => onChange(field.name, val)}
+                />
+            ) : field.type === 'color' ? (
+                <ColorPickerField
+                    value={String(formValues[field.name] ?? '#06b6d4')}
+                    onChange={(val) => onChange(field.name, val)}
+                />
+            ) : field.type === 'file_upload' ? (
+                <FileUploadField
+                    field={field}
+                    value={formValues[field.name]}
+                    onChange={(val) => onChange(field.name, val)}
+                    prefix={prefix}
+                />
+            ) : field.type === 'rich_editor' ? (
+                <RichEditorField
+                    value={String(formValues[field.name] ?? '')}
+                    onChange={(html) => onChange(field.name, html)}
+                />
+            ) : field.type === 'markdown_editor' ? (
+                <MarkdownEditorField
+                    field={field}
+                    value={String(formValues[field.name] ?? '')}
+                    onChange={(val) => onChange(field.name, val)}
+                />
+            ) : field.type === 'builder' ? (
+                <BuilderField
+                    field={field}
+                    value={formValues[field.name]}
+                    onChange={(items) => onChange(field.name, items)}
+                    t={t}
+                    tLabel={tLabel}
+                />
+            ) : field.type === 'tags' ? (
+                <TagsInputField
+                    field={field}
+                    value={formValues[field.name]}
+                    onChange={(tags) => onChange(field.name, tags)}
+                />
+            ) : field.type === 'key_value' ? (
+                <KeyValueField
+                    field={field}
+                    value={formValues[field.name]}
+                    onChange={(obj) => onChange(field.name, obj)}
+                />
+            ) : field.type === 'code_editor' ? (
+                <CodeEditorField
+                    field={field}
+                    value={formValues[field.name]}
+                    onChange={(val) => onChange(field.name, val)}
+                />
+            ) : field.type === 'repeater' ? (
                 <RepeaterField
                     field={field}
                     value={formValues[field.name]}
                     onChange={(items) => onChange(field.name, items)}
+                    t={t}
+                    tLabel={tLabel}
+                />
+            ) : field.type === 'custom' ? (
+                CustomComp ? (
+                    <CustomComp
+                        field={field}
+                        value={formValues[field.name]}
+                        onChange={(val) => onChange(field.name, val)}
+                        error={formErrors[field.name]}
+                        formValues={formValues}
+                        t={t}
+                        tLabel={tLabel}
+                    />
+                ) : (
+                    <div className="rounded-lg border border-dashed border-amber-300 bg-amber-50/70 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                        Custom field component <code>{field.custom_component || '(unset)'}</code> is not registered. Call{' '}
+                        <code>registerAsakaField(...)</code>.
+                    </div>
+                )
+            ) : (field.type === 'select' || field.type === 'belongs_to') && field.multiple ? (
+                <MultiSelectField
+                    field={field}
+                    options={selectOptions}
+                    value={formValues[field.name]}
+                    onChange={(vals) => onChange(field.name, vals)}
                     t={t}
                     tLabel={tLabel}
                 />
@@ -597,16 +2398,34 @@ function FieldNodeView({
                     onChange={(e) => onChange(field.name, e.target.value)}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
                 />
+            ) : field.type === 'password' ? (
+                <PasswordInputField
+                    field={field}
+                    value={String(formValues[field.name] ?? '')}
+                    onChange={(val) => onChange(field.name, val)}
+                />
+            ) : field.type === 'datetime' ? (
+                <input
+                    type="datetime-local"
+                    required={field.required}
+                    value={normalizeDateTimeLocal(formValues[field.name])}
+                    onChange={(e) => onChange(field.name, e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                />
             ) : (
                 <input
                     type={field.type}
                     required={field.required}
+                    min={field.min}
+                    max={field.max}
+                    step={field.step}
                     placeholder={field.placeholder}
                     value={String(formValues[field.name] ?? '')}
                     onChange={(e) => onChange(field.name, e.target.value)}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
                 />
             )}
+
             {formErrors[field.name] && (
                 <p className="mt-1 text-xs text-rose-600">{formErrors[field.name]}</p>
             )}
@@ -622,6 +2441,7 @@ function SchemaNodeView({
     onChange,
     t,
     tLabel,
+    prefix,
 }: Omit<RendererProps, 'nodes'> & { node: SchemaNode }) {
     if (!evaluateCondition(node.visible_when, formValues)) {
         return null;
@@ -638,6 +2458,7 @@ function SchemaNodeView({
                     onChange={onChange}
                     t={t}
                     tLabel={tLabel}
+                    prefix={prefix}
                 />
             );
 
@@ -654,6 +2475,7 @@ function SchemaNodeView({
                             onChange={onChange}
                             t={t}
                             tLabel={tLabel}
+                            prefix={prefix}
                         />
                     ))}
                 </div>
@@ -687,6 +2509,7 @@ function SchemaNodeView({
                                 onChange={onChange}
                                 t={t}
                                 tLabel={tLabel}
+                                prefix={prefix}
                             />
                         ))}
                     </div>
@@ -706,6 +2529,7 @@ function SchemaNodeView({
                             onChange={onChange}
                             t={t}
                             tLabel={tLabel}
+                            prefix={prefix}
                         />
                     ))}
                 </div>
@@ -722,6 +2546,7 @@ function SchemaNodeView({
                     onChange={onChange}
                     t={t}
                     tLabel={tLabel}
+                    prefix={prefix}
                 />
             );
 
@@ -738,6 +2563,7 @@ export function SchemaRenderer({
     onChange,
     t,
     tLabel,
+    prefix = '/admin',
 }: RendererProps) {
     return (
         <div className="space-y-5">
@@ -751,6 +2577,7 @@ export function SchemaRenderer({
                     onChange={onChange}
                     t={t}
                     tLabel={tLabel}
+                    prefix={prefix}
                 />
             ))}
         </div>

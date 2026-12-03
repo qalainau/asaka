@@ -63,6 +63,12 @@ func (p *Panel) Mount(route *routing.Router) {
 	route.Get(p.Prefix+"/search", p.withGuard(func(r *web.Request) *web.Response {
 		return p.handleGlobalSearch(r)
 	}))
+	route.Post(p.Prefix+"/upload", p.withGuard(func(r *web.Request) *web.Response {
+		return p.handleUpload(r)
+	}))
+	route.Get("/uploads/asaka/{filename}", func(r *web.Request) *web.Response {
+		return p.handleServeUpload(r)
+	})
 
 	for _, res := range p.Resources {
 		res := res

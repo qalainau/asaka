@@ -154,25 +154,53 @@ func NumberRangeFilter(name, label string) Filter {
 	return Filter{Name: name, Label: label, Type: "number_range"}
 }
 
-// Field defines a form input for create/edit modals.
+// BuilderBlock defines a block type inside a Builder form field.
+type BuilderBlock struct {
+	Type   string  `json:"type"`
+	Label  string  `json:"label"`
+	Fields []Field `json:"fields"`
+}
+
+// Block creates a BuilderBlock definition for use with BuilderInput.
+func Block(blockType, label string, fields ...Field) BuilderBlock {
+	return BuilderBlock{
+		Type:   blockType,
+		Label:  label,
+		Fields: fields,
+	}
+}
+
+// Field defines a form input for create/edit drawers.
 type Field struct {
 	Name             string               `json:"name"`
 	Label            string               `json:"label"`
-	Type             string               `json:"type"` // text, email, number, select, date, textarea, belongs_to, repeater
+	Type             string               `json:"type"` // text, email, number, password, select, belongs_to, textarea, repeater, date, datetime, time, checkbox, toggle, checkbox_list, radio, file_upload, rich_editor, markdown_editor, builder, tags, key_value, color, toggle_buttons, slider, code_editor, hidden, custom
 	Required         bool                 `json:"required"`
 	Unique           bool                 `json:"unique,omitempty"`
 	Searchable       bool                 `json:"searchable,omitempty"`
+	Multiple         bool                 `json:"multiple,omitempty"`
+	Inline           bool                 `json:"inline,omitempty"`
+	Columns          int                  `json:"columns,omitempty"`
 	Min              *int64               `json:"min,omitempty"`
 	Max              *int64               `json:"max,omitempty"`
+	Step             *float64             `json:"step,omitempty"`
 	Validator        func(val any) string `json:"-"`
 	Placeholder      string               `json:"placeholder,omitempty"`
 	Default          any                  `json:"default,omitempty"`
 	Options          []Option             `json:"options,omitempty"`
+	Suggestions      []string             `json:"suggestions,omitempty"`
+	Accept           string               `json:"accept,omitempty"`
+	MaxSizeKB        int                  `json:"max_size_kb,omitempty"`
+	KeyLabel         string               `json:"key_label,omitempty"`
+	ValueLabel       string               `json:"value_label,omitempty"`
+	Language         string               `json:"language,omitempty"`
+	CustomComponent  string               `json:"custom_component,omitempty"`
 	SpanFull         bool                 `json:"span_full,omitempty"`
 	Section          string               `json:"section,omitempty"`
 	RelationTable    string               `json:"relation_table,omitempty"`
 	RelationLabelCol string               `json:"relation_label_col,omitempty"`
 	SubFields        []Field              `json:"sub_fields,omitempty"`
+	Blocks           []BuilderBlock       `json:"blocks,omitempty"`
 	AddLabel         string               `json:"add_label,omitempty"`
 }
 
@@ -188,8 +216,20 @@ func NumberInput(name, label string) Field {
 	return Field{Name: name, Label: label, Type: "number"}
 }
 
+func PasswordInput(name, label string) Field {
+	return Field{Name: name, Label: label, Type: "password"}
+}
+
 func DateInput(name, label string) Field {
 	return Field{Name: name, Label: label, Type: "date"}
+}
+
+func DateTimeInput(name, label string) Field {
+	return Field{Name: name, Label: label, Type: "datetime"}
+}
+
+func TimeInput(name, label string) Field {
+	return Field{Name: name, Label: label, Type: "time"}
 }
 
 func TextareaInput(name, label string) Field {
@@ -211,6 +251,108 @@ func BelongsToSelect(name, label, relTable, relLabelCol string) Field {
 		Type:             "belongs_to",
 		RelationTable:    relTable,
 		RelationLabelCol: relLabelCol,
+	}
+}
+
+func CheckboxInput(name, label string) Field {
+	return Field{Name: name, Label: label, Type: "checkbox", Default: false}
+}
+
+func ToggleInput(name, label string) Field {
+	return Field{Name: name, Label: label, Type: "toggle", Default: false}
+}
+
+func CheckboxListInput(name, label string, options []Option) Field {
+	return Field{Name: name, Label: label, Type: "checkbox_list", Options: options, Columns: 2, SpanFull: true}
+}
+
+func RadioInput(name, label string, options []Option) Field {
+	var def any
+	if len(options) > 0 {
+		def = options[0].Value
+	}
+	return Field{Name: name, Label: label, Type: "radio", Options: options, Default: def}
+}
+
+func FileUploadInput(name, label string) Field {
+	return Field{Name: name, Label: label, Type: "file_upload", SpanFull: true, MaxSizeKB: 5120}
+}
+
+func RichEditorInput(name, label string) Field {
+	return Field{Name: name, Label: label, Type: "rich_editor", SpanFull: true}
+}
+
+func MarkdownEditorInput(name, label string) Field {
+	return Field{Name: name, Label: label, Type: "markdown_editor", SpanFull: true}
+}
+
+func BuilderInput(name, label string, blocks ...BuilderBlock) Field {
+	return Field{
+		Name:     name,
+		Label:    label,
+		Type:     "builder",
+		SpanFull: true,
+		Blocks:   blocks,
+		AddLabel: "Add block",
+	}
+}
+
+func TagsInput(name, label string) Field {
+	return Field{Name: name, Label: label, Type: "tags", SpanFull: true}
+}
+
+func KeyValueInput(name, label string) Field {
+	return Field{
+		Name:       name,
+		Label:      label,
+		Type:       "key_value",
+		SpanFull:   true,
+		KeyLabel:   "Key",
+		ValueLabel: "Value",
+	}
+}
+
+func ColorPickerInput(name, label string) Field {
+	return Field{Name: name, Label: label, Type: "color", Default: "#06b6d4"}
+}
+
+func ToggleButtonsInput(name, label string, options []Option) Field {
+	var def any
+	if len(options) > 0 {
+		def = options[0].Value
+	}
+	return Field{Name: name, Label: label, Type: "toggle_buttons", Options: options, Default: def}
+}
+
+func SliderInput(name, label string) Field {
+	minV := int64(0)
+	maxV := int64(100)
+	stepV := float64(1)
+	return Field{
+		Name:    name,
+		Label:   label,
+		Type:    "slider",
+		Min:     &minV,
+		Max:     &maxV,
+		Step:    &stepV,
+		Default: int64(50),
+	}
+}
+
+func CodeEditorInput(name, label string) Field {
+	return Field{Name: name, Label: label, Type: "code_editor", SpanFull: true, Language: "json"}
+}
+
+func HiddenInput(name string) Field {
+	return Field{Name: name, Label: name, Type: "hidden"}
+}
+
+func CustomField(name, label, componentName string) Field {
+	return Field{
+		Name:            name,
+		Label:           label,
+		Type:            "custom",
+		CustomComponent: componentName,
 	}
 }
 
@@ -240,6 +382,31 @@ func (f Field) MakeSearchable() Field {
 	return f
 }
 
+func (f Field) MakeMultiple() Field {
+	f.Multiple = true
+	if f.Type == "select" || f.Type == "toggle_buttons" {
+		if _, isStr := f.Default.(string); isStr {
+			f.Default = []string{}
+		}
+	}
+	return f
+}
+
+func (f Field) MakeInline() Field {
+	f.Inline = true
+	return f
+}
+
+func (f Field) MakeSpanFull() Field {
+	f.SpanFull = true
+	return f
+}
+
+func (f Field) WithColumns(n int) Field {
+	f.Columns = n
+	return f
+}
+
 func (f Field) WithAddLabel(label string) Field {
 	f.AddLabel = label
 	return f
@@ -254,6 +421,42 @@ func (f Field) WithMin(n int64) Field {
 func (f Field) WithMax(n int64) Field {
 	v := n
 	f.Max = &v
+	return f
+}
+
+func (f Field) WithStep(s float64) Field {
+	v := s
+	f.Step = &v
+	return f
+}
+
+func (f Field) WithAccept(accept string) Field {
+	f.Accept = accept
+	return f
+}
+
+func (f Field) WithMaxSizeKB(kb int) Field {
+	f.MaxSizeKB = kb
+	return f
+}
+
+func (f Field) WithSuggestions(items ...string) Field {
+	f.Suggestions = items
+	return f
+}
+
+func (f Field) WithKeyLabel(label string) Field {
+	f.KeyLabel = label
+	return f
+}
+
+func (f Field) WithValueLabel(label string) Field {
+	f.ValueLabel = label
+	return f
+}
+
+func (f Field) WithLanguage(lang string) Field {
+	f.Language = lang
 	return f
 }
 

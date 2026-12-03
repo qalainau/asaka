@@ -18,6 +18,7 @@ func NewPanel() *asaka.Panel {
 	return p.Register(
 		OrdersResource(),
 		CustomersResource(),
+		FormShowcaseResource(),
 		ActivityLogsResource(),
 	)
 }
@@ -162,7 +163,7 @@ func CustomersResource() *asaka.Resource {
 				asaka.TextInput("company_name", "Company Name").MakeRequired().WithPlaceholder("Northwind Logistics LLC").Node(),
 				asaka.TextInput("contact_name", "Contact Person").MakeRequired().WithPlaceholder("Sarah Chen").Node(),
 				asaka.EmailInput("email", "Email Address").MakeRequired().MakeUnique().WithPlaceholder("sarah@northwind.example.com").Node(),
-				asaka.SelectInput("rank", "Customer Tier", ranks).MakeRequired().Node(),
+				asaka.SelectInput("rank", "Customer Tier", ranks).MakeRequired().MakeSearchable().Node(),
 			).WithColumns(2),
 			asaka.Section("Billing & Notes",
 				asaka.NumberInput("total_sales", "Lifetime Value (USD)").WithDefault(0).Node(),
@@ -204,6 +205,7 @@ func ActivityLogsResource() *asaka.Resource {
 	resourceOpts := []asaka.Option{
 		{Value: "orders", Label: "Orders"},
 		{Value: "customers", Label: "Customers"},
+		{Value: "form-showcase", Label: "Form Fields (All 20)"},
 	}
 
 	actionOpts := []asaka.Option{
@@ -242,6 +244,154 @@ func ActivityLogsResource() *asaka.Resource {
 		Filters: []asaka.Filter{
 			asaka.SelectFilter("resource_slug", "Resource", resourceOpts),
 			asaka.SelectFilter("action", "Action", actionOpts),
+		},
+	}
+}
+
+func FormShowcaseResource() *asaka.Resource {
+	categories := []asaka.Option{
+		{Value: "product", Label: "Product Launch", Color: "sky"},
+		{Value: "finance", Label: "Finance & Pricing", Color: "emerald"},
+		{Value: "operations", Label: "Operations", Color: "indigo"},
+		{Value: "support", Label: "Customer Success", Color: "amber"},
+		{Value: "compliance", Label: "Security & Audit", Color: "rose"},
+	}
+
+	regions := []asaka.Option{
+		{Value: "jp", Label: "Japan"},
+		{Value: "us", Label: "United States"},
+		{Value: "eu", Label: "Europe"},
+		{Value: "apac", Label: "Asia-Pacific"},
+	}
+
+	channels := []asaka.Option{
+		{Value: "web", Label: "Web Portal"},
+		{Value: "email", Label: "Email Digest"},
+		{Value: "slack", Label: "Slack Alerts"},
+		{Value: "webhook", Label: "Webhook API"},
+	}
+
+	billingCycles := []asaka.Option{
+		{Value: "monthly", Label: "Monthly"},
+		{Value: "quarterly", Label: "Quarterly"},
+		{Value: "annual", Label: "Annual"},
+	}
+
+	statusModes := []asaka.Option{
+		{Value: "draft", Label: "Draft", Color: "amber"},
+		{Value: "active", Label: "Active", Color: "emerald"},
+		{Value: "archived", Label: "Archived", Color: "default"},
+	}
+
+	calloutTones := []asaka.Option{
+		{Value: "emerald", Label: "Success (Emerald)"},
+		{Value: "sky", Label: "Info (Sky)"},
+		{Value: "amber", Label: "Warning (Amber)"},
+		{Value: "rose", Label: "Alert (Rose)"},
+	}
+
+	return &asaka.Resource{
+		Slug:          "form-showcase",
+		Table:         "form_demos",
+		Label:         "Form Fields (All 20)",
+		SingularLabel: "Form Demo",
+		Icon:          "sliders",
+		Group:         "Showcase",
+		DefaultSort:   "id",
+		DefaultDir:    "desc",
+		PerPage:       25,
+		Columns: []asaka.Column{
+			asaka.TextColumn("title", "Title").MakeSortable().MakeSearchable(),
+			asaka.BadgeColumn("category", "Category", categories).MakeSortable(),
+			asaka.BadgeColumn("status_mode", "Mode", statusModes).MakeSortable(),
+			asaka.TextColumn("priority_score", "Priority").MakeSortable(),
+			asaka.DateColumn("launch_date", "Launch Date").MakeSortable(),
+		},
+		Filters: []asaka.Filter{
+			asaka.SelectFilter("category", "Category", categories),
+			asaka.SelectFilter("status_mode", "Mode", statusModes),
+		},
+		FormSchema: asaka.Schema(
+			asaka.Tabs(
+				asaka.Tab("Inputs & Choices",
+					asaka.Section("Basic Inputs",
+						asaka.TextInput("title", "Title").MakeRequired().WithPlaceholder("Q4 Enterprise Portal Launch").Node(),
+						asaka.EmailInput("contact_email", "Contact Email").WithPlaceholder("ops@asaka.dev").Node(),
+						asaka.PasswordInput("secret_pin", "Access Passcode").WithPlaceholder("••••••••").Node(),
+						asaka.NumberInput("priority_score", "Priority Score").WithMin(0).WithMax(100).WithDefault(50).Node(),
+						asaka.SelectInput("category", "Category", categories).MakeRequired().MakeSearchable().Node(),
+						asaka.SelectInput("target_regions", "Target Regions (Multi-Select)", regions).MakeSearchable().MakeMultiple().Node(),
+						asaka.TextareaInput("summary", "Executive Summary").WithPlaceholder("Short overview...").Node(),
+					).WithColumns(2),
+					asaka.Section("Booleans, Choices & Range",
+						asaka.CheckboxInput("is_featured", "Feature on Dashboard").Node(),
+						asaka.ToggleInput("is_published", "Published Live").WithDefault(true).Node(),
+						asaka.RadioInput("billing_cycle", "Billing Cycle", billingCycles).MakeInline().Node(),
+						asaka.ToggleButtonsInput("status_mode", "Status Mode", statusModes).Node(),
+						asaka.SliderInput("confidence_pct", "Launch Confidence (%)").WithMin(0).WithMax(100).WithStep(5).WithDefault(80).MakeSpanFull().Node(),
+						asaka.CheckboxListInput("enabled_channels", "Notification Channels", channels).WithColumns(2).Node(),
+					).WithColumns(2),
+				),
+				asaka.Tab("Dates & Media",
+					asaka.Section("Schedule & Branding",
+						asaka.DateInput("launch_date", "Launch Date").WithDefault("2026-12-20").Node(),
+						asaka.DateTimeInput("scheduled_at", "Scheduled Publish At").Node(),
+						asaka.TimeInput("daily_cutoff", "Daily Cutoff Time").WithDefault("17:00").Node(),
+						asaka.ColorPickerInput("brand_color", "Brand Accent Color").WithDefault("#06b6d4").Node(),
+					).WithColumns(2),
+					asaka.Section("File Uploads",
+						asaka.FileUploadInput("cover_image", "Cover Image (Single)").WithAccept("image/*").WithMaxSizeKB(5120).Node(),
+						asaka.FileUploadInput("attachments", "Supporting Files (Multiple)").WithAccept("image/*,.pdf,.csv,.txt,.json").MakeMultiple().WithMaxSizeKB(5120).Node(),
+					),
+				),
+				asaka.Tab("Editors & Code",
+					asaka.RichEditorInput("rich_content", "Rich Text Content (WYSIWYG)").Node(),
+					asaka.MarkdownEditorInput("markdown_notes", "Markdown Specification").WithPlaceholder("# Heading\nWrite **markdown** here...").Node(),
+					asaka.CodeEditorInput("webhook_json", "Webhook Payload").WithLanguage("json").Node(),
+				),
+				asaka.Tab("Repeater & Builder",
+					asaka.Repeater("checklist_items", "Launch Checklist (Repeater)",
+						asaka.TextInput("task", "Task").MakeRequired().WithPlaceholder("Run smoke tests"),
+						asaka.TextInput("owner", "Owner").WithPlaceholder("Platform"),
+						asaka.CheckboxInput("done", "Done"),
+					).WithAddLabel("Add Checklist Item").Node(),
+					asaka.BuilderInput("page_blocks", "Page Content Blocks (Builder)",
+						asaka.Block("hero", "Hero Banner",
+							asaka.TextInput("heading", "Heading").MakeRequired().WithPlaceholder("Ship faster with Go"),
+							asaka.TextInput("subheading", "Subheading").WithPlaceholder("Single-binary admin panel"),
+							asaka.TextInput("cta_label", "CTA Button Label").WithPlaceholder("Get Started"),
+						),
+						asaka.Block("callout", "Callout Notice",
+							asaka.SelectInput("tone", "Tone", calloutTones),
+							asaka.TextareaInput("body", "Message").MakeRequired().WithPlaceholder("Important announcement..."),
+						),
+						asaka.Block("quote", "Customer Quote",
+							asaka.TextareaInput("quote", "Quote").MakeRequired().WithPlaceholder("Best admin experience in Go."),
+							asaka.TextInput("author", "Author").WithPlaceholder("Jane Doe"),
+						),
+					).WithAddLabel("Add Block").Node(),
+				),
+				asaka.Tab("Custom & Meta",
+					asaka.Section("Tags, Key-Value & Custom Field",
+						asaka.TagsInput("tags", "Topic Tags").WithSuggestions("go", "react", "filament", "postgresql", "mit", "inertia").Node(),
+						asaka.KeyValueInput("metadata", "Custom Metadata").WithKeyLabel("Attribute").WithValueLabel("Value").Node(),
+						asaka.CustomField("rating", "Overall Rating (Custom Field: star_rating)", "star_rating").WithDefault(4).Node(),
+						asaka.HiddenInput("internal_ref").WithDefault("FORM-DEMO").Node(),
+					),
+				),
+			),
+		),
+		Stats: func(ctx context.Context) ([]asaka.StatCard, error) {
+			conn := db.From(ctx)
+			var totalCount, publishedCount, featuredCount int64
+			_ = conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM "form_demos"`).Scan(&totalCount)
+			_ = conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM "form_demos" WHERE "is_published" = true`).Scan(&publishedCount)
+			_ = conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM "form_demos" WHERE "is_featured" = true`).Scan(&featuredCount)
+			return []asaka.StatCard{
+				{Label: "Showcase Records", Value: formatCount(totalCount), Description: "All 20 Filament 5.x fields", Tone: "default"},
+				{Label: "Published", Value: formatCount(publishedCount), Description: "Toggle = true in PostgreSQL", Tone: "emerald"},
+				{Label: "Featured", Value: formatCount(featuredCount), Description: "Checkbox = true in PostgreSQL", Tone: "sky"},
+			}, nil
 		},
 	}
 }
