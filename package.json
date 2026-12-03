@@ -10,6 +10,7 @@
         "build:ssr": "vp build && vp build --ssr",
         "ssr": "node bootstrap/ssr/app.js",
         "types:check": "tsc --noEmit",
+        "test:e2e": "npx --yes playwright test",
         "check": "vp check",
         "check:fix": "vp check --fix"
     },

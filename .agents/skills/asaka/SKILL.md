@@ -1,6 +1,6 @@
 ---
 name: asaka
-description: Builds and customizes server-driven admin panels using Asaka (Filament-inspired admin panel for Laravel Go + PostgreSQL + Inertia React). Use when defining Resources, Columns, Filters, Form Schemas (all 20 fields), Infolists, Action Modals, Relation Managers, Widgets, Custom Pages, Clusters, Notifications, Auth, Multi-Panel, Multi-Tenancy, CLI generators, or syncing embedded UI stubs.
+description: Builds and customizes server-driven admin panels using Asaka (Filament-inspired admin panel for Laravel Go + PostgreSQL/SQLite + Inertia React). Use when defining Resources, Columns, Filters, Form Schemas (all 20 fields), Infolists, Action Modals, Relation Managers, Widgets, Custom Pages, Clusters, Real-time SSE Notifications, Async CSV Import/Export, Opt-in RBAC, Auth, Multi-Panel, Multi-Tenancy, SQLite Dialect, CLI generators (`--from-db`, `asaka:doctor`), Testing (`asakatest` / Playwright E2E), or syncing embedded UI stubs.
 ---
 
 # Asaka — Server-Driven Admin Panel for Laravel Go
@@ -36,6 +36,13 @@ panel := asaka.New("Admin", "/admin").
 		},
 	}).
 	WithSiblingPanels(asaka.PanelLink{ID: "portal", Title: "Portal", Prefix: "/portal", Color: "emerald"}).
+	WithRBAC(asaka.RBACConfig{
+		Enabled:               true,          // default OFF (zero DB queries / zero overhead)
+		SuperAdminRole:        "super_admin", // bypasses all resource/ability checks
+		RegisterRolesResource: true,          // auto-registers Roles CRUD resource
+		// ResolveUserID: func(r *web.Request) string { ... } // defaults to Auth CurrentUser ID
+	}).
+	WithDialect(asaka.DialectPostgres). // or asaka.DialectSQLite for local dev / lightweight tests
 	RegisterClusters(asaka.Cluster{Slug: "settings", Label: "Settings", Icon: "settings"}).
 	Register(OrdersResource(), ProductsResource()).
 	RegisterPages(ReportsPage()).
@@ -44,7 +51,23 @@ panel := asaka.New("Admin", "/admin").
 panel.Mount(route)
 ```
 
-Additional `Panel` fields: `Guard func(*web.Request) *web.Response`, `TenantResolver func(context.Context) (any, bool)`, `NotificationRecipient func(*web.Request) string`, `DashboardFilters []Filter`, `DashboardPollSec int`, `CollapsibleNavGroups bool`, `EnableActivityLog bool`. Use `panel.CurrentUser(r)` and `panel.SelectedTenantID(r)` inside custom handlers or callbacks.
+Additional `Panel` fields: `Guard func(*web.Request) *web.Response`, `TenantResolver func(context.Context) (any, bool)`, `NotificationRecipient func(*web.Request) string`, `AsyncRunner func(context.Context, func(context.Context))` (override background execution for async CSV jobs/tests), `DashboardFilters []Filter`, `DashboardPollSec int`, `CollapsibleNavGroups bool`, `EnableActivityLog bool`. Use `panel.CurrentUser(r)` and `panel.SelectedTenantID(r)` inside custom handlers or callbacks.
+
+### Unified `AdminLayout`
+
+All Asaka Inertia pages (`Dashboard`, `ResourceIndex`, `ResourceCreate`, `ResourceView`, `ResourceEdit`, `CustomPage`) share a single unified shell component (`resources/js/components/AdminLayout.tsx`) that provides the sidebar/top-nav, panel switcher, tenant switcher, `Cmd+K` global search trigger, EN/JA i18n toggle, dark-mode toggle, and real-time `NotificationCenter` bell drawer.
+
+### Opt-in RBAC (`WithRBAC`)
+
+When `RBACConfig.Enabled` is `false` (default), Asaka runs zero RBAC queries and adds zero latency. When enabled:
+- Auto-creates `asaka_roles` and `asaka_user_roles` tables on first use.
+- Evaluates `asaka.RolePermissions` (`map[resourceSlug]map[ability]bool`, supporting `"*"` wildcards for resources and `"view"` / `"create"` / `"update"` / `"delete"` / `"*"` abilities).
+- Users with `SuperAdminRole` (default `"super_admin"`) bypass all checks.
+- Set `RegisterRolesResource: true` to expose a built-in Roles management UI in the panel.
+
+### SQLite Dialect (`WithDialect`)
+
+Default dialect is `asaka.DialectPostgres`. Call `panel.WithDialect(asaka.DialectSQLite)` for zero-setup local development or fast SQLite-backed tests; Asaka automatically rewrites PostgreSQL constructs (`ILIKE`, `BIGSERIAL`, `TIMESTAMPTZ`, `JSONB`, `NOW()`, `::text` / `::float8` / `::jsonb` casts) to SQLite-compatible SQL.
 
 ---
 
@@ -238,12 +261,23 @@ asaka.Notify("Order approved").
 	WithAction("View", "/admin/orders/42").
 	Send(r)
 
-// Persistent database notification (auto-creates asaka_notifications table)
+// Persistent database notification (auto-creates asaka_notifications table & pushes via SSE)
 _ = asaka.Notify("Export ready").
 	Info().
-	WithAction("Download", "/exports/orders.csv", true).
+	WithAction("Download", "/admin/exports/orders.csv", true).
 	SendToDatabase(ctx, recipientID) // "" for panel-wide
 ```
+
+### Real-Time SSE Notifications
+
+- Endpoint: `GET {prefix}/notifications/stream` (`Content-Type: text/event-stream`, 25s keep-alive `: ping`, emits `event: notification`).
+- `SendToDatabase(...)` publishes directly to the in-process notification hub so `NotificationCenter.tsx` (`EventSource`) displays a live toast and updates the unread bell badge immediately without polling.
+
+### Async CSV Export & Import
+
+- **Async CSV Export** (`POST {prefix}/{slug}/export-async`): Runs a background export (up to 100,000 rows, preserving active filters, search, and tenant scope), writes the file to `storage/app/private/asaka-exports/`, and sends a database/SSE notification containing a download link (`GET {prefix}/exports/{filename}`). The UI displays an **Async CSV** button when `meta.total > 1000`.
+- **Async CSV Import** (`POST {prefix}/{slug}/import-async`): Supports an interactive **column-mapping UI** in the Import CSV modal and processes up to 50,000 rows (10 MB max body) using per-row PostgreSQL `SAVEPOINT`s so invalid rows never abort valid rows. Sends a database/SSE notification with imported/failed counts and, if any rows fail, a downloadable error-row CSV link (`GET {prefix}/exports/{filename}`).
+- Set `panel.AsyncRunner` to delegate async export/import jobs to a custom queue worker or run them synchronously in tests.
 
 ---
 
@@ -319,19 +353,27 @@ panel.RegisterPages(&asaka.Page{
 
 ---
 
-## 8. CLI Generators, Testing, CSRF & Stub Parity
+## 8. CLI Generators, Schema Doctor, Testing, CSRF & Stub Parity
 
-### CLI Generators (`cmd/asaka`)
+### CLI Generators (`cmd/asaka`) & `asaka:doctor`
 
 ```bash
 go run ./cmd/asaka install [--force]
 go run ./cmd/asaka make:resource <Name> [--table=...] [--dir=admin] [--force]
+go run ./cmd/asaka make:resource <Name> --from-db [--table=...] [--dsn=...] [--dir=admin] [--force]
 go run ./cmd/asaka make:page <Name> [--dir=admin] [--force]
 go run ./cmd/asaka make:widget <Name> [--type=stats|chart|table] [--dir=admin] [--force]
 go run ./cmd/asaka make:relation-manager <Resource> <Relation> [--dir=admin] [--force]
+
+# Verify registered resources, columns, fields, filters, relations, soft-deletes,
+# reorder, and tenancy columns against the live PostgreSQL schema:
+go run . asaka:doctor # or: laravel asaka:doctor
 ```
 
-### Testing with `asakatest`
+- `--from-db` introspects PostgreSQL tables, column types, constraints, and foreign keys (`DATABASE_URL` / `.env` or `--dsn`) to scaffold a complete `asaka.Resource` Go file.
+- `asaka:doctor` calls `panel.Doctor(ctx)` against `information_schema.columns`, prints a formatted report via `asaka.FormatDoctorReport(issues)`, and exits non-zero if any `"error"` severity mismatches are found.
+
+### Testing (`asakatest`, PostgreSQL Feature Tests & Playwright E2E)
 
 ```go
 h := asakatest.New(t, panel) // mounts panel onto isolated router & checks route conflicts
@@ -341,6 +383,14 @@ h.AssertWidgetRegistered("revenue-stats")
 h.AssertRouteRegistered("POST", "/admin/orders/actions/{action}")
 h.AssertStatus(rec, http.StatusOK)
 h.AssertForbidden(rec)
+```
+
+```bash
+# Unit, stub-parity, and PostgreSQL feature tests
+go test ./...
+
+# Lightweight Playwright E2E smoke tests (defaults to http://127.0.0.1:8000)
+E2E_BASE_URL=http://127.0.0.1:8000 npm run test:e2e
 ```
 
 ### Frontend CSRF Helper (`asakaHeaders`)
@@ -360,7 +410,7 @@ await fetch('/admin/orders/1/inline', {
 
 ### Embedded UI Stubs Byte-Parity Rule
 
-`asaka/stubs/` embeds the 19 Core React/TypeScript files installed by `asaka install`. Whenever you edit any Asaka Core UI file under `resources/js/` (listed in `asaka/stubs/embed.go`), you MUST mirror the exact same change to the matching file under `asaka/stubs/` and verify byte-for-byte parity:
+`asaka/stubs/` embeds the 20 Core React/TypeScript files installed by `asaka install`. Whenever you edit any Asaka Core UI file under `resources/js/` (listed in `asaka/stubs/embed.go`), you MUST mirror the exact same change to the matching file under `asaka/stubs/` and verify byte-for-byte parity:
 
 ```bash
 go test ./asaka/stubs

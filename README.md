@@ -16,11 +16,11 @@ Declare a resource once in Go — get a complete, blazing-fast admin panel with 
 
 ## Highlights
 
-- **Full Filament Parity in Go**: Declare a resource once in Go (`asaka.Resource`) and get CRUD tables, **dedicated Create / View (Infolists) / Edit pages**, **Action Modal & Slide-Over Forms**, **List Page Tabs**, **Soft Deletes** (Restore / Force Delete), **Row Reordering**, **CRUD & Many-to-Many Relation Managers**, **Pluggable Widgets**, **Custom Pages & Clusters**, **Toast & Database Notifications**, **Built-in Auth & Profile**, **Multi-Panel**, and **Multi-Tenancy UI**.
+- **Full Filament Parity in Go**: Declare a resource once in Go (`asaka.Resource`) and get CRUD tables, **dedicated Create / View (Infolists) / Edit pages**, **Action Modal & Slide-Over Forms**, **List Page Tabs**, **Soft Deletes** (Restore / Force Delete), **Row Reordering**, **CRUD & Many-to-Many Relation Managers**, **Pluggable Widgets**, **Custom Pages & Clusters**, **Real-time SSE + Database Notifications**, **Async CSV Import/Export**, **Built-in Auth & Profile**, **Opt-in RBAC**, **Multi-Panel**, and **Multi-Tenancy UI**.
 - **All 20 Filament Form Fields + Layouts + Reactivity**: Complete 20-field catalog (`Builder`, `Repeater`, `FileUpload`, `RichEditor`, `MarkdownEditor`, `CodeEditor`, `ColorPicker`, `Slider`, `Tags`, `KeyValue`, `ToggleButtons`, `CustomField`, etc.), `Wizard` / `Split` / `Fieldset` / `Tabs` / `Collapsible Section` / `Callout`, plus server-driven `live()` reactivity and async `BelongsToSelect` with `CreateOptionForm`.
-- **Built for real data volume**: Tested with **10,000 PostgreSQL rows** and up to **1,000 rows per page** (~9 ms LEFT JOIN query, ~11 ms full Dashboard aggregation, ~3.9 ms `Cmd+K` global search on a standard VPS).
-- **Zero-latency UX**: Live debounced search, inline editing for badges / money / dates / toggles (`PATCH /admin/{slug}/{id}/inline` in ~1.5 ms), and EN/JA i18n.
-- **Production foundations**: Panel-level `Guard` & built-in `Auth`, per-resource & **per-record** `Policy`, lifecycle `Hooks`, automatic multi-tenant scoping + Tenant Switcher UI, `asaka make:*` CLI generators, and `asakatest` helpers.
+- **Real-Time SSE Notifications & Async CSV Pipelines**: Live toast & bell-drawer delivery over `GET {prefix}/notifications/stream` (`EventSource`), background CSV exports (up to 100k rows) with downloadable notification links, and column-mapped async CSV imports (up to 50k rows) using per-row `SAVEPOINT`s with downloadable error-row CSVs.
+- **Built for real data volume + SQLite support**: Tested with **10,000 PostgreSQL rows** and up to **1,000 rows per page** (~9 ms LEFT JOIN query, ~11 ms full Dashboard aggregation, ~3.9 ms `Cmd+K` global search on a standard VPS), plus `Panel.WithDialect(asaka.DialectSQLite)` for zero-setup local dev and lightweight testing.
+- **Production foundations**: Panel-level `Guard` & built-in `Auth`, opt-in **RBAC** (`Panel.WithRBAC(...)`, default OFF / zero overhead), per-resource & **per-record** `Policy`, lifecycle `Hooks`, automatic multi-tenant scoping + Tenant Switcher UI, `asaka make:resource --from-db` PostgreSQL introspection, `asaka:doctor` schema verification, and `asakatest` + Playwright E2E smoke tests.
 - **Single binary**: Compiles with `go build` into a self-contained binary alongside Vite+ assets.
 
 ## Defining a Resource
@@ -67,13 +67,16 @@ func OrdersResource() *asaka.Resource {
 }
 ```
 
-Register resources (with optional auth guard & multi-tenant scoping):
+Register resources (with optional auth guard, opt-in RBAC, SQLite dialect, and multi-tenant scoping):
 
 ```go
-p := asaka.New("Asaka", "/admin").Register(
-	OrdersResource(),
-	CustomersResource(),
-)
+p := asaka.New("Asaka", "/admin").
+	// Optional: .WithRBAC(asaka.RBACConfig{Enabled: true, RegisterRolesResource: true})
+	// Optional: .WithDialect(asaka.DialectSQLite)
+	Register(
+		OrdersResource(),
+		CustomersResource(),
+	)
 // Optional: p.Guard = requireAuth
 // Optional: p.TenantColumn = "tenant_id"; p.TenantResolver = resolveTenant
 p.Mount(route)
@@ -115,14 +118,18 @@ asaka.New("Admin", "/admin").Register(
 
 Pass `--force` to `asaka install` to overwrite existing UI files when upgrading.
 
-### CLI Generators
+### CLI Generators & Schema Doctor
 
 ```bash
 go run github.com/qalainau/asaka/cmd/asaka install --force
 go run github.com/qalainau/asaka/cmd/asaka make:resource Invoice
+go run github.com/qalainau/asaka/cmd/asaka make:resource Invoice --from-db --table=invoices
 go run github.com/qalainau/asaka/cmd/asaka make:page GeneralSettings
 go run github.com/qalainau/asaka/cmd/asaka make:widget RevenueTrend --type=chart
 go run github.com/qalainau/asaka/cmd/asaka make:relation-manager Customer Order
+
+# Verify all registered resources against your live PostgreSQL schema
+go run . asaka:doctor
 ```
 
 ### B. Run the standalone 10,000-row demo locally
@@ -139,6 +146,21 @@ go run .
 ```
 
 Open `http://127.0.0.1:8080/admin`.
+
+## Testing
+
+```bash
+# Go unit tests, asakatest helpers, embedded stub byte-parity, and feature tests
+go test ./...
+
+# Frontend typecheck & production build
+npm run types:check && npm run build
+
+# Playwright E2E smoke tests against a running app (defaults to http://127.0.0.1:8000)
+E2E_BASE_URL=http://127.0.0.1:8000 npm run test:e2e
+```
+
+Use `github.com/qalainau/asaka/asaka/asakatest` to assert panel registration, route wiring, and policy enforcement in Go tests without booting a full server.
 
 ## Project Structure
 

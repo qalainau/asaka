@@ -112,15 +112,17 @@ func (n *Notification) Send(r *web.Request) {
 	}
 }
 
-var (
-	notificationsTableMu    sync.Mutex
-	notificationsTableReady bool
-)
+var notificationsTableMu sync.Mutex
 
 func ensureNotificationsTable(ctx context.Context, conn *db.DB) error {
+	var reg *string
+	if err := conn.QueryRowContext(ctx, `SELECT to_regclass('asaka_notifications')`).Scan(&reg); err == nil && reg != nil && *reg != "" {
+		return nil
+	}
+
 	notificationsTableMu.Lock()
 	defer notificationsTableMu.Unlock()
-	if notificationsTableReady {
+	if err := conn.QueryRowContext(ctx, `SELECT to_regclass('asaka_notifications')`).Scan(&reg); err == nil && reg != nil && *reg != "" {
 		return nil
 	}
 	if _, err := conn.ExecContext(ctx, `
@@ -144,7 +146,6 @@ func ensureNotificationsTable(ctx context.Context, conn *db.DB) error {
 	`); err != nil {
 		return err
 	}
-	notificationsTableReady = true
 	return nil
 }
 

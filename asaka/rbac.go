@@ -36,19 +36,25 @@ func (c *RBACConfig) superAdminRole() string {
 // Example: {"orders": {"view": true, "create": true, "update": false, "delete": false}}
 type RolePermissions map[string]map[string]bool
 
-var (
-	rbacTablesMu    sync.Mutex
-	rbacTablesReady bool
-)
+var rbacTablesMu sync.Mutex
+
+func rbacTablesExist(ctx context.Context, conn *db.DB) bool {
+	var rolesReg, userRolesReg *string
+	err := conn.QueryRowContext(ctx, `SELECT to_regclass('asaka_roles'), to_regclass('asaka_user_roles')`).Scan(&rolesReg, &userRolesReg)
+	return err == nil && rolesReg != nil && *rolesReg != "" && userRolesReg != nil && *userRolesReg != ""
+}
 
 func ensureRBACTables(ctx context.Context, conn *db.DB) error {
 	if conn == nil {
 		return fmt.Errorf("asaka rbac: database connection is nil")
 	}
+	if rbacTablesExist(ctx, conn) {
+		return nil
+	}
 
 	rbacTablesMu.Lock()
 	defer rbacTablesMu.Unlock()
-	if rbacTablesReady {
+	if rbacTablesExist(ctx, conn) {
 		return nil
 	}
 
@@ -84,7 +90,6 @@ func ensureRBACTables(ctx context.Context, conn *db.DB) error {
 		return fmt.Errorf("asaka rbac: create asaka_user_roles index: %w", err)
 	}
 
-	rbacTablesReady = true
 	return nil
 }
 

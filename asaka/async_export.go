@@ -391,12 +391,16 @@ func (p *Panel) handleServeExport(r *web.Request) *web.Response {
 	}
 
 	fullPath := filepath.Join(exportStorageDir(), filename)
-	info, err := os.Stat(fullPath)
+	absPath, err := filepath.Abs(fullPath)
+	if err != nil {
+		return web.Abort(http.StatusNotFound)
+	}
+	info, err := os.Stat(absPath)
 	if err != nil || info.IsDir() {
 		return web.Abort(http.StatusNotFound)
 	}
 
-	return web.File(fullPath).
+	return web.File(absPath).
 		WithHeader("Content-Type", "text/csv; charset=utf-8").
 		WithHeader("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename)).
 		WithHeader("X-Content-Type-Options", "nosniff")
