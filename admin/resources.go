@@ -9,7 +9,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/web"
 
-	"app/asaka"
+	"github.com/qalainau/asaka/asaka"
 )
 
 func NewPanel() *asaka.Panel {

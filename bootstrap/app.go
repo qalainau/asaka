@@ -11,16 +11,16 @@ import (
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
-	"app/commands"
-	"app/database/migrations"
-	"app/database/schema"
-	"app/database/seeders"
-	"app/jobs"
-	"app/listeners"
-	"app/models"
-	"app/resources"
-	"app/routes"
-	"app/services"
+	"github.com/qalainau/asaka/commands"
+	"github.com/qalainau/asaka/database/migrations"
+	"github.com/qalainau/asaka/database/schema"
+	"github.com/qalainau/asaka/database/seeders"
+	"github.com/qalainau/asaka/jobs"
+	"github.com/qalainau/asaka/listeners"
+	"github.com/qalainau/asaka/models"
+	"github.com/qalainau/asaka/resources"
+	"github.com/qalainau/asaka/routes"
+	"github.com/qalainau/asaka/services"
 )
 
 func Options() laravel.Options {

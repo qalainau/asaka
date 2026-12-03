@@ -5,7 +5,7 @@ import (
 
 	laravel "go.laravel.com"
 
-	"app/tests"
+	"github.com/qalainau/asaka/tests"
 )
 
 func TestTheAPIReportsLaravelsVersion(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
-	"app/admin"
+	"github.com/qalainau/asaka/admin"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {

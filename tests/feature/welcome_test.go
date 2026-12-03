@@ -3,7 +3,7 @@ package feature_test
 import (
 	"testing"
 
-	"app/tests"
+	"github.com/qalainau/asaka/tests"
 )
 
 func TestTheAdminDashboardRenders(t *testing.T) {

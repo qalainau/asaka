@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"app/events"
+	"github.com/qalainau/asaka/events"
 )
 
 func HandleExample(ctx context.Context, e events.ExampleEvent) error {

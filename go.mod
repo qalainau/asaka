@@ -1,4 +1,4 @@
-module app
+module github.com/qalainau/asaka
 
 go 1.27
 

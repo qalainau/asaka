@@ -4,7 +4,7 @@
 
 Declare a resource once in Go — get a complete, blazing-fast admin panel with live Dashboard charts, `Cmd+K` global search, BelongsTo relations, inline cell editing, sectioned modals, relation manager tabs, authorization policies, multi-tenant scoping, and EN/JA i18n — without writing per-resource React.
 
-**[Live Demo (10,000 PostgreSQL rows)](https://go-admin.warpui.com/admin)**
+**[Live Demo (10,000 PostgreSQL rows + Pro views preview)](https://demo.asakago.com/admin)**
 
 ![Asaka Dashboard](docs/dashboard.png)
 
@@ -74,7 +74,43 @@ p := asaka.New("Asaka", "/admin").Register(
 p.Mount(route)
 ```
 
+## Prerequisites
+
+- **Go 1.27+**
+- **Node.js 22+**
+- **PostgreSQL**
+
 ## Quick Start
+
+### A. Add to an existing Laravel Go app
+
+```bash
+go get github.com/qalainau/asaka
+go run github.com/qalainau/asaka/cmd/asaka install
+npm install lucide-react
+```
+
+1. Enable class-based dark mode in `resources/css/app.css`:
+
+```css
+@custom-variant dark (&:where(.dark, .dark *));
+```
+
+2. Register your resources and mount the panel in `routes/web.go`:
+
+```go
+import "github.com/qalainau/asaka/asaka"
+
+asaka.New("Admin", "/admin").Register(
+	OrdersResource(),
+).Mount(route)
+```
+
+3. Build your frontend assets (`npm run build` or `npm run dev`) and open `/admin`.
+
+Pass `--force` to `asaka install` to overwrite existing UI files when upgrading.
+
+### B. Run the standalone 10,000-row demo locally
 
 ```bash
 git clone https://github.com/qalainau/asaka.git
@@ -83,19 +119,18 @@ cp .env.example .env
 # Point DATABASE_URL in .env to your PostgreSQL database
 
 npm install && npm run build
-go test ./...
-go build -o app .
-./app migrate --seed
-./app
+go run . migrate --seed
+go run .
 ```
 
 Open `http://127.0.0.1:8080/admin`.
 
 ## Project Structure
 
-- `asaka/` — Core server-driven panel package (schema, CRUD/JOIN/inline handlers, global search, dashboard metrics, policy/guard, multi-tenant scoping, unit tests).
-- `admin/resources.go` — Example `Orders` and `Customers` resource declarations.
-- `resources/js/pages/Admin/` — Generic `Dashboard.tsx` and `ResourceIndex.tsx` + `GlobalSearchModal.tsx` + `lib/i18n.ts`.
+- `asaka/` — Core server-driven panel package (schema, CRUD/JOIN/inline handlers, global search, dashboard metrics, policy/guard, multi-tenant scoping, unit tests) and `asaka/stubs/` (embedded React UI stubs).
+- `cmd/asaka/` — CLI installer (`go run github.com/qalainau/asaka/cmd/asaka install`).
+- `admin/resources.go` — Example `Orders`, `Customers`, and `ActivityLogs` resource declarations.
+- `resources/js/` — Generic `pages/Admin/Dashboard.tsx`, `pages/Admin/ResourceIndex.tsx`, `components/GlobalSearchModal.tsx`, `components/SchemaRenderer.tsx`, and `lib/i18n.ts`.
 - `database/migrations/` & `database/seeders/` — PostgreSQL schema and 10,000-row seeder.
 
 ## License
