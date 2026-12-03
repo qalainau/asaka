@@ -101,6 +101,7 @@ type Props = {
         filters: Record<string, string>;
     };
     flash?: string | null;
+    gaId?: string;
 };
 
 const BADGE_CLASSES: Record<string, string> = {
@@ -147,6 +148,7 @@ export default function ResourceIndex({
     meta,
     query,
     flash,
+    gaId,
 }: Props) {
     const [rows, setRows] = useState<Record<string, unknown>[]>(records);
     const [searchText, setSearchText] = useState(query.search || '');
@@ -163,6 +165,33 @@ export default function ResourceIndex({
         ms: serverMs,
     });
     const searchMounted = useRef(false);
+
+    useEffect(() => {
+        if (!gaId) return;
+        const w = window as unknown as {
+            dataLayer?: unknown[];
+            gtag?: (...args: unknown[]) => void;
+            __asakaGaLoaded?: boolean;
+        };
+        if (!w.__asakaGaLoaded) {
+            w.__asakaGaLoaded = true;
+            w.dataLayer = w.dataLayer || [];
+            w.gtag = function (...args: unknown[]) {
+                w.dataLayer?.push(args);
+            };
+            w.gtag('js', new Date());
+            w.gtag('config', gaId, { content_group: 'Asaka Demo' });
+            const s = document.createElement('script');
+            s.async = true;
+            s.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gaId)}`;
+            document.head.appendChild(s);
+        } else if (w.gtag) {
+            w.gtag('event', 'page_view', {
+                page_path: window.location.pathname + window.location.search,
+                page_title: `${schema.label} — ${panelTitle}`,
+            });
+        }
+    }, [gaId, schema.slug, panelTitle]);
 
     useEffect(() => {
         setRows(records);

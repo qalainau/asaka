@@ -1,6 +1,8 @@
 package bootstrap
 
 import (
+	"os"
+
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -57,5 +59,6 @@ func share(r *web.Request) (inertia.Props, error) {
 	return inertia.Props{
 		"name":   config.From(r).App.Name,
 		"status": r.Session().Get("status"),
+		"gaId":   os.Getenv("GA_MEASUREMENT_ID"),
 	}, nil
 }
