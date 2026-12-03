@@ -39,14 +39,14 @@ func (p *Panel) Register(resources ...*Resource) *Panel {
 	return p
 }
 
-// Mount wires /admin plus CRUD + bulk-delete + CSV export routes for every resource.
+// Mount wires /admin dashboard, global search, plus CRUD + bulk-delete + CSV export routes for every resource.
 func (p *Panel) Mount(route *routing.Router) {
-	if len(p.Resources) > 0 {
-		first := p.Resources[0]
-		route.Get(p.Prefix, func(r *web.Request) *web.Response {
-			return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, first.Slug))
-		})
-	}
+	route.Get(p.Prefix, func(r *web.Request) *web.Response {
+		return p.handleDashboard(r)
+	})
+	route.Get(p.Prefix+"/search", func(r *web.Request) *web.Response {
+		return p.handleGlobalSearch(r)
+	})
 
 	for _, res := range p.Resources {
 		res := res

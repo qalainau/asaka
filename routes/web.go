@@ -12,7 +12,7 @@ import (
 
 func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/", func(r *web.Request) *web.Response {
-		return web.Redirect("/admin/orders")
+		return web.Redirect("/admin")
 	})
 
 	admin.NewPanel().Mount(route)

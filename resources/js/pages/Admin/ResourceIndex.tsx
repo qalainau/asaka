@@ -8,6 +8,7 @@ import {
     ChevronLeft,
     ChevronRight,
     Download,
+    LayoutDashboard,
     Moon,
     Pencil,
     Plus,
@@ -20,6 +21,9 @@ import {
     Zap,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+
+import GlobalSearchModal from '@/components/GlobalSearchModal';
+import { useI18n } from '@/lib/i18n';
 
 type Option = {
     value: string;
@@ -172,6 +176,8 @@ export default function ResourceIndex({
     flash,
     gaId,
 }: Props) {
+    const { lang, toggleLang, t, tLabel } = useI18n();
+    const [searchOpen, setSearchOpen] = useState(false);
     const [rows, setRows] = useState<Record<string, unknown>[]>(records);
     const [searchText, setSearchText] = useState(query.search || '');
     const [selectedIds, setSelectedIds] = useState<number[]>([]);
@@ -191,7 +197,9 @@ export default function ResourceIndex({
     const [formErrors, setFormErrors] = useState<Record<string, string>>({});
     const [submitting, setSubmitting] = useState(false);
     const [toast, setToast] = useState<string | null>(flash ?? null);
-    const [darkMode, setDarkMode] = useState(false);
+    const [darkMode, setDarkMode] = useState(() =>
+        typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : false,
+    );
     const [lastMetric, setLastMetric] = useState<{ label: string; ms: number }>({
         label: 'Go + PG',
         ms: serverMs,
@@ -520,13 +528,13 @@ export default function ResourceIndex({
     }
 
     function handleDelete(id: number) {
-        if (!window.confirm(`Delete ${schema.singular_label} #${id}?`)) return;
+        if (!window.confirm(t('confirmDelete', { label: tLabel(schema.singular_label), id }))) return;
         router.delete(`${baseUrl}/${id}`, { preserveScroll: true });
     }
 
     function handleBulkDelete() {
         if (selectedIds.length === 0) return;
-        if (!window.confirm(`Delete ${selectedIds.length} selected record(s)?`)) return;
+        if (!window.confirm(t('confirmBulkDelete', { count: selectedIds.length }))) return;
         router.post(
             `${baseUrl}/bulk-delete`,
             { ids: selectedIds },
@@ -542,7 +550,7 @@ export default function ResourceIndex({
 
     return (
         <>
-            <Head title={`${schema.label} — ${panelTitle}`} />
+            <Head title={`${tLabel(schema.label)} — ${panelTitle}`} />
             <div className="flex min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
                 {/* Sidebar */}
                 <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex dark:border-slate-800 dark:bg-slate-900">
@@ -557,10 +565,27 @@ export default function ResourceIndex({
                     </div>
 
                     <nav className="flex-1 space-y-6 p-4">
+                        <div>
+                            <div className="mb-2 px-2.5 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+                                {t('overview')}
+                            </div>
+                            <div className="space-y-1">
+                                <Link
+                                    href={prefix}
+                                    className="flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                                >
+                                    <span className="flex items-center gap-2.5">
+                                        <LayoutDashboard className="h-4 w-4" />
+                                        {t('dashboard')}
+                                    </span>
+                                </Link>
+                            </div>
+                        </div>
+
                         {navGroups.map(([group, items]) => (
                             <div key={group}>
                                 <div className="mb-2 px-2.5 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-                                    {group}
+                                    {tLabel(group)}
                                 </div>
                                 <div className="space-y-1">
                                     {items.map((item) => {
@@ -577,7 +602,7 @@ export default function ResourceIndex({
                                             >
                                                 <span className="flex items-center gap-2.5">
                                                     <NavIcon name={item.icon} />
-                                                    {item.label}
+                                                    {tLabel(item.label)}
                                                 </span>
                                                 <span
                                                     className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
@@ -597,8 +622,8 @@ export default function ResourceIndex({
                     </nav>
 
                     <div className="border-t border-slate-200 p-4 text-xs text-slate-500 dark:border-slate-800">
-                        <div className="font-semibold text-slate-700 dark:text-slate-300">Asaka Admin Panel</div>
-                        <div className="mt-0.5">Built in Asaka, Japan</div>
+                        <div className="font-semibold text-slate-700 dark:text-slate-300">{t('asakaAdminPanel')}</div>
+                        <div className="mt-0.5">{t('builtInAsaka')}</div>
                     </div>
                 </aside>
 
@@ -607,9 +632,9 @@ export default function ResourceIndex({
                     {/* Header */}
                     <header className="sticky top-0 z-10 flex h-16 items-center justify-between border-b border-slate-200 bg-white/90 px-6 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
                         <div className="flex items-center gap-3">
-                            <h1 className="text-xl font-bold tracking-tight">{schema.label}</h1>
+                            <h1 className="text-xl font-bold tracking-tight">{tLabel(schema.label)}</h1>
                             <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                                {meta.total.toLocaleString('en-US')} rows
+                                {t('rowsCount', { count: meta.total.toLocaleString('en-US') })}
                             </span>
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300">
                                 <Zap className="h-3.5 w-3.5" />
@@ -619,8 +644,33 @@ export default function ResourceIndex({
                         <div className="flex items-center gap-2.5">
                             <button
                                 type="button"
+                                onClick={() => setSearchOpen(true)}
+                                className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-3 text-xs font-medium text-slate-600 shadow-xs transition hover:border-cyan-500/60 hover:bg-white hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                            >
+                                <Search className="h-3.5 w-3.5 text-slate-400" />
+                                <span>{t('searchTrigger')}</span>
+                                <kbd className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-400">
+                                    ⌘K
+                                </kbd>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={toggleLang}
+                                title="Switch language (EN / JA)"
+                                className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-xs font-semibold text-slate-600 shadow-xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                            >
+                                <span className={lang === 'en' ? 'text-cyan-600 dark:text-cyan-400' : 'opacity-45'}>
+                                    EN
+                                </span>
+                                <span className="opacity-30">/</span>
+                                <span className={lang === 'ja' ? 'text-cyan-600 dark:text-cyan-400' : 'opacity-45'}>
+                                    JA
+                                </span>
+                            </button>
+                            <button
+                                type="button"
                                 onClick={toggleDarkMode}
-                                title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+                                title={darkMode ? t('switchLight') : t('switchDark')}
                                 className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 shadow-xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                             >
                                 {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
@@ -630,7 +680,7 @@ export default function ResourceIndex({
                                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                             >
                                 <Download className="h-4 w-4" />
-                                Export CSV
+                                {t('exportCsv')}
                             </a>
                             <button
                                 type="button"
@@ -638,7 +688,7 @@ export default function ResourceIndex({
                                 className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-cyan-500"
                             >
                                 <Plus className="h-4 w-4" />
-                                New {schema.singular_label}
+                                {t('newRecord', { label: tLabel(schema.singular_label) })}
                             </button>
                         </div>
                     </header>
@@ -665,7 +715,7 @@ export default function ResourceIndex({
                                         key={st.label}
                                         className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
                                     >
-                                        <div className="text-xs font-semibold text-slate-500">{st.label}</div>
+                                        <div className="text-xs font-semibold text-slate-500">{tLabel(st.label)}</div>
                                         <div
                                             className={`mt-2 text-2xl font-extrabold tracking-tight ${
                                                 STAT_ACCENT[st.tone ?? 'default'] ?? STAT_ACCENT.default
@@ -674,7 +724,7 @@ export default function ResourceIndex({
                                             {st.value}
                                         </div>
                                         {st.description && (
-                                            <div className="mt-1 text-xs text-slate-400">{st.description}</div>
+                                            <div className="mt-1 text-xs text-slate-400">{tLabel(st.description)}</div>
                                         )}
                                     </div>
                                 ))}
@@ -692,7 +742,7 @@ export default function ResourceIndex({
                                             type="text"
                                             value={searchText}
                                             onChange={(e) => setSearchText(e.target.value)}
-                                            placeholder="Live search 10,000 rows..."
+                                            placeholder={t('liveSearchPlaceholder')}
                                             className="w-64 rounded-lg border border-slate-300 bg-slate-50 py-1.5 pr-3 pl-9 text-sm focus:border-cyan-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800"
                                         />
                                     </form>
@@ -706,10 +756,10 @@ export default function ResourceIndex({
                                             }
                                             className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                         >
-                                            <option value="">{f.label}: All</option>
+                                            <option value="">{t('filterAll', { label: tLabel(f.label) })}</option>
                                             {f.options.map((opt) => (
                                                 <option key={opt.value} value={opt.value}>
-                                                    {opt.label}
+                                                    {tLabel(opt.label)}
                                                 </option>
                                             ))}
                                         </select>
@@ -740,7 +790,7 @@ export default function ResourceIndex({
                                         className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
                                     >
                                         <Trash2 className="h-3.5 w-3.5" />
-                                        Delete {selectedIds.length} selected
+                                        {t('deleteSelected', { count: selectedIds.length })}
                                     </button>
                                 )}
                             </div>
@@ -771,7 +821,7 @@ export default function ResourceIndex({
                                                             onClick={() => toggleSort(col.name)}
                                                             className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white"
                                                         >
-                                                            {col.label}
+                                                            {tLabel(col.label)}
                                                             {query.sort === col.name ? (
                                                                 query.dir === 'asc' ? (
                                                                     <ArrowUp className="h-3.5 w-3.5 text-cyan-600" />
@@ -783,11 +833,11 @@ export default function ResourceIndex({
                                                             )}
                                                         </button>
                                                     ) : (
-                                                        col.label
+                                                        tLabel(col.label)
                                                     )}
                                                 </th>
                                             ))}
-                                            <th className="px-4 py-3 text-right">Actions</th>
+                                            <th className="px-4 py-3 text-right">{t('actions')}</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -797,7 +847,7 @@ export default function ResourceIndex({
                                                     colSpan={schema.columns.length + 2}
                                                     className="px-4 py-12 text-center text-slate-400"
                                                 >
-                                                    No matching records found.
+                                                    {t('noMatchingRecords')}
                                                 </td>
                                             </tr>
                                         ) : (
@@ -841,7 +891,7 @@ export default function ResourceIndex({
                                                                     <td key={col.name} className="px-4 py-3">
                                                                         <button
                                                                             type="button"
-                                                                            title="Click to cycle status inline (optimistic React + Go PATCH)"
+                                                                            title={t('clickBadgeHint')}
                                                                             onClick={(e) =>
                                                                                 cycleBadgeInline(e, id, col, key)
                                                                             }
@@ -850,7 +900,7 @@ export default function ResourceIndex({
                                                                                 BADGE_CLASSES.default
                                                                             }`}
                                                                         >
-                                                                            {label}
+                                                                            {tLabel(label)}
                                                                         </button>
                                                                     </td>
                                                                 );
@@ -1033,7 +1083,7 @@ export default function ResourceIndex({
                                                                     type="button"
                                                                     onClick={() => openEdit(row)}
                                                                     className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
-                                                                    title="Edit"
+                                                                    title={t('edit')}
                                                                 >
                                                                     <Pencil className="h-4 w-4" />
                                                                 </button>
@@ -1041,7 +1091,7 @@ export default function ResourceIndex({
                                                                     type="button"
                                                                     onClick={() => handleDelete(id)}
                                                                     className="rounded-md p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950"
-                                                                    title="Delete"
+                                                                    title={t('delete')}
                                                                 >
                                                                     <Trash2 className="h-4 w-4" />
                                                                 </button>
@@ -1058,9 +1108,12 @@ export default function ResourceIndex({
                             {/* Pagination */}
                             <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slate-500 dark:border-slate-800">
                                 <div>
-                                    Showing {rows.length.toLocaleString('en-US')} of{' '}
-                                    {meta.total.toLocaleString('en-US')} rows (Page {meta.current_page} /{' '}
-                                    {meta.last_page})
+                                    {t('showingPagination', {
+                                        shown: rows.length.toLocaleString('en-US'),
+                                        total: meta.total.toLocaleString('en-US'),
+                                        page: meta.current_page,
+                                        lastPage: meta.last_page,
+                                    })}
                                 </div>
                                 <div className="flex items-center gap-1.5">
                                     <button
@@ -1069,7 +1122,7 @@ export default function ResourceIndex({
                                         onClick={() => visitWithParams({ page: meta.current_page - 1 })}
                                         className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-medium disabled:opacity-40 dark:border-slate-700"
                                     >
-                                        <ChevronLeft className="h-3.5 w-3.5" /> Prev
+                                        <ChevronLeft className="h-3.5 w-3.5" /> {t('prev')}
                                     </button>
                                     <button
                                         type="button"
@@ -1077,7 +1130,7 @@ export default function ResourceIndex({
                                         onClick={() => visitWithParams({ page: meta.current_page + 1 })}
                                         className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-medium disabled:opacity-40 dark:border-slate-700"
                                     >
-                                        Next <ChevronRight className="h-3.5 w-3.5" />
+                                        {t('next')} <ChevronRight className="h-3.5 w-3.5" />
                                     </button>
                                 </div>
                             </div>
@@ -1099,8 +1152,8 @@ export default function ResourceIndex({
                         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 dark:border-slate-800">
                             <h2 className="text-lg font-bold">
                                 {editingId
-                                    ? `Edit ${schema.singular_label} #${editingId}`
-                                    : `New ${schema.singular_label}`}
+                                    ? t('editRecord', { label: tLabel(schema.singular_label), id: editingId })
+                                    : t('newRecord', { label: tLabel(schema.singular_label) })}
                             </h2>
                             <button
                                 type="button"
@@ -1122,7 +1175,7 @@ export default function ResourceIndex({
                                             : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
                                     }`}
                                 >
-                                    Details
+                                    {t('details')}
                                 </button>
                                 {(schema.relations ?? []).map((rel) => {
                                     const state = relatedMap[rel.slug];
@@ -1143,7 +1196,7 @@ export default function ResourceIndex({
                                                     : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
                                             }`}
                                         >
-                                            <span>{rel.label}</span>
+                                            <span>{tLabel(rel.label)}</span>
                                             {state && !state.loading && (
                                                 <span
                                                     className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
@@ -1168,7 +1221,7 @@ export default function ResourceIndex({
                                         <div key={sec.name || `section-${secIdx}`}>
                                             {sec.name && (
                                                 <div className="mb-3.5 border-b border-slate-200 pb-2 text-xs font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-800 dark:text-slate-400">
-                                                    {sec.name}
+                                                    {tLabel(sec.name)}
                                                 </div>
                                             )}
                                             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -1180,7 +1233,7 @@ export default function ResourceIndex({
                                                     return (
                                                         <div key={f.name} className={f.span_full ? 'sm:col-span-2' : ''}>
                                                             <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                                                                {f.label}
+                                                                {tLabel(f.label)}
                                                                 {f.required && (
                                                                     <span className="ml-1 text-rose-500">*</span>
                                                                 )}
@@ -1198,11 +1251,17 @@ export default function ResourceIndex({
                                                                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
                                                                 >
                                                                     {f.type === 'belongs_to' && (
-                                                                        <option value="">Select {f.label}...</option>
+                                                                        <option value="">
+                                                                            {t('selectPlaceholder', {
+                                                                                label: tLabel(f.label),
+                                                                            })}
+                                                                        </option>
                                                                     )}
                                                                     {selectOptions.map((opt) => (
                                                                         <option key={opt.value} value={opt.value}>
-                                                                            {opt.label}
+                                                                            {f.type === 'select'
+                                                                                ? tLabel(opt.label)
+                                                                                : opt.label}
                                                                         </option>
                                                                     ))}
                                                                 </select>
@@ -1253,14 +1312,14 @@ export default function ResourceIndex({
                                         onClick={() => setDrawerOpen(false)}
                                         className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
                                     >
-                                        Cancel
+                                        {t('cancel')}
                                     </button>
                                     <button
                                         type="submit"
                                         disabled={submitting}
                                         className="rounded-lg bg-cyan-600 px-5 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
                                     >
-                                        {submitting ? 'Saving...' : 'Save Changes'}
+                                        {submitting ? t('saving') : t('saveChanges')}
                                     </button>
                                 </div>
                             </form>
@@ -1274,8 +1333,11 @@ export default function ResourceIndex({
                                         <div className="mb-3 flex items-center justify-between">
                                             <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
                                                 {state?.loading
-                                                    ? 'Loading related records...'
-                                                    : `Showing ${state?.records.length ?? 0} of ${(state?.total ?? 0).toLocaleString('en-US')} newest records`}
+                                                    ? t('loadingRelated')
+                                                    : t('showingRelated', {
+                                                          shown: state?.records.length ?? 0,
+                                                          total: (state?.total ?? 0).toLocaleString('en-US'),
+                                                      })}
                                             </div>
                                             {state && !state.loading && (
                                                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300">
@@ -1294,7 +1356,7 @@ export default function ResourceIndex({
                                                                 key={c.name}
                                                                 className={`px-3 py-2.5 ${c.align === 'right' ? 'text-right' : ''}`}
                                                             >
-                                                                {c.label}
+                                                                {tLabel(c.label)}
                                                             </th>
                                                         ))}
                                                     </tr>
@@ -1306,7 +1368,7 @@ export default function ResourceIndex({
                                                                 colSpan={rel.columns.length}
                                                                 className="px-3 py-10 text-center text-slate-400"
                                                             >
-                                                                Loading...
+                                                                {t('loading')}
                                                             </td>
                                                         </tr>
                                                     ) : (state?.records.length ?? 0) === 0 ? (
@@ -1315,7 +1377,7 @@ export default function ResourceIndex({
                                                                 colSpan={rel.columns.length}
                                                                 className="px-3 py-10 text-center text-slate-400"
                                                             >
-                                                                No related records found.
+                                                                {t('noRelatedRecords')}
                                                             </td>
                                                         </tr>
                                                     ) : (
@@ -1380,7 +1442,7 @@ export default function ResourceIndex({
                                                 onClick={() => setDrawerOpen(false)}
                                                 className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
                                             >
-                                                Close
+                                                {t('close')}
                                             </button>
                                         </div>
                                     </div>
@@ -1390,6 +1452,15 @@ export default function ResourceIndex({
                     </div>
                 </div>
             )}
+
+            <GlobalSearchModal
+                open={searchOpen}
+                onOpen={() => setSearchOpen(true)}
+                onClose={() => setSearchOpen(false)}
+                prefix={prefix}
+                t={t}
+                tLabel={tLabel}
+            />
         </>
     );
 }
