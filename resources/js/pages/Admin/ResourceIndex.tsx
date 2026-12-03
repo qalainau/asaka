@@ -1,0 +1,844 @@
+import { Head, Link, router } from '@inertiajs/react';
+import {
+    ArrowDown,
+    ArrowUp,
+    ArrowUpDown,
+    Building2,
+    CheckCircle2,
+    ChevronLeft,
+    ChevronRight,
+    Download,
+    Moon,
+    Pencil,
+    Plus,
+    Search,
+    ShoppingCart,
+    Sparkles,
+    Sun,
+    Trash2,
+    X,
+    Zap,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+
+type Option = {
+    value: string;
+    label: string;
+    color?: string;
+};
+
+type Column = {
+    name: string;
+    label: string;
+    type: 'text' | 'badge' | 'money' | 'date';
+    sortable: boolean;
+    searchable: boolean;
+    align?: string;
+    colors?: Record<string, string>;
+    labels?: Record<string, string>;
+};
+
+type Filter = {
+    name: string;
+    label: string;
+    options: Option[];
+};
+
+type Field = {
+    name: string;
+    label: string;
+    type: 'text' | 'email' | 'number' | 'select' | 'date' | 'textarea';
+    required: boolean;
+    placeholder?: string;
+    default?: string | number;
+    options?: Option[];
+    span_full?: boolean;
+};
+
+type StatCard = {
+    label: string;
+    value: string;
+    description?: string;
+    tone?: 'default' | 'emerald' | 'amber' | 'sky' | 'rose';
+};
+
+type NavItem = {
+    slug: string;
+    label: string;
+    icon: string;
+    group: string;
+    count: number;
+};
+
+type Props = {
+    panelTitle: string;
+    prefix: string;
+    navigation: NavItem[];
+    schema: {
+        slug: string;
+        label: string;
+        singular_label: string;
+        icon: string;
+        group: string;
+        columns: Column[];
+        filters: Filter[];
+        fields: Field[];
+    };
+    stats?: StatCard[];
+    records: Record<string, unknown>[];
+    serverMs?: number;
+    meta: {
+        total: number;
+        per_page: number;
+        current_page: number;
+        last_page: number;
+    };
+    query: {
+        search: string;
+        sort: string;
+        dir: 'asc' | 'desc';
+        per_page?: number;
+        filters: Record<string, string>;
+    };
+    flash?: string | null;
+};
+
+const BADGE_CLASSES: Record<string, string> = {
+    emerald: 'bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300',
+    amber: 'bg-amber-500/15 text-amber-700 ring-1 ring-amber-500/30 dark:text-amber-300',
+    sky: 'bg-sky-500/15 text-sky-700 ring-1 ring-sky-500/30 dark:text-sky-300',
+    indigo: 'bg-indigo-500/15 text-indigo-700 ring-1 ring-indigo-500/30 dark:text-indigo-300',
+    rose: 'bg-rose-500/15 text-rose-700 ring-1 ring-rose-500/30 dark:text-rose-300',
+    default: 'bg-slate-500/15 text-slate-700 ring-1 ring-slate-500/30 dark:text-slate-300',
+};
+
+const STAT_ACCENT: Record<string, string> = {
+    emerald: 'text-emerald-600 dark:text-emerald-400',
+    amber: 'text-amber-600 dark:text-amber-400',
+    sky: 'text-sky-600 dark:text-sky-400',
+    rose: 'text-rose-600 dark:text-rose-400',
+    default: 'text-slate-900 dark:text-white',
+};
+
+function NavIcon({ name, className = 'h-4 w-4' }: { name: string; className?: string }) {
+    if (name === 'building') return <Building2 className={className} />;
+    return <ShoppingCart className={className} />;
+}
+
+function formatMoney(value: unknown): string {
+    const n = Number(value ?? 0);
+    if (Number.isNaN(n)) return String(value ?? '');
+    return '$' + n.toLocaleString('en-US');
+}
+
+function getXsrfToken(): string {
+    const m = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : '';
+}
+
+export default function ResourceIndex({
+    panelTitle,
+    prefix,
+    navigation,
+    schema,
+    stats = [],
+    records,
+    serverMs = 0,
+    meta,
+    query,
+    flash,
+}: Props) {
+    const [rows, setRows] = useState<Record<string, unknown>[]>(records);
+    const [searchText, setSearchText] = useState(query.search || '');
+    const [selectedIds, setSelectedIds] = useState<number[]>([]);
+    const [drawerOpen, setDrawerOpen] = useState(false);
+    const [editingId, setEditingId] = useState<number | null>(null);
+    const [formValues, setFormValues] = useState<Record<string, string | number>>({});
+    const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+    const [submitting, setSubmitting] = useState(false);
+    const [toast, setToast] = useState<string | null>(flash ?? null);
+    const [darkMode, setDarkMode] = useState(false);
+    const [lastMetric, setLastMetric] = useState<{ label: string; ms: number }>({
+        label: 'Go + PG',
+        ms: serverMs,
+    });
+    const searchMounted = useRef(false);
+
+    useEffect(() => {
+        setRows(records);
+    }, [records]);
+
+    useEffect(() => {
+        setLastMetric({ label: 'Go + PG', ms: serverMs });
+    }, [serverMs, records]);
+
+    useEffect(() => {
+        if (!searchMounted.current) {
+            searchMounted.current = true;
+            return;
+        }
+        if (searchText === (query.search || '')) return;
+        const timer = setTimeout(() => {
+            visitWithParams({ search: searchText.trim(), page: 1 });
+        }, 120);
+        return () => clearTimeout(timer);
+    }, [searchText]);
+
+    function toggleDarkMode() {
+        setDarkMode((prev) => {
+            const next = !prev;
+            document.documentElement.classList.toggle('dark', next);
+            return next;
+        });
+    }
+
+    useEffect(() => {
+        setSearchText(query.search || '');
+        setSelectedIds([]);
+    }, [schema.slug, query.search, meta.current_page]);
+
+    useEffect(() => {
+        if (!drawerOpen) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setDrawerOpen(false);
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [drawerOpen]);
+
+    useEffect(() => {
+        if (!flash) return;
+        setToast(flash);
+        const t = setTimeout(() => setToast(null), 3500);
+        return () => clearTimeout(t);
+    }, [flash]);
+
+    const baseUrl = `${prefix}/${schema.slug}`;
+
+    const navGroups = useMemo(() => {
+        const grouped: Record<string, NavItem[]> = {};
+        for (const item of navigation) {
+            const g = item.group || 'Navigation';
+            if (!grouped[g]) grouped[g] = [];
+            grouped[g].push(item);
+        }
+        return Object.entries(grouped);
+    }, [navigation]);
+
+    function visitWithParams(overrides: Record<string, string | number | undefined>) {
+        const params: Record<string, string> = {};
+        if (searchText.trim()) params.search = searchText.trim();
+        if (query.sort) params.sort = query.sort;
+        if (query.dir) params.dir = query.dir;
+        if (meta.per_page) params.per_page = String(meta.per_page);
+        for (const [k, v] of Object.entries(query.filters || {})) {
+            if (v) params[`filter_${k}`] = v;
+        }
+        for (const [k, v] of Object.entries(overrides)) {
+            if (v === undefined || v === '') {
+                delete params[k];
+            } else {
+                params[k] = String(v);
+            }
+        }
+        router.get(baseUrl, params, { preserveState: true, preserveScroll: true });
+    }
+
+    async function cycleBadgeInline(e: React.MouseEvent, rowId: number, col: Column, currentVal: string) {
+        e.stopPropagation();
+        const keys = Object.keys(col.labels ?? {});
+        if (keys.length < 2) return;
+        const nextVal = keys[(keys.indexOf(currentVal) + 1) % keys.length];
+
+        // Optimistic UI update in React (0 ms perceived latency)
+        setRows((prev) => prev.map((r) => (Number(r.id) === rowId ? { ...r, [col.name]: nextVal } : r)));
+
+        try {
+            const resp = await fetch(`${baseUrl}/${rowId}/inline`, {
+                method: 'PATCH',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-XSRF-TOKEN': getXsrfToken(),
+                },
+                body: JSON.stringify({ field: col.name, value: nextVal }),
+            });
+            if (resp.ok) {
+                const json = (await resp.json()) as { server_ms?: number };
+                setLastMetric({ label: 'Inline PATCH', ms: json.server_ms ?? 0 });
+            }
+        } catch {
+            // ignore network error in demo
+        }
+    }
+
+    function handleSearchSubmit(e: React.FormEvent) {
+        e.preventDefault();
+        visitWithParams({ search: searchText.trim(), page: 1 });
+    }
+
+    function toggleSort(col: string) {
+        const nextDir = query.sort === col && query.dir === 'asc' ? 'desc' : 'asc';
+        visitWithParams({ sort: col, dir: nextDir, page: 1 });
+    }
+
+    function openCreate() {
+        const defaults: Record<string, string | number> = {};
+        for (const f of schema.fields) {
+            defaults[f.name] = f.default !== undefined ? f.default : '';
+        }
+        setEditingId(null);
+        setFormValues(defaults);
+        setFormErrors({});
+        setDrawerOpen(true);
+    }
+
+    function openEdit(row: Record<string, unknown>) {
+        const vals: Record<string, string | number> = {};
+        for (const f of schema.fields) {
+            const raw = row[f.name];
+            vals[f.name] = raw === null || raw === undefined ? '' : (raw as string | number);
+        }
+        setEditingId(Number(row.id));
+        setFormValues(vals);
+        setFormErrors({});
+        setDrawerOpen(true);
+    }
+
+    function handleSave(e: React.FormEvent) {
+        e.preventDefault();
+        setSubmitting(true);
+        setFormErrors({});
+
+        const url = editingId ? `${baseUrl}/${editingId}` : baseUrl;
+        const method = editingId ? 'put' : 'post';
+
+        router[method](url, formValues, {
+            preserveScroll: true,
+            onSuccess: () => {
+                setDrawerOpen(false);
+                setSubmitting(false);
+            },
+            onError: (errors) => {
+                setFormErrors(errors as Record<string, string>);
+                setSubmitting(false);
+            },
+            onFinish: () => setSubmitting(false),
+        });
+    }
+
+    function handleDelete(id: number) {
+        if (!window.confirm(`Delete ${schema.singular_label} #${id}?`)) return;
+        router.delete(`${baseUrl}/${id}`, { preserveScroll: true });
+    }
+
+    function handleBulkDelete() {
+        if (selectedIds.length === 0) return;
+        if (!window.confirm(`Delete ${selectedIds.length} selected record(s)?`)) return;
+        router.post(
+            `${baseUrl}/bulk-delete`,
+            { ids: selectedIds },
+            {
+                preserveScroll: true,
+                onSuccess: () => setSelectedIds([]),
+            },
+        );
+    }
+
+    const allRowIds = records.map((r) => Number(r.id));
+    const allSelected = allRowIds.length > 0 && allRowIds.every((id) => selectedIds.includes(id));
+
+    return (
+        <>
+            <Head title={`${schema.label} — ${panelTitle}`} />
+            <div className="flex min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+                {/* Sidebar */}
+                <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex dark:border-slate-800 dark:bg-slate-900">
+                    <div className="flex h-16 items-center gap-2.5 border-b border-slate-200 px-5 dark:border-slate-800">
+                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-500 text-white shadow-sm">
+                            <Sparkles className="h-4 w-4" />
+                        </div>
+                        <div>
+                            <div className="text-sm font-bold tracking-tight">{panelTitle}</div>
+                            <div className="text-[11px] font-medium text-slate-500">Laravel Go + PostgreSQL</div>
+                        </div>
+                    </div>
+
+                    <nav className="flex-1 space-y-6 p-4">
+                        {navGroups.map(([group, items]) => (
+                            <div key={group}>
+                                <div className="mb-2 px-2.5 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+                                    {group}
+                                </div>
+                                <div className="space-y-1">
+                                    {items.map((item) => {
+                                        const active = item.slug === schema.slug;
+                                        return (
+                                            <Link
+                                                key={item.slug}
+                                                href={`${prefix}/${item.slug}`}
+                                                className={`flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+                                                    active
+                                                        ? 'bg-cyan-500/12 text-cyan-700 dark:text-cyan-300'
+                                                        : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                                                }`}
+                                            >
+                                                <span className="flex items-center gap-2.5">
+                                                    <NavIcon name={item.icon} />
+                                                    {item.label}
+                                                </span>
+                                                <span
+                                                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                                                        active
+                                                            ? 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300'
+                                                            : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                                                    }`}
+                                                >
+                                                    {item.count}
+                                                </span>
+                                            </Link>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        ))}
+                    </nav>
+
+                    <div className="border-t border-slate-200 p-4 text-xs text-slate-500 dark:border-slate-800">
+                        <div className="font-semibold text-slate-700 dark:text-slate-300">Asaka Admin Panel</div>
+                        <div className="mt-0.5">Built in Asaka, Japan</div>
+                    </div>
+                </aside>
+
+                {/* Main Content */}
+                <main className="flex-1">
+                    {/* Header */}
+                    <header className="sticky top-0 z-10 flex h-16 items-center justify-between border-b border-slate-200 bg-white/90 px-6 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
+                        <div className="flex items-center gap-3">
+                            <h1 className="text-xl font-bold tracking-tight">{schema.label}</h1>
+                            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                {meta.total.toLocaleString('en-US')} rows
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300">
+                                <Zap className="h-3.5 w-3.5" />
+                                {lastMetric.label}: {lastMetric.ms.toFixed(1)} ms
+                            </span>
+                        </div>
+                        <div className="flex items-center gap-2.5">
+                            <button
+                                type="button"
+                                onClick={toggleDarkMode}
+                                title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 shadow-xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                            >
+                                {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                            </button>
+                            <a
+                                href={`${baseUrl}/export.csv`}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                            >
+                                <Download className="h-4 w-4" />
+                                Export CSV
+                            </a>
+                            <button
+                                type="button"
+                                onClick={openCreate}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-cyan-500"
+                            >
+                                <Plus className="h-4 w-4" />
+                                New {schema.singular_label}
+                            </button>
+                        </div>
+                    </header>
+
+                    <div className="mx-auto max-w-7xl space-y-6 p-6">
+                        {/* Flash Toast */}
+                        {toast && (
+                            <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                <span className="flex items-center gap-2">
+                                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                                    {toast}
+                                </span>
+                                <button type="button" onClick={() => setToast(null)}>
+                                    <X className="h-4 w-4 opacity-60 hover:opacity-100" />
+                                </button>
+                            </div>
+                        )}
+
+                        {/* Stats Overview */}
+                        {stats.length > 0 && (
+                            <div className="grid gap-4 sm:grid-cols-3">
+                                {stats.map((st) => (
+                                    <div
+                                        key={st.label}
+                                        className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+                                    >
+                                        <div className="text-xs font-semibold text-slate-500">{st.label}</div>
+                                        <div
+                                            className={`mt-2 text-2xl font-extrabold tracking-tight ${
+                                                STAT_ACCENT[st.tone ?? 'default'] ?? STAT_ACCENT.default
+                                            }`}
+                                        >
+                                            {st.value}
+                                        </div>
+                                        {st.description && (
+                                            <div className="mt-1 text-xs text-slate-400">{st.description}</div>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {/* Table Card */}
+                        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                            {/* Toolbar */}
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                    <form onSubmit={handleSearchSubmit} className="relative">
+                                        <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+                                        <input
+                                            type="text"
+                                            value={searchText}
+                                            onChange={(e) => setSearchText(e.target.value)}
+                                            placeholder="Live search 10,000 rows..."
+                                            className="w-64 rounded-lg border border-slate-300 bg-slate-50 py-1.5 pr-3 pl-9 text-sm focus:border-cyan-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                        />
+                                    </form>
+
+                                    {schema.filters.map((f) => (
+                                        <select
+                                            key={f.name}
+                                            value={query.filters?.[f.name] ?? ''}
+                                            onChange={(e) =>
+                                                visitWithParams({ [`filter_${f.name}`]: e.target.value, page: 1 })
+                                            }
+                                            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                        >
+                                            <option value="">{f.label}: All</option>
+                                            {f.options.map((opt) => (
+                                                <option key={opt.value} value={opt.value}>
+                                                    {opt.label}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    ))}
+
+                                    <div className="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 p-0.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800">
+                                        {[25, 100, 500, 1000].map((n) => (
+                                            <button
+                                                key={n}
+                                                type="button"
+                                                onClick={() => visitWithParams({ per_page: n, page: 1 })}
+                                                className={`rounded-md px-2.5 py-1 transition ${
+                                                    meta.per_page === n
+                                                        ? 'bg-cyan-600 text-white shadow-xs'
+                                                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                                                }`}
+                                            >
+                                                {n}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                {selectedIds.length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={handleBulkDelete}
+                                        className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
+                                    >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                        Delete {selectedIds.length} selected
+                                    </button>
+                                )}
+                            </div>
+
+                            {/* Table */}
+                            <div className="overflow-x-auto">
+                                <table className="w-full border-collapse text-left text-sm">
+                                    <thead>
+                                        <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-800/50">
+                                            <th className="w-10 px-4 py-3">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={allSelected}
+                                                    onChange={(e) =>
+                                                        setSelectedIds(e.target.checked ? allRowIds : [])
+                                                    }
+                                                    className="h-4 w-4 rounded border-slate-300 text-cyan-600"
+                                                />
+                                            </th>
+                                            {schema.columns.map((col) => (
+                                                <th
+                                                    key={col.name}
+                                                    className={`px-4 py-3 ${col.align === 'right' ? 'text-right' : ''}`}
+                                                >
+                                                    {col.sortable ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => toggleSort(col.name)}
+                                                            className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white"
+                                                        >
+                                                            {col.label}
+                                                            {query.sort === col.name ? (
+                                                                query.dir === 'asc' ? (
+                                                                    <ArrowUp className="h-3.5 w-3.5 text-cyan-600" />
+                                                                ) : (
+                                                                    <ArrowDown className="h-3.5 w-3.5 text-cyan-600" />
+                                                                )
+                                                            ) : (
+                                                                <ArrowUpDown className="h-3.5 w-3.5 opacity-40" />
+                                                            )}
+                                                        </button>
+                                                    ) : (
+                                                        col.label
+                                                    )}
+                                                </th>
+                                            ))}
+                                            <th className="px-4 py-3 text-right">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                                        {rows.length === 0 ? (
+                                            <tr>
+                                                <td
+                                                    colSpan={schema.columns.length + 2}
+                                                    className="px-4 py-12 text-center text-slate-400"
+                                                >
+                                                    No matching records found.
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            rows.map((row) => {
+                                                const id = Number(row.id);
+                                                const checked = selectedIds.includes(id);
+                                                return (
+                                                    <tr
+                                                        key={id}
+                                                        onClick={() => openEdit(row)}
+                                                        className="cursor-pointer transition hover:bg-cyan-50/50 dark:hover:bg-slate-800/60"
+                                                    >
+                                                        <td
+                                                            className="px-4 py-3"
+                                                            onClick={(e) => e.stopPropagation()}
+                                                        >
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={checked}
+                                                                onChange={(e) =>
+                                                                    setSelectedIds((prev) =>
+                                                                        e.target.checked
+                                                                            ? [...prev, id]
+                                                                            : prev.filter((x) => x !== id),
+                                                                    )
+                                                                }
+                                                                className="h-4 w-4 rounded border-slate-300 text-cyan-600"
+                                                            />
+                                                        </td>
+                                                        {schema.columns.map((col) => {
+                                                            const val = row[col.name];
+                                                            if (col.type === 'badge') {
+                                                                const key = String(val ?? '');
+                                                                const color = col.colors?.[key] ?? 'default';
+                                                                const label = col.labels?.[key] ?? key;
+                                                                return (
+                                                                    <td key={col.name} className="px-4 py-3">
+                                                                        <button
+                                                                            type="button"
+                                                                            title="Click to cycle status inline (optimistic React + Go PATCH)"
+                                                                            onClick={(e) =>
+                                                                                cycleBadgeInline(e, id, col, key)
+                                                                            }
+                                                                            className={`inline-flex cursor-pointer rounded-full px-2.5 py-0.5 text-xs font-semibold transition hover:scale-105 ${
+                                                                                BADGE_CLASSES[color] ??
+                                                                                BADGE_CLASSES.default
+                                                                            }`}
+                                                                        >
+                                                                            {label}
+                                                                        </button>
+                                                                    </td>
+                                                                );
+                                                            }
+                                                            if (col.type === 'money') {
+                                                                return (
+                                                                    <td
+                                                                        key={col.name}
+                                                                        className="px-4 py-3 text-right font-mono font-semibold tabular-nums"
+                                                                    >
+                                                                        {formatMoney(val)}
+                                                                    </td>
+                                                                );
+                                                            }
+                                                            return (
+                                                                <td
+                                                                    key={col.name}
+                                                                    className={`px-4 py-3 font-medium text-slate-800 dark:text-slate-200 ${
+                                                                        col.type === 'date' || col.name === 'order_number'
+                                                                            ? 'whitespace-nowrap font-mono text-xs'
+                                                                            : ''
+                                                                    }`}
+                                                                >
+                                                                    {String(val ?? '')}
+                                                                </td>
+                                                            );
+                                                        })}
+                                                        <td
+                                                            className="px-4 py-3 text-right"
+                                                            onClick={(e) => e.stopPropagation()}
+                                                        >
+                                                            <div className="inline-flex items-center gap-1">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => openEdit(row)}
+                                                                    className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
+                                                                    title="Edit"
+                                                                >
+                                                                    <Pencil className="h-4 w-4" />
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleDelete(id)}
+                                                                    className="rounded-md p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950"
+                                                                    title="Delete"
+                                                                >
+                                                                    <Trash2 className="h-4 w-4" />
+                                                                </button>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            {/* Pagination */}
+                            <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slate-500 dark:border-slate-800">
+                                <div>
+                                    Showing {rows.length.toLocaleString('en-US')} of{' '}
+                                    {meta.total.toLocaleString('en-US')} rows (Page {meta.current_page} /{' '}
+                                    {meta.last_page})
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                    <button
+                                        type="button"
+                                        disabled={meta.current_page <= 1}
+                                        onClick={() => visitWithParams({ page: meta.current_page - 1 })}
+                                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-medium disabled:opacity-40 dark:border-slate-700"
+                                    >
+                                        <ChevronLeft className="h-3.5 w-3.5" /> Prev
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={meta.current_page >= meta.last_page}
+                                        onClick={() => visitWithParams({ page: meta.current_page + 1 })}
+                                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-medium disabled:opacity-40 dark:border-slate-700"
+                                    >
+                                        Next <ChevronRight className="h-3.5 w-3.5" />
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </main>
+            </div>
+
+            {/* Centered Create/Edit Modal */}
+            {drawerOpen && (
+                <div
+                    onClick={() => setDrawerOpen(false)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+                    >
+                        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 dark:border-slate-800">
+                            <h2 className="text-lg font-bold">
+                                {editingId
+                                    ? `Edit ${schema.singular_label} #${editingId}`
+                                    : `New ${schema.singular_label}`}
+                            </h2>
+                            <button
+                                type="button"
+                                onClick={() => setDrawerOpen(false)}
+                                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                            >
+                                <X className="h-5 w-5" />
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleSave} className="flex flex-1 flex-col overflow-y-auto p-6">
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                {schema.fields.map((f) => (
+                                    <div key={f.name} className={f.span_full ? 'sm:col-span-2' : ''}>
+                                        <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                            {f.label}
+                                            {f.required && <span className="ml-1 text-rose-500">*</span>}
+                                        </label>
+                                        {f.type === 'select' ? (
+                                            <select
+                                                value={String(formValues[f.name] ?? '')}
+                                                onChange={(e) =>
+                                                    setFormValues((prev) => ({ ...prev, [f.name]: e.target.value }))
+                                                }
+                                                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                            >
+                                                {(f.options ?? []).map((opt) => (
+                                                    <option key={opt.value} value={opt.value}>
+                                                        {opt.label}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        ) : f.type === 'textarea' ? (
+                                            <textarea
+                                                rows={3}
+                                                value={String(formValues[f.name] ?? '')}
+                                                placeholder={f.placeholder}
+                                                onChange={(e) =>
+                                                    setFormValues((prev) => ({ ...prev, [f.name]: e.target.value }))
+                                                }
+                                                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                            />
+                                        ) : (
+                                            <input
+                                                type={f.type}
+                                                required={f.required}
+                                                placeholder={f.placeholder}
+                                                value={String(formValues[f.name] ?? '')}
+                                                onChange={(e) =>
+                                                    setFormValues((prev) => ({ ...prev, [f.name]: e.target.value }))
+                                                }
+                                                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                            />
+                                        )}
+                                        {formErrors[f.name] && (
+                                            <p className="mt-1 text-xs text-rose-600">{formErrors[f.name]}</p>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+
+                            <div className="mt-6 flex items-center justify-end gap-2.5 border-t border-slate-200 pt-5 dark:border-slate-800">
+                                <button
+                                    type="button"
+                                    onClick={() => setDrawerOpen(false)}
+                                    className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={submitting}
+                                    className="rounded-lg bg-cyan-600 px-5 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
+                                >
+                                    {submitting ? 'Saving...' : 'Save Changes'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+        </>
+    );
+}

@@ -1,0 +1,451 @@
+package panel
+
+import (
+	"bytes"
+	"encoding/csv"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.laravel.com/db"
+	"go.laravel.com/inertia"
+	"go.laravel.com/web"
+)
+
+type ResourceSchema struct {
+	Slug          string   `json:"slug"`
+	Label         string   `json:"label"`
+	SingularLabel string   `json:"singular_label"`
+	Icon          string   `json:"icon"`
+	Group         string   `json:"group"`
+	Columns       []Column `json:"columns"`
+	Filters       []Filter `json:"filters"`
+	Fields        []Field  `json:"fields"`
+}
+
+func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
+	started := time.Now()
+	search := strings.TrimSpace(r.URL.Query().Get("search"))
+	sortCol := r.URL.Query().Get("sort")
+	sortDir := strings.ToLower(r.URL.Query().Get("dir"))
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	perPage, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
+	switch perPage {
+	case 25, 100, 500, 1000:
+	default:
+		perPage = res.PerPage
+		if perPage <= 0 {
+			perPage = 25
+		}
+	}
+
+	// Whitelist sort column
+	validSort := res.DefaultSort
+	if sortCol == "id" {
+		validSort = "id"
+	} else {
+		for _, c := range res.Columns {
+			if c.Sortable && c.Name == sortCol {
+				validSort = c.Name
+				break
+			}
+		}
+	}
+	if sortDir != "asc" && sortDir != "desc" {
+		sortDir = res.DefaultDir
+	}
+
+	activeFilters := make(map[string]string)
+	whereParts := []string{"1=1"}
+	args := []any{}
+	argIdx := 1
+
+	// Whitelist filters
+	for _, f := range res.Filters {
+		val := strings.TrimSpace(r.URL.Query().Get("filter_" + f.Name))
+		if val != "" {
+			activeFilters[f.Name] = val
+			whereParts = append(whereParts, fmt.Sprintf(`"%s" = $%d`, f.Name, argIdx))
+			args = append(args, val)
+			argIdx++
+		}
+	}
+
+	// Search across searchable columns (PostgreSQL ILIKE)
+	if search != "" {
+		var searchCols []string
+		for _, c := range res.Columns {
+			if c.Searchable {
+				searchCols = append(searchCols, fmt.Sprintf(`CAST("%s" AS TEXT) ILIKE $%d`, c.Name, argIdx))
+			}
+		}
+		if len(searchCols) > 0 {
+			whereParts = append(whereParts, "("+strings.Join(searchCols, " OR ")+")")
+			args = append(args, "%"+search+"%")
+			argIdx++
+		}
+	}
+
+	whereSQL := strings.Join(whereParts, " AND ")
+	conn := db.From(r)
+
+	var total int64
+	countSQL := fmt.Sprintf(`SELECT COUNT(*) FROM "%s" WHERE %s`, res.Table, whereSQL)
+	if err := conn.QueryRowContext(r, countSQL, args...).Scan(&total); err != nil {
+		return web.Fail(err)
+	}
+
+	selectCols := res.selectColumns()
+	offset := (page - 1) * perPage
+	querySQL := fmt.Sprintf(
+		`SELECT %s FROM "%s" WHERE %s ORDER BY "%s" %s, "id" DESC LIMIT $%d OFFSET $%d`,
+		strings.Join(selectCols, ", "), res.Table, whereSQL, validSort, strings.ToUpper(sortDir), argIdx, argIdx+1,
+	)
+	queryArgs := append(append([]any{}, args...), perPage, offset)
+
+	rows, err := queryRowsAsMaps(r, conn, querySQL, queryArgs...)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	var stats []StatCard
+	if res.Stats != nil {
+		if s, err := res.Stats(r); err == nil {
+			stats = s
+		}
+	}
+
+	lastPage := int((total + int64(perPage) - 1) / int64(perPage))
+	if lastPage < 1 {
+		lastPage = 1
+	}
+
+	nav := p.navigation(r)
+	serverMs := float64(time.Since(started).Microseconds()) / 1000.0
+
+	return inertia.Render("Admin/ResourceIndex", inertia.Props{
+		"panelTitle": p.Title,
+		"prefix":     p.Prefix,
+		"navigation": nav,
+		"schema": ResourceSchema{
+			Slug:          res.Slug,
+			Label:         res.Label,
+			SingularLabel: res.SingularLabel,
+			Icon:          res.Icon,
+			Group:         res.Group,
+			Columns:       res.Columns,
+			Filters:       res.Filters,
+			Fields:        res.Fields,
+		},
+		"stats":    stats,
+		"records":  rows,
+		"serverMs": serverMs,
+		"meta": map[string]any{
+			"total":        total,
+			"per_page":     perPage,
+			"current_page": page,
+			"last_page":    lastPage,
+		},
+		"query": map[string]any{
+			"search":   search,
+			"sort":     validSort,
+			"dir":      sortDir,
+			"per_page": perPage,
+			"filters":  activeFilters,
+		},
+		"flash": r.Session().Get("flash"),
+	})
+}
+
+func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
+	payload, err := readJSONBody(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	cols, placeholders, vals, fieldErrs := extractFieldValues(res, payload)
+	if len(fieldErrs) > 0 {
+		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	now := time.Now()
+	cols = append(cols, `"created_at"`, `"updated_at"`)
+	placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)+1), fmt.Sprintf("$%d", len(vals)+2))
+	vals = append(vals, now, now)
+
+	sqlStr := fmt.Sprintf(
+		`INSERT INTO "%s" (%s) VALUES (%s)`,
+		res.Table, strings.Join(cols, ", "), strings.Join(placeholders, ", "),
+	)
+	if _, err := db.From(r).ExecContext(r, sqlStr, vals...); err != nil {
+		return web.Fail(err)
+	}
+
+	r.Session().Flash("flash", fmt.Sprintf("Created %s successfully.", res.SingularLabel))
+	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+}
+
+func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	payload, err := readJSONBody(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	cols, _, vals, fieldErrs := extractFieldValues(res, payload)
+	if len(fieldErrs) > 0 {
+		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	setParts := make([]string, 0, len(cols)+1)
+	for i, col := range cols {
+		setParts = append(setParts, fmt.Sprintf("%s = $%d", col, i+1))
+	}
+	setParts = append(setParts, fmt.Sprintf(`"updated_at" = $%d`, len(vals)+1))
+	vals = append(vals, time.Now(), id)
+
+	sqlStr := fmt.Sprintf(
+		`UPDATE "%s" SET %s WHERE "id" = $%d`,
+		res.Table, strings.Join(setParts, ", "), len(vals),
+	)
+	if _, err := db.From(r).ExecContext(r, sqlStr, vals...); err != nil {
+		return web.Fail(err)
+	}
+
+	r.Session().Flash("flash", fmt.Sprintf("Updated %s #%d.", res.SingularLabel, id))
+	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+}
+
+func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response {
+	started := time.Now()
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	var body struct {
+		Field string `json:"field"`
+		Value string `json:"value"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		return web.Abort(http.StatusBadRequest)
+	}
+
+	// Whitelist editable field
+	allowed := false
+	for _, f := range res.Fields {
+		if f.Name == body.Field {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return web.Abort(http.StatusUnprocessableEntity)
+	}
+
+	sqlStr := fmt.Sprintf(`UPDATE "%s" SET "%s" = $1, "updated_at" = $2 WHERE "id" = $3`, res.Table, body.Field)
+	if _, err := db.From(r).ExecContext(r, sqlStr, body.Value, time.Now(), id); err != nil {
+		return web.Fail(err)
+	}
+
+	ms := float64(time.Since(started).Microseconds()) / 1000.0
+	return web.JSON(map[string]any{"ok": true, "server_ms": ms})
+}
+
+func (p *Panel) handleDestroy(r *web.Request, res *Resource) *web.Response {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	if _, err := db.From(r).ExecContext(r, fmt.Sprintf(`DELETE FROM "%s" WHERE "id" = $1`, res.Table), id); err != nil {
+		return web.Fail(err)
+	}
+
+	r.Session().Flash("flash", fmt.Sprintf("Deleted %s #%d.", res.SingularLabel, id))
+	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+}
+
+func (p *Panel) handleBulkDelete(r *web.Request, res *Resource) *web.Response {
+	var body struct {
+		IDs []int64 `json:"ids"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.IDs) == 0 {
+		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+	}
+
+	if len(body.IDs) > 50 {
+		r.Session().Flash("flash", "Demo guard: bulk delete is limited to 50 rows at once.")
+		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+	}
+
+	ph := make([]string, len(body.IDs))
+	args := make([]any, len(body.IDs))
+	for i, id := range body.IDs {
+		ph[i] = fmt.Sprintf("$%d", i+1)
+		args[i] = id
+	}
+	sqlStr := fmt.Sprintf(`DELETE FROM "%s" WHERE "id" IN (%s)`, res.Table, strings.Join(ph, ", "))
+	if _, err := db.From(r).ExecContext(r, sqlStr, args...); err != nil {
+		return web.Fail(err)
+	}
+
+	r.Session().Flash("flash", fmt.Sprintf("Deleted %d %s(s).", len(body.IDs), res.SingularLabel))
+	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+}
+
+func (p *Panel) handleExportCSV(r *web.Request, res *Resource) *web.Response {
+	selectCols := res.selectColumns()
+	sqlStr := fmt.Sprintf(`SELECT %s FROM "%s" ORDER BY "id" DESC LIMIT 5000`, strings.Join(selectCols, ", "), res.Table)
+	rows, err := queryRowsAsMaps(r, db.From(r), sqlStr)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	var buf bytes.Buffer
+	buf.WriteString("\xEF\xBB\xBF") // UTF-8 BOM for Excel
+	w := csv.NewWriter(&buf)
+
+	headers := make([]string, 0, len(res.Columns)+1)
+	headers = append(headers, "ID")
+	for _, c := range res.Columns {
+		headers = append(headers, c.Label)
+	}
+	_ = w.Write(headers)
+
+	for _, row := range rows {
+		line := make([]string, 0, len(res.Columns)+1)
+		line = append(line, fmt.Sprint(row["id"]))
+		for _, c := range res.Columns {
+			v := row[c.Name]
+			if v == nil {
+				line = append(line, "")
+			} else {
+				line = append(line, fmt.Sprint(v))
+			}
+		}
+		_ = w.Write(line)
+	}
+	w.Flush()
+
+	return web.Attachment(fmt.Sprintf("%s.csv", res.Slug), bytes.NewReader(buf.Bytes())).
+		WithHeader("Content-Type", "text/csv; charset=utf-8")
+}
+
+func (res *Resource) selectColumns() []string {
+	seen := map[string]bool{"id": true}
+	cols := []string{`"id"`}
+	for _, c := range res.Columns {
+		if !seen[c.Name] {
+			seen[c.Name] = true
+			cols = append(cols, fmt.Sprintf(`"%s"`, c.Name))
+		}
+	}
+	for _, f := range res.Fields {
+		if !seen[f.Name] {
+			seen[f.Name] = true
+			cols = append(cols, fmt.Sprintf(`"%s"`, f.Name))
+		}
+	}
+	return cols
+}
+
+func readJSONBody(r *web.Request) (map[string]any, error) {
+	var data map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+func extractFieldValues(res *Resource, payload map[string]any) ([]string, []string, []any, map[string]string) {
+	cols := make([]string, 0, len(res.Fields))
+	placeholders := make([]string, 0, len(res.Fields))
+	vals := make([]any, 0, len(res.Fields))
+	errs := make(map[string]string)
+
+	for _, f := range res.Fields {
+		raw := payload[f.Name]
+		strVal := strings.TrimSpace(fmt.Sprint(raw))
+		if raw == nil {
+			strVal = ""
+		}
+
+		if f.Required && strVal == "" {
+			errs[f.Name] = fmt.Sprintf("%s is required.", f.Label)
+			continue
+		}
+
+		var val any = strVal
+		if f.Type == "number" {
+			if strVal == "" {
+				val = int64(0)
+			} else {
+				n, err := strconv.ParseInt(strVal, 10, 64)
+				if err != nil {
+					if fl, err2 := strconv.ParseFloat(strVal, 64); err2 == nil {
+						val = int64(fl)
+					} else {
+						errs[f.Name] = fmt.Sprintf("%s must be a valid number.", f.Label)
+						continue
+					}
+				} else {
+					val = n
+				}
+			}
+		}
+
+		cols = append(cols, fmt.Sprintf(`"%s"`, f.Name))
+		vals = append(vals, val)
+		placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)))
+	}
+	return cols, placeholders, vals, errs
+}
+
+func queryRowsAsMaps(r *web.Request, conn *db.DB, query string, args ...any) ([]map[string]any, error) {
+	sqlRows, err := conn.QueryContext(r, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer sqlRows.Close()
+
+	colNames, err := sqlRows.Columns()
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]map[string]any, 0)
+	for sqlRows.Next() {
+		rawVals := make([]any, len(colNames))
+		ptrs := make([]any, len(colNames))
+		for i := range rawVals {
+			ptrs[i] = &rawVals[i]
+		}
+		if err := sqlRows.Scan(ptrs...); err != nil {
+			return nil, err
+		}
+		m := make(map[string]any, len(colNames))
+		for i, name := range colNames {
+			switch v := rawVals[i].(type) {
+			case []byte:
+				m[name] = string(v)
+			case time.Time:
+				m[name] = v.Format("2006-01-02")
+			default:
+				m[name] = v
+			}
+		}
+		out = append(out, m)
+	}
+	return out, sqlRows.Err()
+}
