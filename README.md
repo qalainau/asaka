@@ -134,11 +134,13 @@ go run github.com/qalainau/asaka/cmd/asaka make:relation-manager Customer Order
 go run . asaka:doctor
 ```
 
-### B. Run the standalone 10,000-row demo locally
+### B. Try the standalone 10,000-row demo locally
+
+The full runnable demo application (10,000 PostgreSQL rows, Dashboard, Orders, Customers, Activity Logs, CSV/PDF exports, SSE notifications, and Playwright E2E suite) lives in its own repository: **[qalainau/asaka-demo](https://github.com/qalainau/asaka-demo)**.
 
 ```bash
-git clone https://github.com/qalainau/asaka.git
-cd asaka
+git clone https://github.com/qalainau/asaka-demo.git
+cd asaka-demo
 cp .env.example .env
 # Point DATABASE_URL in .env to your PostgreSQL database
 
@@ -147,30 +149,24 @@ go run . migrate --seed
 go run .
 ```
 
-Open `http://127.0.0.1:8080/admin`.
+Open `http://127.0.0.1:8000/admin`.
 
 ## Testing
 
 ```bash
-# Go unit tests, asakatest helpers, embedded stub byte-parity, and feature tests
-go test ./...
-
-# Frontend typecheck & production build
-npm run types:check && npm run build
-
-# Playwright E2E smoke tests against a running app (defaults to http://127.0.0.1:8000)
-E2E_BASE_URL=http://127.0.0.1:8000 npm run test:e2e
+# Go unit tests, asakatest helpers, CLI tests, and embedded stub verification
+go test -race ./...
 ```
 
 Use `github.com/qalainau/asaka/asaka/asakatest` to assert panel registration, route wiring, and policy enforcement in Go tests without booting a full server.
 
 ## Project Structure
 
-- `asaka/` — Core server-driven panel package (schema, CRUD/JOIN/inline handlers, global search, dashboard metrics, policy/guard, multi-tenant scoping, unit tests) and `asaka/stubs/` (embedded React UI stubs).
-- `cmd/asaka/` — CLI installer (`go run github.com/qalainau/asaka/cmd/asaka install`).
-- `admin/resources.go` — Example `Orders`, `Customers`, and `ActivityLogs` resource declarations.
-- `resources/js/` — Generic `pages/Admin/Dashboard.tsx`, `pages/Admin/ResourceIndex.tsx`, `components/GlobalSearchModal.tsx`, `components/SchemaRenderer.tsx`, and `lib/i18n.ts`.
-- `database/migrations/` & `database/seeders/` — PostgreSQL schema and 10,000-row seeder.
+- `asaka/` — Core server-driven panel package (schema, CRUD/JOIN/inline handlers, global search, dashboard metrics, policy/guard, RBAC, multi-tenant scoping, native PDF/CSV exports, SSE notifications, unit tests).
+- `asaka/asakatest/` — Testing helpers for asserting panel registration, routes, and policies.
+- `asaka/stubs/` — Embedded React/TypeScript UI stubs installed by `cmd/asaka install`.
+- `cmd/asaka/` — CLI installer & code generators (`install`, `make:resource`, `make:page`, `make:widget`, `make:relation-manager`).
+- `.agents/skills/asaka/` — Official Agent Skill for AI coding assistants.
 
 ## License
 
