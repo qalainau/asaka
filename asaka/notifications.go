@@ -112,26 +112,40 @@ func (n *Notification) Send(r *web.Request) {
 	}
 }
 
-var notificationsTableOnce sync.Once
+var (
+	notificationsTableMu    sync.Mutex
+	notificationsTableReady bool
+)
 
 func ensureNotificationsTable(ctx context.Context, conn *db.DB) error {
-	var initErr error
-	notificationsTableOnce.Do(func() {
-		_, initErr = conn.ExecContext(ctx, `
-			CREATE TABLE IF NOT EXISTS "asaka_notifications" (
-				"id" BIGSERIAL PRIMARY KEY,
-				"recipient_id" TEXT NOT NULL DEFAULT '',
-				"title" TEXT NOT NULL,
-				"body" TEXT NOT NULL DEFAULT '',
-				"tone" TEXT NOT NULL DEFAULT 'info',
-				"icon" TEXT NOT NULL DEFAULT '',
-				"actions_json" JSONB NOT NULL DEFAULT '[]'::jsonb,
-				"read_at" TIMESTAMPTZ NULL,
-				"created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW()
-			)
-		`)
-	})
-	return initErr
+	notificationsTableMu.Lock()
+	defer notificationsTableMu.Unlock()
+	if notificationsTableReady {
+		return nil
+	}
+	if _, err := conn.ExecContext(ctx, `
+		CREATE TABLE IF NOT EXISTS "asaka_notifications" (
+			"id" BIGSERIAL PRIMARY KEY,
+			"recipient_id" TEXT NOT NULL DEFAULT '',
+			"title" TEXT NOT NULL,
+			"body" TEXT NOT NULL DEFAULT '',
+			"tone" TEXT NOT NULL DEFAULT 'info',
+			"icon" TEXT NOT NULL DEFAULT '',
+			"actions_json" JSONB NOT NULL DEFAULT '[]'::jsonb,
+			"read_at" TIMESTAMPTZ NULL,
+			"created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)
+	`); err != nil {
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, `
+		CREATE INDEX IF NOT EXISTS "idx_asaka_notifications_recipient_read"
+		ON "asaka_notifications" ("recipient_id", "read_at", "id" DESC)
+	`); err != nil {
+		return err
+	}
+	notificationsTableReady = true
+	return nil
 }
 
 // SendToDatabase persists this notification to the asaka_notifications table.

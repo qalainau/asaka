@@ -181,6 +181,8 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 
 	whereSQL := strings.Join(whereParts, " AND ")
 	conn := db.From(r)
+	qctx, cancel := p.queryCtx(r)
+	defer cancel()
 
 	var total int64
 	countJoinSQL := ""
@@ -188,7 +190,7 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		countJoinSQL = joinSQL
 	}
 	countSQL := fmt.Sprintf(`SELECT COUNT(*) FROM "%s" AS base%s WHERE %s`, res.Table, countJoinSQL, whereSQL)
-	if err := conn.QueryRowContext(r, countSQL, args...).Scan(&total); err != nil {
+	if err := conn.QueryRowContext(qctx, countSQL, args...).Scan(&total); err != nil {
 		return web.Fail(err)
 	}
 
@@ -225,7 +227,7 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		for i := range vals {
 			ptrs[i] = &vals[i]
 		}
-		if err := conn.QueryRowContext(r, sumSQL, args...).Scan(ptrs...); err == nil {
+		if err := conn.QueryRowContext(qctx, sumSQL, args...).Scan(ptrs...); err == nil {
 			rangeMins := map[string]float64{}
 			for i, t := range sumTargets {
 				switch t.kind {
@@ -258,7 +260,7 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	)
 	queryArgs := append(append([]any{}, args...), perPage, offset)
 
-	rows, err := queryRowsAsMaps(r, conn, querySQL, queryArgs...)
+	rows, err := queryRowsAsMaps(qctx, conn, querySQL, queryArgs...)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -271,7 +273,12 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		}
 	}
 
-	relationOptions := p.loadRelationOptions(r, conn, res)
+	var relationOptions map[string][]Option
+	if res.PageMode == "page" {
+		relationOptions = make(map[string][]Option)
+	} else {
+		relationOptions = p.loadRelationOptions(r, conn, res)
+	}
 	resolvedTabs := p.resolveTableTabs(r, conn, res)
 
 	var stats []StatCard
@@ -891,48 +898,74 @@ func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
 	imported := 0
 	skipped := parseSkipped
 
-	for _, payload := range parsedRows {
-		cols, placeholders, vals, fieldErrs := extractFieldValues(res, payload)
-		if len(fieldErrs) > 0 {
-			skipped++
-			continue
+	if len(parsedRows) > 0 {
+		tx, err := conn.Begin(r)
+		if err != nil {
+			return web.Fail(err)
 		}
+		committed := false
+		defer func() {
+			if !committed {
+				_ = tx.Rollback(r)
+			}
+		}()
 
-		if uniqueErrs, err := p.checkUniqueFields(r, conn, res, cols, vals, 0); err != nil || len(uniqueErrs) > 0 {
-			skipped++
-			continue
-		}
+		for _, payload := range parsedRows {
+			cols, placeholders, vals, fieldErrs := extractFieldValues(res, payload)
+			if len(fieldErrs) > 0 {
+				skipped++
+				continue
+			}
 
-		if tCol, tVal, ok := p.tenantScope(r, res); ok {
-			quotedTenant := fmt.Sprintf(`"%s"`, tCol)
-			hasTenantCol := false
-			for _, c := range cols {
-				if c == quotedTenant {
-					hasTenantCol = true
-					break
+			if uniqueErrs, err := p.checkUniqueFields(r, tx, res, cols, vals, 0); err != nil || len(uniqueErrs) > 0 {
+				skipped++
+				continue
+			}
+
+			if tCol, tVal, ok := p.tenantScope(r, res); ok {
+				quotedTenant := fmt.Sprintf(`"%s"`, tCol)
+				hasTenantCol := false
+				for _, c := range cols {
+					if c == quotedTenant {
+						hasTenantCol = true
+						break
+					}
+				}
+				if !hasTenantCol {
+					cols = append(cols, quotedTenant)
+					vals = append(vals, tVal)
+					placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)))
 				}
 			}
-			if !hasTenantCol {
-				cols = append(cols, quotedTenant)
-				vals = append(vals, tVal)
-				placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)))
+
+			now := time.Now()
+			cols = append(cols, `"created_at"`, `"updated_at"`)
+			placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)+1), fmt.Sprintf("$%d", len(vals)+2))
+			vals = append(vals, now, now)
+
+			sqlStr := fmt.Sprintf(
+				`INSERT INTO "%s" (%s) VALUES (%s)`,
+				res.Table, strings.Join(cols, ", "), strings.Join(placeholders, ", "),
+			)
+			sp, err := tx.Begin(r)
+			if err != nil {
+				return web.Fail(err)
 			}
+			if _, err := sp.ExecContext(r, sqlStr, vals...); err != nil {
+				_ = sp.Rollback(r)
+				skipped++
+				continue
+			}
+			if err := sp.Commit(r); err != nil {
+				return web.Fail(err)
+			}
+			imported++
 		}
 
-		now := time.Now()
-		cols = append(cols, `"created_at"`, `"updated_at"`)
-		placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)+1), fmt.Sprintf("$%d", len(vals)+2))
-		vals = append(vals, now, now)
-
-		sqlStr := fmt.Sprintf(
-			`INSERT INTO "%s" (%s) VALUES (%s)`,
-			res.Table, strings.Join(cols, ", "), strings.Join(placeholders, ", "),
-		)
-		if _, err := conn.ExecContext(r, sqlStr, vals...); err != nil {
-			skipped++
-			continue
+		if err := tx.Commit(r); err != nil {
+			return web.Fail(err)
 		}
-		imported++
+		committed = true
 	}
 
 	msg := fmt.Sprintf("Imported %d rows (%d skipped)", imported, skipped)
@@ -1178,7 +1211,9 @@ func (p *Panel) handleExportCSV(r *web.Request, res *Resource) *web.Response {
 
 	whereClause := " WHERE " + strings.Join(whereParts, " AND ")
 	sqlStr := fmt.Sprintf(`SELECT %s FROM %s AS base%s%s ORDER BY base."id" DESC LIMIT 5000`, strings.Join(selectCols, ", "), quoteIdent(res.Table), joinSQL, whereClause)
-	rows, err := queryRowsAsMaps(r, db.From(r), sqlStr, args...)
+	qctx, cancel := p.queryCtx(r)
+	defer cancel()
+	rows, err := queryRowsAsMaps(qctx, db.From(r), sqlStr, args...)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -1241,8 +1276,10 @@ func (res *Resource) selectColumnsAliased(joins []relationJoin) []string {
 
 func (p *Panel) loadRelationOptions(r *web.Request, conn *db.DB, res *Resource) map[string][]Option {
 	out := make(map[string][]Option)
+	qctx, cancel := p.queryCtx(r)
+	defer cancel()
 	for _, f := range res.EffectiveFields() {
-		if f.RelationTable == "" || f.RelationLabelCol == "" {
+		if f.RelationTable == "" || f.RelationLabelCol == "" || f.AsyncSearch {
 			continue
 		}
 		whereParts, args, _ := p.appendTenantWhere(r, res, "", nil, nil, 1)
@@ -1251,7 +1288,7 @@ func (p *Panel) loadRelationOptions(r *web.Request, conn *db.DB, res *Resource) 
 			whereClause = " WHERE " + strings.Join(whereParts, " AND ")
 		}
 		q := fmt.Sprintf(`SELECT "id", %s FROM %s%s ORDER BY %s ASC LIMIT 500`, quoteIdent(f.RelationLabelCol), quoteIdent(f.RelationTable), whereClause, quoteIdent(f.RelationLabelCol))
-		sqlRows, err := conn.QueryContext(r, q, args...)
+		sqlRows, err := conn.QueryContext(qctx, q, args...)
 		if err != nil {
 			continue
 		}
@@ -1829,8 +1866,8 @@ func (p *Panel) checkUniqueFields(ctx context.Context, conn *db.DB, res *Resourc
 	return errs, nil
 }
 
-func queryRowsAsMaps(r *web.Request, conn *db.DB, query string, args ...any) ([]map[string]any, error) {
-	sqlRows, err := conn.QueryContext(r, query, args...)
+func queryRowsAsMaps(ctx context.Context, conn *db.DB, query string, args ...any) ([]map[string]any, error) {
+	sqlRows, err := conn.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1932,6 +1969,8 @@ func (p *Panel) handleGlobalSearch(r *web.Request) *web.Response {
 
 	if q != "" {
 		conn := db.From(r)
+		qctx, cancel := p.queryCtx(r)
+		defer cancel()
 		pattern := "%" + q + "%"
 
 		for _, res := range p.Resources {
@@ -1968,7 +2007,7 @@ func (p *Panel) handleGlobalSearch(r *web.Request) *web.Response {
 				`SELECT %s FROM "%s" AS base%s WHERE %s ORDER BY base."id" DESC LIMIT 5`,
 				strings.Join(selectCols, ", "), res.Table, joinSQL, strings.Join(whereParts, " AND "),
 			)
-			rows, err := queryRowsAsMaps(r, conn, querySQL, args...)
+			rows, err := queryRowsAsMaps(qctx, conn, querySQL, args...)
 			if err != nil || len(rows) == 0 {
 				continue
 			}
@@ -2048,11 +2087,13 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 	started := time.Now()
 	conn := db.From(r)
 	nav := p.navigation(r)
+	qctx, cancel := p.queryCtx(r)
+	defer cancel()
 
 	var hasDemoTables bool
 	if conn != nil {
 		_ = conn.QueryRowContext(
-			r,
+			qctx,
 			`SELECT to_regclass('public.orders') IS NOT NULL AND to_regclass('public.customers') IS NOT NULL`,
 		).Scan(&hasDemoTables)
 	}
@@ -2065,8 +2106,8 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 	if hasDemoTables {
 		// 1. KPI aggregates
 		var activeOrders, totalPipeline, enterpriseCustomers int64
-		_ = conn.QueryRowContext(r, `SELECT COUNT(*), COALESCE(SUM("amount"), 0) FROM "orders" WHERE "status" != 'cancelled'`).Scan(&activeOrders, &totalPipeline)
-		_ = conn.QueryRowContext(r, `SELECT COUNT(*) FROM "customers" WHERE "rank" = 'vip'`).Scan(&enterpriseCustomers)
+		_ = conn.QueryRowContext(qctx, `SELECT COUNT(*), COALESCE(SUM("amount"), 0) FROM "orders" WHERE "status" != 'cancelled'`).Scan(&activeOrders, &totalPipeline)
+		_ = conn.QueryRowContext(qctx, `SELECT COUNT(*) FROM "customers" WHERE "rank" = 'vip'`).Scan(&enterpriseCustomers)
 
 		var avgOrderValue int64
 		if activeOrders > 0 {
@@ -2114,7 +2155,7 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 		statusOrder := []string{"pending", "processing", "shipped", "completed", "cancelled"}
 		statusCounts := make(map[string]StatusBreakdownItem)
 
-		if sbRows, err := conn.QueryContext(r, `SELECT "status", COUNT(*), COALESCE(SUM("amount"), 0) FROM "orders" GROUP BY "status"`); err == nil {
+		if sbRows, err := conn.QueryContext(qctx, `SELECT "status", COUNT(*), COALESCE(SUM("amount"), 0) FROM "orders" GROUP BY "status"`); err == nil {
 			for sbRows.Next() {
 				var st string
 				var cnt, amt int64
@@ -2171,7 +2212,7 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 			ORDER BY revenue DESC, c."id" ASC
 			LIMIT 6
 		`
-		if tcRows, err := conn.QueryContext(r, topSQL); err == nil {
+		if tcRows, err := conn.QueryContext(qctx, topSQL); err == nil {
 			for tcRows.Next() {
 				var item TopCustomerItem
 				if err := tcRows.Scan(&item.ID, &item.CompanyName, &item.OrderCount, &item.Revenue); err == nil {
@@ -2191,7 +2232,7 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 			ORDER BY o."id" DESC
 			LIMIT 8
 		`
-		if roRows, err := conn.QueryContext(r, recentSQL); err == nil {
+		if roRows, err := conn.QueryContext(qctx, recentSQL); err == nil {
 			for roRows.Next() {
 				var item RecentOrderItem
 				if err := roRows.Scan(&item.ID, &item.OrderNumber, &item.CustomerName, &item.ItemSummary, &item.Status, &item.Amount, &item.DueDate); err == nil {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"go.laravel.com/db"
 	"go.laravel.com/routing"
@@ -42,7 +43,10 @@ type Panel struct {
 	TenantResolver        func(context.Context) (any, bool)
 	NotificationRecipient func(*web.Request) string
 	EnableActivityLog     bool
+	QueryTimeout          time.Duration
 }
+
+const defaultQueryTimeout = 10 * time.Second
 
 func New(title, prefix string) *Panel {
 	return &Panel{
@@ -51,6 +55,7 @@ func New(title, prefix string) *Panel {
 		Prefix:               prefix,
 		PrimaryColor:         "cyan",
 		CollapsibleNavGroups: true,
+		QueryTimeout:         defaultQueryTimeout,
 	}
 }
 
@@ -95,6 +100,22 @@ func (p *Panel) WithTenancy(tenantCol string, cfg TenantConfig) *Panel {
 func (p *Panel) WithSiblingPanels(links ...PanelLink) *Panel {
 	p.SiblingPanels = append(p.SiblingPanels, links...)
 	return p
+}
+
+func (p *Panel) WithQueryTimeout(d time.Duration) *Panel {
+	p.QueryTimeout = d
+	return p
+}
+
+func (p *Panel) queryCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	d := p.QueryTimeout
+	if d <= 0 {
+		d = defaultQueryTimeout
+	}
+	return context.WithTimeout(ctx, d)
 }
 
 func (p *Panel) Register(resources ...*Resource) *Panel {
@@ -347,18 +368,37 @@ func (p *Panel) Navigation(ctx context.Context) []NavItem {
 func (p *Panel) navigation(ctx context.Context) []NavItem {
 	items := make([]NavItem, 0, len(p.Resources)+len(p.Pages))
 	conn := db.From(ctx)
-	for _, res := range p.Resources {
-		var cnt int64
-		whereParts := []string{"1=1"}
-		args := []any{}
-		if res.SoftDeletes {
-			whereParts = append(whereParts, `"deleted_at" IS NULL`)
+	counts := make([]int64, len(p.Resources))
+	if conn != nil && len(p.Resources) > 0 {
+		subqueries := make([]string, 0, len(p.Resources))
+		args := make([]any, 0, len(p.Resources))
+		argIdx := 1
+		for i, res := range p.Resources {
+			whereParts := []string{"1=1"}
+			if res.SoftDeletes {
+				whereParts = append(whereParts, `"deleted_at" IS NULL`)
+			}
+			whereParts, args, argIdx = p.appendTenantWhere(ctx, res, "", whereParts, args, argIdx)
+			subqueries = append(subqueries, fmt.Sprintf(
+				`SELECT %d AS idx, COUNT(*) AS cnt FROM %s WHERE %s`,
+				i, quoteIdent(res.Table), strings.Join(whereParts, " AND "),
+			))
 		}
-		whereParts, args, _ = p.appendTenantWhere(ctx, res, "", whereParts, args, 1)
-		q := fmt.Sprintf(`SELECT COUNT(*) FROM "%s" WHERE %s`, res.Table, strings.Join(whereParts, " AND "))
-		if conn != nil {
-			_ = conn.QueryRowContext(ctx, q, args...).Scan(&cnt)
+		q := fmt.Sprintf(`SELECT idx, cnt FROM (%s) AS nav_counts`, strings.Join(subqueries, " UNION ALL "))
+		qctx, cancel := p.queryCtx(ctx)
+		defer cancel()
+		if rows, err := conn.QueryContext(qctx, q, args...); err == nil {
+			for rows.Next() {
+				var idx int
+				var cnt int64
+				if err := rows.Scan(&idx, &cnt); err == nil && idx >= 0 && idx < len(counts) {
+					counts[idx] = cnt
+				}
+			}
+			_ = rows.Close()
 		}
+	}
+	for i, res := range p.Resources {
 		var badge, badgeColor string
 		if res.NavigationBadge != nil {
 			badge, badgeColor = res.NavigationBadge(ctx)
@@ -368,7 +408,7 @@ func (p *Panel) navigation(ctx context.Context) []NavItem {
 			Label:      res.Label,
 			Icon:       res.Icon,
 			Group:      res.Group,
-			Count:      cnt,
+			Count:      counts[i],
 			Badge:      badge,
 			BadgeColor: badgeColor,
 			Sort:       res.NavigationSort,

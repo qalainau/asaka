@@ -18,24 +18,47 @@ func (p *Panel) resolveTableTabs(r *web.Request, conn *db.DB, res *Resource) []T
 		return nil
 	}
 	out := make([]TableTab, len(res.Tabs))
+	copy(out, res.Tabs)
+	if conn == nil {
+		return out
+	}
+
+	whereParts := []string{"1=1"}
+	args := []any{}
+	argIdx := 1
+	if res.SoftDeletes {
+		whereParts = append(whereParts, `base."deleted_at" IS NULL`)
+	}
+	whereParts, args, argIdx = p.appendTenantWhere(r, res, "base", whereParts, args, argIdx)
+
+	selectExprs := make([]string, len(res.Tabs))
 	for i, tab := range res.Tabs {
-		out[i] = tab
-		whereParts := []string{"1=1"}
-		args := []any{}
-		argIdx := 1
-		if res.SoftDeletes {
-			whereParts = append(whereParts, `base."deleted_at" IS NULL`)
+		if strings.TrimSpace(tab.WhereSQL) == "" {
+			selectExprs[i] = `COUNT(*)`
+			continue
 		}
-		whereParts, args, argIdx = p.appendTenantWhere(r, res, "base", whereParts, args, argIdx)
-		if strings.TrimSpace(tab.WhereSQL) != "" {
-			rebased := rebaseSQLPlaceholders(tab.WhereSQL, argIdx)
-			whereParts = append(whereParts, "("+rebased+")")
-			args = append(args, tab.WhereArgs...)
+		rebased := rebaseSQLPlaceholders(tab.WhereSQL, argIdx)
+		selectExprs[i] = fmt.Sprintf(`COUNT(*) FILTER (WHERE %s)`, rebased)
+		args = append(args, tab.WhereArgs...)
+		argIdx += len(tab.WhereArgs)
+	}
+
+	q := fmt.Sprintf(
+		`SELECT %s FROM %s AS base WHERE %s`,
+		strings.Join(selectExprs, ", "), quoteIdent(res.Table), strings.Join(whereParts, " AND "),
+	)
+	counts := make([]int64, len(res.Tabs))
+	ptrs := make([]any, len(res.Tabs))
+	for i := range counts {
+		ptrs[i] = &counts[i]
+	}
+
+	qctx, cancel := p.queryCtx(r)
+	defer cancel()
+	if err := conn.QueryRowContext(qctx, q, args...).Scan(ptrs...); err == nil {
+		for i := range out {
+			out[i].Count = counts[i]
 		}
-		var cnt int64
-		q := fmt.Sprintf(`SELECT COUNT(*) FROM "%s" AS base WHERE %s`, res.Table, strings.Join(whereParts, " AND "))
-		_ = conn.QueryRowContext(r, q, args...).Scan(&cnt)
-		out[i].Count = cnt
 	}
 	return out
 }
@@ -135,18 +158,47 @@ func (p *Panel) handleReorder(r *web.Request, res *Resource) *web.Response {
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.IDs) == 0 {
 		return web.JSON(map[string]any{"error": "ids required"}).WithStatus(http.StatusBadRequest)
 	}
+	if len(body.IDs) > 500 {
+		return web.JSON(map[string]any{"error": "too many ids (max 500)"}).WithStatus(http.StatusBadRequest)
+	}
 
 	conn := db.From(r)
-	now := time.Now()
-	for idx, id := range body.IDs {
-		whereParts := []string{`"id" = $3`}
-		args := []any{idx + 1, now, id}
-		whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 4)
-		q := fmt.Sprintf(`UPDATE "%s" SET "%s" = $1, "updated_at" = $2 WHERE %s`, res.Table, res.ReorderColumn, strings.Join(whereParts, " AND "))
-		if _, err := conn.ExecContext(r, q, args...); err != nil {
-			return web.Fail(err)
-		}
+	tx, err := conn.Begin(r)
+	if err != nil {
+		return web.Fail(err)
 	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback(r)
+		}
+	}()
+
+	idParts := make([]string, len(body.IDs))
+	ordParts := make([]string, len(body.IDs))
+	for idx, id := range body.IDs {
+		idParts[idx] = strconv.FormatInt(id, 10)
+		ordParts[idx] = strconv.Itoa(idx + 1)
+	}
+	idsArray := "{" + strings.Join(idParts, ",") + "}"
+	ordsArray := "{" + strings.Join(ordParts, ",") + "}"
+
+	now := time.Now()
+	whereParts := []string{`t."id" = v.id`}
+	args := []any{now, idsArray, ordsArray}
+	whereParts, args, _ = p.appendTenantWhere(r, res, "t", whereParts, args, 4)
+
+	q := fmt.Sprintf(
+		`UPDATE %s AS t SET %s = v.ord, "updated_at" = $1 FROM (SELECT unnest($2::bigint[]) AS id, unnest($3::int[]) AS ord) AS v WHERE %s`,
+		quoteIdent(res.Table), quoteIdent(res.ReorderColumn), strings.Join(whereParts, " AND "),
+	)
+	if _, err := tx.ExecContext(r, q, args...); err != nil {
+		return web.Fail(err)
+	}
+	if err := tx.Commit(r); err != nil {
+		return web.Fail(err)
+	}
+	committed = true
 
 	p.recordActivity(r, res.Slug, nil, "reordered", fmt.Sprintf("Reordered %d %s", len(body.IDs), res.Label))
 	return web.JSON(map[string]any{"ok": true, "count": len(body.IDs)})
