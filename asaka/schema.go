@@ -849,7 +849,8 @@ type Resource struct {
 	DefaultSort     string
 	DefaultDir      string // asc or desc
 	PerPage         int
-	PageMode        string // modal (default), page, slideover
+	PaginationMode  PaginationMode // offset (default), simple, cursor
+	PageMode        string         // modal (default), page, slideover
 	HasViewPage     bool
 	SoftDeletes     bool
 	ReorderColumn   string

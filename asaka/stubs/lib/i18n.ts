@@ -1,10 +1,48 @@
 import { useCallback, useEffect, useState } from 'react';
 
-export type Lang = 'en' | 'ja';
+export type Lang = string;
 
 const STORAGE_KEY = 'asaka_lang';
+const I18N_EVENT = 'asaka:i18n-updated';
 
-const MESSAGES: Record<Lang, Record<string, string>> = {
+const RTL_LOCALES = new Set(['ar', 'he', 'fa', 'ur']);
+
+export function isRTLLocale(locale: string): boolean {
+    return RTL_LOCALES.has(locale.toLowerCase().split('-')[0]);
+}
+
+export type PanelI18nConfig = {
+    locale?: string;
+    available_locales?: string[];
+    translations?: Record<string, Record<string, string>>;
+    label_translations?: Record<string, Record<string, string>>;
+};
+
+let customMessages: Record<string, Record<string, string>> = {};
+let customLabels: Record<string, Record<string, string>> = {};
+let panelDefaultLocale = 'en';
+let panelAvailableLocales: string[] = ['en', 'ja'];
+
+export function registerPanelI18n(cfg?: PanelI18nConfig | null) {
+    if (!cfg) return;
+    if (cfg.locale) {
+        panelDefaultLocale = cfg.locale.toLowerCase();
+    }
+    if (Array.isArray(cfg.available_locales) && cfg.available_locales.length > 0) {
+        panelAvailableLocales = cfg.available_locales.map((l) => l.toLowerCase());
+    }
+    if (cfg.translations) {
+        customMessages = cfg.translations;
+    }
+    if (cfg.label_translations) {
+        customLabels = cfg.label_translations;
+    }
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(I18N_EVENT));
+    }
+}
+
+const MESSAGES: Record<string, Record<string, string>> = {
     en: {
         overview: 'Overview',
         dashboard: 'Dashboard',
@@ -45,6 +83,8 @@ const MESSAGES: Record<Lang, Record<string, string>> = {
         actions: 'Actions',
         noMatchingRecords: 'No matching records found.',
         showingPagination: 'Showing {shown} of {total} rows (Page {page} / {lastPage})',
+        showingSimplePagination: 'Showing {shown} rows (Page {page})',
+        showingCursorPagination: 'Showing {shown} rows (Cursor pagination)',
         prev: 'Prev',
         next: 'Next',
         cancel: 'Cancel',
@@ -128,6 +168,8 @@ const MESSAGES: Record<Lang, Record<string, string>> = {
         actions: '操作',
         noMatchingRecords: '該当するレコードがありません。',
         showingPagination: '{total} 件中 {shown} 件を表示（{page} / {lastPage} ページ）',
+        showingSimplePagination: '{shown} 件を表示（{page} ページ）',
+        showingCursorPagination: '{shown} 件を表示（カーソルページネーション）',
         prev: '前へ',
         next: '次へ',
         cancel: 'キャンセル',
@@ -171,6 +213,111 @@ const MESSAGES: Record<Lang, Record<string, string>> = {
         repeaterSubtotal: '小計',
         repeaterTotal: '合計',
     },
+    ar: {
+        overview: 'نظرة عامة',
+        dashboard: 'لوحة التحكم',
+        searchTrigger: 'بحث',
+        searchPlaceholder: 'ابحث في الطلبات والعملاء والبنود...',
+        searchHint: 'اكتب للبحث عبر جميع الموارد.',
+        searchEmpty: 'لم يتم العثور على سجلات مطابقة.',
+        searchSearching: 'جارٍ البحث...',
+        searchFooterMove: 'للتنقل',
+        searchFooterSelect: 'للفتح',
+        searchFooterClose: 'للإغلاق',
+        exportCsv: 'تصدير CSV',
+        exportPdf: 'PDF',
+        recordPdf: 'PDF',
+        importCsv: 'استيراد CSV',
+        importCsvTitle: 'استيراد {label} من ملف CSV',
+        importCsvSubtitle: 'ارفع ملف .csv أو الصق نص CSV أدناه.',
+        importCsvFileLabel: 'رفع ملف CSV',
+        importCsvPasteLabel: 'أو الصق نص CSV',
+        importCsvPastePlaceholder: 'الصق CSV مع صف العناوين...',
+        importCsvSampleLabel: 'نموذج CSV لـ {label}',
+        importCsvUseSample: 'استخدام النموذج',
+        importCsvSubmit: 'استيراد الصفوف',
+        importing: 'جارٍ الاستيراد...',
+        from: 'من',
+        to: 'إلى',
+        min: 'الأدنى',
+        max: 'الأعلى',
+        clearFilters: 'مسح',
+        summaryTotal: 'إجمالي المصفّى',
+        summaryAvg: 'متوسط المصفّى',
+        newRecord: 'إضافة {label}',
+        editRecord: 'تعديل {label} #{id}',
+        rowsCount: '{count} صف',
+        liveSearchPlaceholder: 'بحث فوري...',
+        filterAll: '{label}: الكل',
+        deleteSelected: 'حذف {count} محدد',
+        actions: 'إجراءات',
+        noMatchingRecords: 'لا توجد سجلات مطابقة.',
+        showingPagination: 'عرض {shown} من {total} صف (صفحة {page} / {lastPage})',
+        showingSimplePagination: 'عرض {shown} صف (صفحة {page})',
+        showingCursorPagination: 'عرض {shown} صف (ترقيم المؤشر)',
+        prev: 'السابق',
+        next: 'التالي',
+        cancel: 'إلغاء',
+        saveChanges: 'حفظ التغييرات',
+        saving: 'جارٍ الحفظ...',
+        close: 'إغلاق',
+        details: 'التفاصيل',
+        edit: 'تعديل',
+        delete: 'حذف',
+        confirmDelete: 'هل تريد حذف {label} #{id}؟',
+        confirmBulkDelete: 'هل تريد حذف {count} سجل(سجلات)؟',
+        selectPlaceholder: 'اختر {label}...',
+        loadingRelated: 'جارٍ تحميل السجلات المرتبطة...',
+        showingRelated: 'عرض {shown} من أحدث {total} سجل',
+        loading: 'جارٍ التحميل...',
+        noRelatedRecords: 'لا توجد سجلات مرتبطة.',
+        statusBreakdown: 'توزيع حالات الطلبات',
+        statusBreakdownSub: 'توزيع الطلبات وقيمة المبيعات حسب الحالة',
+        topCustomers: 'أفضل العملاء حسب الإيرادات',
+        topCustomersSub: 'أعلى الحسابات إيراداً (باستثناء الملغاة)',
+        recentOrders: 'أحدث الطلبات',
+        recentOrdersSub: 'أحدث 8 طلبات مرتبطة بالعملاء',
+        viewAllOrders: 'عرض جميع الطلبات',
+        ordersCount: '{count} طلب',
+        ofTotal: '{pct}% من الإجمالي',
+        switchLight: 'التبديل إلى الوضع الفاتح',
+        switchDark: 'التبديل إلى الوضع الداكن',
+        builtInAsaka: 'Built in Asaka, Japan',
+        asakaAdminPanel: 'لوحة تحكم Asaka',
+        clickBadgeHint: 'انقر لتغيير الحالة مباشرة',
+        clickAmountHint: 'انقر لتعديل المبلغ مباشرة',
+        clickFieldHint: 'انقر لتعديل {label} مباشرة',
+        totalOrders: 'إجمالي الطلبات',
+        searchOptionsPlaceholder: 'ابحث في الخيارات...',
+        noMatches: 'لا توجد نتائج',
+        addItem: 'إضافة عنصر',
+        moveUp: 'نقل لأعلى',
+        moveDown: 'نقل لأسفل',
+        removeItem: 'إزالة',
+        repeaterEmpty: 'لم تتم إضافة عناصر بعد.',
+        repeaterSubtotal: 'المجموع الفرعي',
+        repeaterTotal: 'الإجمالي',
+    },
+};
+
+const AR_LABELS: Record<string, string> = {
+    Orders: 'الطلبات',
+    Order: 'طلب',
+    Customers: 'العملاء',
+    Customer: 'عميل',
+    'Sales & Operations': 'المبيعات والعمليات',
+    Directory: 'الدليل',
+    Navigation: 'التنقل',
+    System: 'النظام',
+    Status: 'الحالة',
+    Amount: 'المبلغ',
+    'Due Date': 'تاريخ الاستحقاق',
+    Pending: 'قيد الانتظار',
+    Processing: 'قيد المعالجة',
+    Shipped: 'تم الشحن',
+    Completed: 'مكتمل',
+    Cancelled: 'ملغي',
+    'Activity Logs': 'سجل النشاط',
 };
 
 const JA_LABELS: Record<string, string> = {
@@ -260,47 +407,70 @@ const JA_LABELS: Record<string, string> = {
 };
 
 function readInitialLang(): Lang {
-    if (typeof window === 'undefined') return 'en';
+    if (typeof window === 'undefined') return panelDefaultLocale;
     try {
         const stored = window.localStorage.getItem(STORAGE_KEY);
-        if (stored === 'ja' || stored === 'en') {
-            return stored;
+        if (stored && stored.trim() !== '') {
+            return stored.trim().toLowerCase();
         }
     } catch {
         // ignore storage errors
     }
-    return 'en';
+    return panelDefaultLocale;
 }
 
 export function useI18n() {
     const [lang, setLangState] = useState<Lang>(readInitialLang);
+    const [, setVersion] = useState(0);
 
     const setLang = useCallback((next: Lang) => {
-        setLangState(next);
+        const normalized = next.trim().toLowerCase();
+        setLangState(normalized);
         try {
-            window.localStorage.setItem(STORAGE_KEY, next);
+            window.localStorage.setItem(STORAGE_KEY, normalized);
         } catch {
             // ignore storage errors
         }
+        window.dispatchEvent(new CustomEvent(I18N_EVENT, { detail: normalized }));
     }, []);
 
     const toggleLang = useCallback(() => {
-        setLang(lang === 'en' ? 'ja' : 'en');
+        const list = panelAvailableLocales.length > 0 ? panelAvailableLocales : ['en', 'ja'];
+        const idx = list.indexOf(lang);
+        const next = list[(idx + 1) % list.length];
+        setLang(next);
     }, [lang, setLang]);
 
     useEffect(() => {
         const onStorage = (e: StorageEvent) => {
-            if (e.key === STORAGE_KEY && (e.newValue === 'en' || e.newValue === 'ja')) {
-                setLangState(e.newValue);
+            if (e.key === STORAGE_KEY && e.newValue) {
+                setLangState(e.newValue.toLowerCase());
+            }
+        };
+        const onCustom = (e: Event) => {
+            const detail = (e as CustomEvent<string | undefined>).detail;
+            if (typeof detail === 'string' && detail) {
+                setLangState(detail);
+            } else {
+                setVersion((v) => v + 1);
             }
         };
         window.addEventListener('storage', onStorage);
-        return () => window.removeEventListener('storage', onStorage);
+        window.addEventListener(I18N_EVENT, onCustom);
+        return () => {
+            window.removeEventListener('storage', onStorage);
+            window.removeEventListener(I18N_EVENT, onCustom);
+        };
     }, []);
 
     const t = useCallback(
         (key: string, vars?: Record<string, string | number>): string => {
-            let text = MESSAGES[lang]?.[key] ?? MESSAGES.en[key] ?? key;
+            let text =
+                customMessages[lang]?.[key] ??
+                MESSAGES[lang]?.[key] ??
+                customMessages.en?.[key] ??
+                MESSAGES.en[key] ??
+                key;
             if (vars) {
                 for (const [k, v] of Object.entries(vars)) {
                     text = text.replaceAll(`{${k}}`, String(v));
@@ -313,13 +483,26 @@ export function useI18n() {
 
     const tLabel = useCallback(
         (enText: string): string => {
+            if (customLabels[lang]?.[enText]) {
+                return customLabels[lang][enText];
+            }
             if (lang === 'ja') {
                 return JA_LABELS[enText] ?? enText;
+            }
+            if (lang === 'ar') {
+                return AR_LABELS[enText] ?? enText;
             }
             return enText;
         },
         [lang],
     );
 
-    return { lang, setLang, toggleLang, t, tLabel };
+    return {
+        lang,
+        availableLocales: panelAvailableLocales,
+        setLang,
+        toggleLang,
+        t,
+        tLabel,
+    };
 }

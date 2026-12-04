@@ -19,7 +19,8 @@ Declare a resource once in Go — get a complete, blazing-fast admin panel with 
 - **Full Filament Parity in Go**: Declare a resource once in Go (`asaka.Resource`) and get CRUD tables, **dedicated Create / View (Infolists) / Edit pages**, **Action Modal & Slide-Over Forms**, **List Page Tabs**, **Soft Deletes** (Restore / Force Delete), **Row Reordering**, **CRUD & Many-to-Many Relation Managers**, **Pluggable Widgets**, **Custom Pages & Clusters**, **Real-time SSE + Database Notifications**, **Async CSV Import/Export**, **Built-in Auth & Profile**, **Opt-in RBAC**, **Multi-Panel**, and **Multi-Tenancy UI**.
 - **All 20 Filament Form Fields + Layouts + Reactivity**: Complete 20-field catalog (`Builder`, `Repeater`, `FileUpload`, `RichEditor`, `MarkdownEditor`, `CodeEditor`, `ColorPicker`, `Slider`, `Tags`, `KeyValue`, `ToggleButtons`, `CustomField`, etc.), `Wizard` / `Split` / `Fieldset` / `Tabs` / `Collapsible Section` / `Callout`, plus server-driven `live()` reactivity and async `BelongsToSelect` with `CreateOptionForm`.
 - **Real-Time SSE Notifications, Async CSV & Native PDF Exports**: Live toast & bell-drawer delivery over `GET {prefix}/notifications/stream` (`EventSource`), background CSV exports (up to 100k rows) with downloadable notification links, column-mapped async CSV imports (up to 50k rows) using per-row `SAVEPOINT`s, plus built-in **Native PDF Export** (`GET {prefix}/{slug}/export.pdf` table reports & `GET {prefix}/{slug}/{id}/pdf` single-record detail sheets) with zero-config PDF 1.4 generation, optional TrueType font embedding (`Panel.WithPDFFont(ttfBytes)` / `Panel.WithPDFFontFile(path)`) for full Japanese/CJK/UTF-8 output, and a `Panel.PDFRenderer` hook.
-- **Built for real data volume + SQLite support**: Tested with **10,000 PostgreSQL rows** and up to **1,000 rows per page** (~9 ms LEFT JOIN query, ~11 ms full Dashboard aggregation, ~3.9 ms `Cmd+K` global search on a standard VPS), plus `Panel.WithDialect(asaka.DialectSQLite)` for zero-setup local dev and lightweight testing.
+- **Built for real data volume + PostgreSQL / MySQL / SQLite**: Tested with **10,000 PostgreSQL rows** and up to **1,000 rows per page** (~9 ms LEFT JOIN query, ~11 ms full Dashboard aggregation, ~3.9 ms `Cmd+K` global search on a standard VPS). Supports **O(log N) Cursor / Keyset Pagination** (`Resource.PaginationMode = asaka.PaginationCursor`) and `COUNT(*)`-free `PaginationSimple` for deep tables, plus `Panel.WithDialect(asaka.DialectMySQL)` and `Panel.WithDialect(asaka.DialectSQLite)`.
+- **Global-ready RTL & Custom i18n**: First-class RTL layout (`Panel.WithRTL(true)` + header LTR/RTL toggle), built-in `en` / `ja` / `ar` dictionaries, and server-side translation overrides via `Panel.WithLocale(...)`, `Panel.WithTranslations(...)`, and `Panel.WithLabelTranslations(...)`.
 - **Production foundations**: Panel-level `Guard` & built-in `Auth`, opt-in **RBAC** (`Panel.WithRBAC(...)`, default OFF / zero overhead), per-resource & **per-record** `Policy`, lifecycle `Hooks`, automatic multi-tenant scoping + Tenant Switcher UI, `asaka make:resource --from-db` PostgreSQL introspection, `asaka:doctor` schema verification, and `asakatest` + Playwright E2E smoke tests.
 - **Single binary**: Compiles with `go build` into a self-contained binary alongside Vite+ assets.
 
@@ -73,7 +74,8 @@ Register resources (with optional auth guard, opt-in RBAC, SQLite dialect, and m
 p := asaka.New("Asaka", "/admin").
 	// Optional: .WithRBAC(asaka.RBACConfig{Enabled: true, RegisterRolesResource: true})
 	// Optional: .WithRTL(true)
-	// Optional: .WithDialect(asaka.DialectSQLite)
+	// Optional: .WithLocale("ar").WithTranslations("fr", map[string]string{"dashboard": "Tableau de bord"})
+	// Optional: .WithDialect(asaka.DialectMySQL) // or asaka.DialectSQLite
 	// Optional: .WithPDFFontFile("/path/to/NotoSansJP-Regular.ttf") // or .WithPDFFont(ttfBytes) for UTF-8/CJK PDFs
 	Register(
 		OrdersResource(),

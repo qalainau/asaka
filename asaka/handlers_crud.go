@@ -1,0 +1,526 @@
+package asaka
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.laravel.com/db"
+	"go.laravel.com/web"
+)
+
+func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsCreate(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
+	payload, err := readJSONBody(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	if res.Hooks.BeforeCreate != nil {
+		payload, err = res.Hooks.BeforeCreate(r, payload)
+		if err != nil {
+			return web.Fail(err)
+		}
+	}
+
+	cols, placeholders, vals, fieldErrs := extractFieldValuesForOp(res, payload, "create")
+	if len(fieldErrs) > 0 {
+		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	conn := db.From(r)
+	if uniqueErrs, err := p.checkUniqueFields(r, conn, res, cols, vals, 0); err != nil {
+		return web.Fail(err)
+	} else if len(uniqueErrs) > 0 {
+		return web.JSON(map[string]any{"errors": uniqueErrs}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	// Inject tenant column on INSERT when scoped
+	if tCol, tVal, ok := p.tenantScope(r, res); ok {
+		quotedTenant := fmt.Sprintf(`"%s"`, tCol)
+		hasTenantCol := false
+		for _, c := range cols {
+			if c == quotedTenant {
+				hasTenantCol = true
+				break
+			}
+		}
+		if !hasTenantCol {
+			cols = append(cols, quotedTenant)
+			vals = append(vals, tVal)
+			placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)))
+		}
+	}
+
+	now := time.Now()
+	cols = append(cols, `"created_at"`, `"updated_at"`)
+	placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)+1), fmt.Sprintf("$%d", len(vals)+2))
+	vals = append(vals, now, now)
+
+	sqlStr := fmt.Sprintf(
+		`INSERT INTO "%s" (%s) VALUES (%s) RETURNING "id"`,
+		res.Table, strings.Join(cols, ", "), strings.Join(placeholders, ", "),
+	)
+	var insertedID int64
+	if err := conn.QueryRowContext(r, sqlStr, vals...).Scan(&insertedID); err != nil {
+		return web.Fail(err)
+	}
+
+	if res.Hooks.AfterCreate != nil {
+		_ = res.Hooks.AfterCreate(r, insertedID, payload)
+	}
+
+	if insertedID > 0 {
+		idCopy := insertedID
+		p.recordActivity(r, res.Slug, &idCopy, "created", fmt.Sprintf("Created %s #%d", res.SingularLabel, insertedID))
+	} else {
+		p.recordActivity(r, res.Slug, nil, "created", fmt.Sprintf("Created %s", res.SingularLabel))
+	}
+
+	msg := fmt.Sprintf("Created %s successfully.", res.SingularLabel)
+	Notify(msg).Success().Send(r)
+	r.Session().Flash("flash", msg)
+	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+}
+
+func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsUpdate(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	if res.Policy.CanUpdateRecord != nil {
+		existing, err := p.fetchRecordByID(r, res, id, res.SoftDeletes)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if existing == nil {
+			return web.Abort(http.StatusNotFound)
+		}
+		if !res.Policy.AllowsUpdateRecord(r, existing) {
+			return web.Abort(http.StatusForbidden)
+		}
+	}
+
+	payload, err := readJSONBody(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	if res.Hooks.BeforeUpdate != nil {
+		payload, err = res.Hooks.BeforeUpdate(r, id, payload)
+		if err != nil {
+			return web.Fail(err)
+		}
+	}
+
+	cols, _, vals, fieldErrs := extractFieldValuesForOp(res, payload, "edit")
+	if len(fieldErrs) > 0 {
+		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	conn := db.From(r)
+	if uniqueErrs, err := p.checkUniqueFields(r, conn, res, cols, vals, id); err != nil {
+		return web.Fail(err)
+	} else if len(uniqueErrs) > 0 {
+		return web.JSON(map[string]any{"errors": uniqueErrs}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	setParts := make([]string, 0, len(cols)+1)
+	for i, col := range cols {
+		setParts = append(setParts, fmt.Sprintf("%s = $%d", col, i+1))
+	}
+	setParts = append(setParts, fmt.Sprintf(`"updated_at" = $%d`, len(vals)+1))
+	vals = append(vals, time.Now(), id)
+
+	whereParts := []string{fmt.Sprintf(`"id" = $%d`, len(vals))}
+	whereParts, vals, _ = p.appendTenantWhere(r, res, "", whereParts, vals, len(vals)+1)
+
+	sqlStr := fmt.Sprintf(
+		`UPDATE "%s" SET %s WHERE %s`,
+		res.Table, strings.Join(setParts, ", "), strings.Join(whereParts, " AND "),
+	)
+	if _, err := conn.ExecContext(r, sqlStr, vals...); err != nil {
+		return web.Fail(err)
+	}
+
+	if res.Hooks.AfterUpdate != nil {
+		_ = res.Hooks.AfterUpdate(r, id, payload)
+	}
+
+	p.recordActivity(r, res.Slug, &id, "updated", fmt.Sprintf("Updated %s #%d", res.SingularLabel, id))
+
+	msg := fmt.Sprintf("Updated %s #%d.", res.SingularLabel, id)
+	Notify(msg).Success().Send(r)
+	r.Session().Flash("flash", msg)
+	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+}
+
+func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsUpdate(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
+	started := time.Now()
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	if res.Policy.CanUpdateRecord != nil {
+		existing, err := p.fetchRecordByID(r, res, id, res.SoftDeletes)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if existing == nil {
+			return web.Abort(http.StatusNotFound)
+		}
+		if !res.Policy.AllowsUpdateRecord(r, existing) {
+			return web.Abort(http.StatusForbidden)
+		}
+	}
+
+	var body struct {
+		Field string `json:"field"`
+		Value any    `json:"value"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		return web.Abort(http.StatusBadRequest)
+	}
+
+	// Whitelist editable field
+	fields := res.EffectiveFields()
+	var targetField *Field
+	for i := range fields {
+		if fields[i].Name == body.Field {
+			targetField = &fields[i]
+			break
+		}
+	}
+	if targetField == nil {
+		return web.Abort(http.StatusUnprocessableEntity)
+	}
+
+	payload := map[string]any{body.Field: body.Value}
+	if res.Hooks.BeforeUpdate != nil {
+		payload, err = res.Hooks.BeforeUpdate(r, id, payload)
+		if err != nil {
+			return web.Fail(err)
+		}
+	}
+
+	dbVal, errMsg := validateFieldValue(*targetField, payload[body.Field])
+	if errMsg != "" {
+		return web.JSON(map[string]any{"error": errMsg}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	conn := db.From(r)
+	if targetField.Unique {
+		dup, err := p.checkUnique(r, conn, res, targetField.Name, dbVal, id)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if dup {
+			return web.JSON(map[string]any{
+				"error": fmt.Sprintf("%s has already been taken.", targetField.Label),
+			}).WithStatus(http.StatusUnprocessableEntity)
+		}
+	}
+
+	whereParts := []string{`"id" = $3`}
+	args := []any{dbVal, time.Now(), id}
+	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 4)
+
+	sqlStr := fmt.Sprintf(`UPDATE %s SET %s = $1, "updated_at" = $2 WHERE %s`, quoteIdent(res.Table), quoteIdent(body.Field), strings.Join(whereParts, " AND "))
+	if _, err := conn.ExecContext(r, sqlStr, args...); err != nil {
+		return web.Fail(err)
+	}
+
+	if res.Hooks.AfterUpdate != nil {
+		_ = res.Hooks.AfterUpdate(r, id, payload)
+	}
+
+	p.recordActivity(r, res.Slug, &id, "inline_updated", fmt.Sprintf("Inline updated %s #%d (%s)", res.SingularLabel, id, body.Field))
+
+	ms := float64(time.Since(started).Microseconds()) / 1000.0
+	return web.JSON(map[string]any{"ok": true, "server_ms": ms})
+}
+
+func (p *Panel) handleDestroy(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsDelete(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	if res.Policy.CanDeleteRecord != nil {
+		existing, err := p.fetchRecordByID(r, res, id, res.SoftDeletes)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if existing == nil {
+			return web.Abort(http.StatusNotFound)
+		}
+		if !res.Policy.AllowsDeleteRecord(r, existing) {
+			return web.Abort(http.StatusForbidden)
+		}
+	}
+
+	if res.Hooks.BeforeDelete != nil {
+		if err := res.Hooks.BeforeDelete(r, id); err != nil {
+			return web.Fail(err)
+		}
+	}
+
+	if res.SoftDeletes {
+		whereParts := []string{`"id" = $2`}
+		args := []any{time.Now(), id}
+		whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 3)
+		if _, err := db.From(r).ExecContext(r, fmt.Sprintf(`UPDATE "%s" SET "deleted_at" = $1, "updated_at" = $1 WHERE %s`, res.Table, strings.Join(whereParts, " AND ")), args...); err != nil {
+			return web.Fail(err)
+		}
+	} else {
+		whereParts := []string{`"id" = $1`}
+		args := []any{id}
+		whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 2)
+		if _, err := db.From(r).ExecContext(r, fmt.Sprintf(`DELETE FROM "%s" WHERE %s`, res.Table, strings.Join(whereParts, " AND ")), args...); err != nil {
+			return web.Fail(err)
+		}
+	}
+
+	if res.Hooks.AfterDelete != nil {
+		_ = res.Hooks.AfterDelete(r, id)
+	}
+
+	p.recordActivity(r, res.Slug, &id, "deleted", fmt.Sprintf("Deleted %s #%d", res.SingularLabel, id))
+
+	msg := fmt.Sprintf("Deleted %s #%d.", res.SingularLabel, id)
+	Notify(msg).Success().Send(r)
+	r.Session().Flash("flash", msg)
+	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+}
+
+func (p *Panel) handleBulkDelete(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsDelete(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
+	var body struct {
+		IDs []int64 `json:"ids"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.IDs) == 0 {
+		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+	}
+
+	if len(body.IDs) > 50 {
+		r.Session().Flash("flash", "Demo guard: bulk delete is limited to 50 rows at once.")
+		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+	}
+
+	targetIDs := body.IDs
+	if res.Policy.CanDeleteRecord != nil {
+		allowedIDs := make([]int64, 0, len(targetIDs))
+		for _, id := range targetIDs {
+			existing, err := p.fetchRecordByID(r, res, id, res.SoftDeletes)
+			if err != nil {
+				return web.Fail(err)
+			}
+			if existing == nil {
+				continue
+			}
+			if !res.Policy.AllowsDeleteRecord(r, existing) {
+				return web.Abort(http.StatusForbidden)
+			}
+			allowedIDs = append(allowedIDs, id)
+		}
+		targetIDs = allowedIDs
+		if len(targetIDs) == 0 {
+			return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+		}
+	}
+
+	if res.Hooks.BeforeDelete != nil {
+		for _, id := range targetIDs {
+			if err := res.Hooks.BeforeDelete(r, id); err != nil {
+				return web.Fail(err)
+			}
+		}
+	}
+
+	ph := make([]string, len(targetIDs))
+	args := make([]any, len(targetIDs))
+	for i, id := range targetIDs {
+		ph[i] = fmt.Sprintf("$%d", i+1)
+		args[i] = id
+	}
+	whereParts := []string{fmt.Sprintf(`"id" IN (%s)`, strings.Join(ph, ", "))}
+	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, len(args)+1)
+
+	var sqlStr string
+	if res.SoftDeletes {
+		args = append(args, time.Now())
+		sqlStr = fmt.Sprintf(`UPDATE %s SET "deleted_at" = $%d, "updated_at" = $%d WHERE %s`, quoteIdent(res.Table), len(args), len(args), strings.Join(whereParts, " AND "))
+	} else {
+		sqlStr = fmt.Sprintf(`DELETE FROM %s WHERE %s`, quoteIdent(res.Table), strings.Join(whereParts, " AND "))
+	}
+	if _, err := db.From(r).ExecContext(r, sqlStr, args...); err != nil {
+		return web.Fail(err)
+	}
+
+	if res.Hooks.AfterDelete != nil {
+		for _, id := range targetIDs {
+			_ = res.Hooks.AfterDelete(r, id)
+		}
+	}
+
+	p.recordActivity(r, res.Slug, nil, "bulk_deleted", fmt.Sprintf("Bulk deleted %d %s(s)", len(targetIDs), res.SingularLabel))
+
+	r.Session().Flash("flash", fmt.Sprintf("Deleted %d %s(s).", len(targetIDs), res.SingularLabel))
+	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+}
+
+func findAction(res *Resource, name string) (*Action, bool) {
+	for i := range res.HeaderActions {
+		if res.HeaderActions[i].Name == name {
+			return &res.HeaderActions[i], true
+		}
+	}
+	for i := range res.RowActions {
+		if res.RowActions[i].Name == name {
+			return &res.RowActions[i], false
+		}
+	}
+	for i := range res.BulkActions {
+		if res.BulkActions[i].Name == name {
+			return &res.BulkActions[i], false
+		}
+	}
+	return nil, false
+}
+
+func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsUpdate(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
+	actionName := r.PathValue("action")
+	action, isHeader := findAction(res, actionName)
+	if action == nil || (action.Run == nil && action.RunWithForm == nil) {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	var body struct {
+		IDs  []int64        `json:"ids"`
+		Data map[string]any `json:"data"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if !isHeader {
+			return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+		}
+	}
+	if !isHeader && len(body.IDs) == 0 {
+		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+	}
+
+	if len(body.IDs) > 100 {
+		r.Session().Flash("flash", "Demo guard: custom actions are limited to 100 rows at once.")
+		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+	}
+
+	formData := body.Data
+	if formData == nil {
+		formData = map[string]any{}
+	}
+	if len(action.Form) > 0 {
+		var formFields []Field
+		collectSchemaFields(action.Form, &formFields)
+		cleaned, errs := extractFieldsFromList(formFields, formData)
+		if len(errs) > 0 {
+			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
+		}
+		formData = cleaned
+	}
+
+	ids := body.IDs
+	if _, _, scoped := p.tenantScope(r, res); scoped && len(ids) > 0 {
+		ph := make([]string, len(ids))
+		args := make([]any, len(ids))
+		for i, id := range ids {
+			ph[i] = fmt.Sprintf("$%d", i+1)
+			args[i] = id
+		}
+		whereParts := []string{fmt.Sprintf(`"id" IN (%s)`, strings.Join(ph, ", "))}
+		if res.SoftDeletes {
+			whereParts = append(whereParts, `"deleted_at" IS NULL`)
+		}
+		whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, len(args)+1)
+		q := fmt.Sprintf(`SELECT "id" FROM %s WHERE %s`, quoteIdent(res.Table), strings.Join(whereParts, " AND "))
+		sqlRows, err := db.From(r).QueryContext(r, q, args...)
+		if err != nil {
+			return web.Fail(err)
+		}
+		allowed := make(map[int64]bool, len(ids))
+		for sqlRows.Next() {
+			var allowedID int64
+			if err := sqlRows.Scan(&allowedID); err == nil {
+				allowed[allowedID] = true
+			}
+		}
+		_ = sqlRows.Close()
+
+		filtered := make([]int64, 0, len(allowed))
+		for _, id := range ids {
+			if allowed[id] {
+				filtered = append(filtered, id)
+			}
+		}
+		ids = filtered
+		if !isHeader && len(ids) == 0 {
+			return web.Abort(http.StatusForbidden)
+		}
+	}
+
+	var (
+		msg string
+		err error
+	)
+	if action.RunWithForm != nil {
+		msg, err = action.RunWithForm(r, ids, formData)
+	} else {
+		msg, err = action.Run(r, ids)
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	if strings.TrimSpace(msg) == "" {
+		if isHeader {
+			msg = fmt.Sprintf("Executed %s.", action.Label)
+		} else {
+			msg = fmt.Sprintf("Executed %s on %d %s(s).", action.Label, len(ids), res.SingularLabel)
+		}
+	}
+
+	var recID *int64
+	if len(ids) == 1 {
+		idCopy := ids[0]
+		recID = &idCopy
+	}
+	p.recordActivity(r, res.Slug, recID, "action:"+action.Name, msg)
+
+	Notify(msg).Success().Send(r)
+	r.Session().Flash("flash", msg)
+	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+}

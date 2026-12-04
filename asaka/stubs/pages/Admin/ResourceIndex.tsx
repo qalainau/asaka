@@ -186,6 +186,11 @@ type Props = {
         per_page: number;
         current_page: number;
         last_page: number;
+        pagination_mode?: 'offset' | 'simple' | 'cursor' | string;
+        has_next?: boolean;
+        has_prev?: boolean;
+        next_cursor?: string;
+        prev_cursor?: string;
     };
     query: {
         search: string;
@@ -194,6 +199,7 @@ type Props = {
         per_page?: number;
         tab?: string;
         group?: string;
+        cursor?: string;
         filters: Record<string, string>;
     };
     flash?: string | null;
@@ -2342,30 +2348,70 @@ export default function ResourceIndex({
                             {/* Pagination */}
                             <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slate-500 dark:border-slate-800">
                                 <div>
-                                    {t('showingPagination', {
-                                        shown: rows.length.toLocaleString('en-US'),
-                                        total: meta.total.toLocaleString('en-US'),
-                                        page: meta.current_page,
-                                        lastPage: meta.last_page,
-                                    })}
+                                    {meta.pagination_mode === 'cursor'
+                                        ? t('showingCursorPagination', {
+                                              shown: rows.length.toLocaleString('en-US'),
+                                          })
+                                        : meta.pagination_mode === 'simple'
+                                          ? t('showingSimplePagination', {
+                                                shown: rows.length.toLocaleString('en-US'),
+                                                page: meta.current_page,
+                                            })
+                                          : t('showingPagination', {
+                                                shown: rows.length.toLocaleString('en-US'),
+                                                total: meta.total.toLocaleString('en-US'),
+                                                page: meta.current_page,
+                                                lastPage: meta.last_page,
+                                            })}
                                 </div>
                                 <div className="flex items-center gap-1.5">
-                                    <button
-                                        type="button"
-                                        disabled={meta.current_page <= 1}
-                                        onClick={() => visitWithParams({ page: meta.current_page - 1 })}
-                                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-medium disabled:opacity-40 dark:border-slate-700"
-                                    >
-                                        <ChevronLeft className="h-3.5 w-3.5 rtl:rotate-180" /> {t('prev')}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        disabled={meta.current_page >= meta.last_page}
-                                        onClick={() => visitWithParams({ page: meta.current_page + 1 })}
-                                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-medium disabled:opacity-40 dark:border-slate-700"
-                                    >
-                                        {t('next')} <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />
-                                    </button>
+                                    {meta.pagination_mode === 'cursor' ? (
+                                        <>
+                                            <button
+                                                type="button"
+                                                disabled={!meta.has_prev || !meta.prev_cursor}
+                                                onClick={() => visitWithParams({ cursor: meta.prev_cursor, page: undefined })}
+                                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-medium disabled:opacity-40 dark:border-slate-700"
+                                            >
+                                                <ChevronLeft className="h-3.5 w-3.5 rtl:rotate-180" /> {t('prev')}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={!meta.has_next || !meta.next_cursor}
+                                                onClick={() => visitWithParams({ cursor: meta.next_cursor, page: undefined })}
+                                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-medium disabled:opacity-40 dark:border-slate-700"
+                                            >
+                                                {t('next')} <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />
+                                            </button>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <button
+                                                type="button"
+                                                disabled={
+                                                    meta.pagination_mode === 'simple'
+                                                        ? !meta.has_prev
+                                                        : meta.current_page <= 1
+                                                }
+                                                onClick={() => visitWithParams({ page: meta.current_page - 1 })}
+                                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-medium disabled:opacity-40 dark:border-slate-700"
+                                            >
+                                                <ChevronLeft className="h-3.5 w-3.5 rtl:rotate-180" /> {t('prev')}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={
+                                                    meta.pagination_mode === 'simple'
+                                                        ? !meta.has_next
+                                                        : meta.current_page >= meta.last_page
+                                                }
+                                                onClick={() => visitWithParams({ page: meta.current_page + 1 })}
+                                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-medium disabled:opacity-40 dark:border-slate-700"
+                                            >
+                                                {t('next')} <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />
+                                            </button>
+                                        </>
+                                    )}
                                 </div>
                             </div>
                         </div>

@@ -5,7 +5,7 @@ go 1.27
 require (
 	github.com/jackc/pgx/v5 v5.12.0
 	github.com/signintech/gopdf v0.38.7
-	go.laravel.com v0.1.1
+	go.laravel.com v0.2.0
 	golang.org/x/crypto v0.59.0
 )
 

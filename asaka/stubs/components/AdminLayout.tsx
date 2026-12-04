@@ -25,11 +25,11 @@ import {
     Users,
     X,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
 
 import GlobalSearchModal from '@/components/GlobalSearchModal';
 import { type AsakaNotification, NotificationBell, ToastStack } from '@/components/NotificationCenter';
-import { useI18n } from '@/lib/i18n';
+import { isRTLLocale, registerPanelI18n, useI18n } from '@/lib/i18n';
 import { asakaHeaders } from '@/lib/csrf';
 
 export type NavItemDef = {
@@ -50,6 +50,10 @@ export type PanelMeta = {
     prefix: string;
     primary_color?: string;
     dir?: 'ltr' | 'rtl' | string;
+    locale?: string;
+    available_locales?: string[];
+    translations?: Record<string, Record<string, string>>;
+    label_translations?: Record<string, Record<string, string>>;
     brand_logo?: string;
     top_navigation?: boolean;
     collapsible_nav_groups?: boolean;
@@ -161,7 +165,7 @@ export default function AdminLayout({
     sidebarFooterExtra,
     children,
 }: AdminLayoutProps) {
-    const { lang, toggleLang, t, tLabel } = useI18n();
+    const { lang, availableLocales, toggleLang, t, tLabel } = useI18n();
     const [dark, setDark] = useState(false);
     const [dir, setDir] = useState<'ltr' | 'rtl'>(panel.dir === 'rtl' ? 'rtl' : 'ltr');
     const [searchOpen, setSearchOpen] = useState(false);
@@ -172,6 +176,22 @@ export default function AdminLayout({
     const [newTenantName, setNewTenantName] = useState('');
 
     const accent = PRIMARY_ACCENT[panel.primary_color || 'cyan'] ?? PRIMARY_ACCENT.cyan;
+
+    useEffect(() => {
+        registerPanelI18n({
+            locale: panel.locale,
+            available_locales: panel.available_locales,
+            translations: panel.translations,
+            label_translations: panel.label_translations,
+        });
+    }, [panel.locale, panel.available_locales, panel.translations, panel.label_translations]);
+
+    useEffect(() => {
+        if (isRTLLocale(lang)) {
+            setDir('rtl');
+            document.documentElement.dir = 'rtl';
+        }
+    }, [lang]);
 
     useEffect(() => {
         const stored = window.localStorage.getItem('asaka_theme');
@@ -549,16 +569,17 @@ export default function AdminLayout({
                             <button
                                 type="button"
                                 onClick={toggleLang}
-                                title="Switch language (EN / JA)"
+                                title={`Switch language (${availableLocales.map((l) => l.toUpperCase()).join(' / ')})`}
                                 className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 font-mono text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                             >
-                                <span className={lang === 'en' ? 'text-cyan-600 dark:text-cyan-400' : 'opacity-45'}>
-                                    EN
-                                </span>
-                                <span className="opacity-30">/</span>
-                                <span className={lang === 'ja' ? 'text-cyan-600 dark:text-cyan-400' : 'opacity-45'}>
-                                    JA
-                                </span>
+                                {availableLocales.map((loc, idx) => (
+                                    <Fragment key={loc}>
+                                        {idx > 0 && <span className="opacity-30">/</span>}
+                                        <span className={lang === loc ? 'text-cyan-600 dark:text-cyan-400' : 'opacity-45'}>
+                                            {loc.toUpperCase()}
+                                        </span>
+                                    </Fragment>
+                                ))}
                             </button>
                             <button
                                 type="button"

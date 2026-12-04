@@ -29,7 +29,7 @@ func TestDialectNormalizationAndCapabilities(t *testing.T) {
 		},
 		{
 			name:               "unknown defaults to postgres",
-			dialect:            Dialect("mysql"),
+			dialect:            Dialect("oracle"),
 			wantNormalized:     DialectPostgres,
 			wantIsSQLite:       false,
 			wantSupportsUnnest: true,

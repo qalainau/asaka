@@ -35,16 +35,16 @@ func (c pdfRGB) uint8s() (uint8, uint8, uint8) {
 }
 
 var (
-	pdfColorDarkSlate   = pdfRGB{0.059, 0.090, 0.165} // #0f172a
-	pdfColorSlate       = pdfRGB{0.118, 0.161, 0.231} // #1e293b
-	pdfColorMedSlate    = pdfRGB{0.200, 0.255, 0.333} // #334155
-	pdfColorMutedSlate  = pdfRGB{0.392, 0.455, 0.545} // #64748b
-	pdfColorLightSlate  = pdfRGB{0.796, 0.835, 0.882} // #cbd5e1
-	pdfColorSoftSlate   = pdfRGB{0.580, 0.639, 0.722} // #94a3b8
-	pdfColorDivider     = pdfRGB{0.886, 0.910, 0.941} // #e2e8f0
-	pdfColorZebra       = pdfRGB{0.973, 0.980, 0.988} // #f8fafc
-	pdfColorWhite       = pdfRGB{1.000, 1.000, 1.000} // #ffffff
-	pdfColorEmerald     = pdfRGB{0.063, 0.725, 0.506} // #10b981
+	pdfColorDarkSlate  = pdfRGB{0.059, 0.090, 0.165} // #0f172a
+	pdfColorSlate      = pdfRGB{0.118, 0.161, 0.231} // #1e293b
+	pdfColorMedSlate   = pdfRGB{0.200, 0.255, 0.333} // #334155
+	pdfColorMutedSlate = pdfRGB{0.392, 0.455, 0.545} // #64748b
+	pdfColorLightSlate = pdfRGB{0.796, 0.835, 0.882} // #cbd5e1
+	pdfColorSoftSlate  = pdfRGB{0.580, 0.639, 0.722} // #94a3b8
+	pdfColorDivider    = pdfRGB{0.886, 0.910, 0.941} // #e2e8f0
+	pdfColorZebra      = pdfRGB{0.973, 0.980, 0.988} // #f8fafc
+	pdfColorWhite      = pdfRGB{1.000, 1.000, 1.000} // #ffffff
+	pdfColorEmerald    = pdfRGB{0.063, 0.725, 0.506} // #10b981
 )
 
 func pdfAccentColor(primary string) pdfRGB {

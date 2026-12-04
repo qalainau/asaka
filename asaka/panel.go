@@ -28,6 +28,10 @@ type Panel struct {
 	BrandLogo             string
 	PrimaryColor          string // cyan (default), indigo, emerald, amber, rose, violet, slate
 	RTL                   bool
+	DefaultLocale         string
+	AvailableLocales      []string
+	Translations          map[string]map[string]string
+	LabelTranslations     map[string]map[string]string
 	TopNavigation         bool
 	CollapsibleNavGroups  bool
 	Resources             []*Resource
@@ -100,8 +104,105 @@ func (p *Panel) WithRTL(enabled bool) *Panel {
 	return p
 }
 
+// WithLocale sets the default UI locale for the panel (e.g. "en", "ja", "ar", "fr").
+func (p *Panel) WithLocale(locale string) *Panel {
+	p.DefaultLocale = strings.ToLower(strings.TrimSpace(locale))
+	return p
+}
+
+// WithAvailableLocales restricts or orders the locales offered in the panel language switcher.
+func (p *Panel) WithAvailableLocales(locales ...string) *Panel {
+	p.AvailableLocales = nil
+	for _, l := range locales {
+		l = strings.ToLower(strings.TrimSpace(l))
+		if l != "" {
+			p.AvailableLocales = append(p.AvailableLocales, l)
+		}
+	}
+	return p
+}
+
+// WithTranslations merges custom UI message overrides for the given locale.
+func (p *Panel) WithTranslations(locale string, messages map[string]string) *Panel {
+	locale = strings.ToLower(strings.TrimSpace(locale))
+	if locale == "" || len(messages) == 0 {
+		return p
+	}
+	if p.Translations == nil {
+		p.Translations = make(map[string]map[string]string)
+	}
+	if p.Translations[locale] == nil {
+		p.Translations[locale] = make(map[string]string, len(messages))
+	}
+	for k, v := range messages {
+		p.Translations[locale][k] = v
+	}
+	return p
+}
+
+// WithLabelTranslations merges custom label translations (resource/column/field labels)
+// for the given locale.
+func (p *Panel) WithLabelTranslations(locale string, labels map[string]string) *Panel {
+	locale = strings.ToLower(strings.TrimSpace(locale))
+	if locale == "" || len(labels) == 0 {
+		return p
+	}
+	if p.LabelTranslations == nil {
+		p.LabelTranslations = make(map[string]map[string]string)
+	}
+	if p.LabelTranslations[locale] == nil {
+		p.LabelTranslations[locale] = make(map[string]string, len(labels))
+	}
+	for k, v := range labels {
+		p.LabelTranslations[locale][k] = v
+	}
+	return p
+}
+
+func (p *Panel) defaultLocale() string {
+	if p.DefaultLocale != "" {
+		return p.DefaultLocale
+	}
+	return "en"
+}
+
+func (p *Panel) availableLocales() []string {
+	if len(p.AvailableLocales) > 0 {
+		return p.AvailableLocales
+	}
+	seen := map[string]bool{"en": true, "ja": true}
+	out := []string{"en", "ja"}
+	if p.RTL || p.DefaultLocale == "ar" {
+		seen["ar"] = true
+		out = append(out, "ar")
+	}
+	if p.DefaultLocale != "" && !seen[p.DefaultLocale] {
+		seen[p.DefaultLocale] = true
+		out = append(out, p.DefaultLocale)
+	}
+	var custom []string
+	for loc := range p.Translations {
+		if !seen[loc] {
+			seen[loc] = true
+			custom = append(custom, loc)
+		}
+	}
+	for loc := range p.LabelTranslations {
+		if !seen[loc] {
+			seen[loc] = true
+			custom = append(custom, loc)
+		}
+	}
+	sort.Strings(custom)
+	return append(out, custom...)
+}
+
 func (p *Panel) textDirection() string {
 	if p.RTL {
+		return "rtl"
+	}
+	switch p.DefaultLocale {
+	case "ar", "he", "fa", "ur":
 		return "rtl"
 	}
 	return "ltr"
@@ -341,6 +442,8 @@ func (p *Panel) panelMeta(r *web.Request) map[string]any {
 		"prefix":                 p.Prefix,
 		"primary_color":          color,
 		"dir":                    p.textDirection(),
+		"locale":                 p.defaultLocale(),
+		"available_locales":      p.availableLocales(),
 		"brand_logo":             p.BrandLogo,
 		"top_navigation":         p.TopNavigation,
 		"collapsible_nav_groups": p.CollapsibleNavGroups,
@@ -348,6 +451,12 @@ func (p *Panel) panelMeta(r *web.Request) map[string]any {
 		"profile_enabled":        p.Auth != nil && p.Auth.Enabled && p.Auth.EnableProfile,
 		"clusters":               p.Clusters,
 		"sibling_panels":         p.SiblingPanels,
+	}
+	if len(p.Translations) > 0 {
+		meta["translations"] = p.Translations
+	}
+	if len(p.LabelTranslations) > 0 {
+		meta["label_translations"] = p.LabelTranslations
 	}
 	if u := p.CurrentUser(r); u != nil {
 		meta["user"] = u

@@ -57,6 +57,7 @@ func (res *Resource) toSchema() ResourceSchema {
 		Icon:            res.Icon,
 		Group:           res.Group,
 		Cluster:         res.Cluster,
+		PaginationMode:  string(res.PaginationMode.Normalized()),
 		PageMode:        pageMode,
 		HasViewPage:     res.HasViewPage,
 		SoftDeletes:     res.SoftDeletes,

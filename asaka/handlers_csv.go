@@ -1,0 +1,486 @@
+package asaka
+
+import (
+	"bytes"
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.laravel.com/db"
+	"go.laravel.com/web"
+)
+
+func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsCreate(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
+	var reader io.Reader
+	ct := strings.ToLower(r.Header.Get("Content-Type"))
+	if strings.Contains(ct, "application/json") {
+		var body struct {
+			CSV string `json:"csv"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			r.Session().Flash("flash", "Import failed: invalid JSON payload.")
+			return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+		}
+		reader = strings.NewReader(body.CSV)
+	} else {
+		if err := r.ParseMultipartForm(10 << 20); err != nil {
+			r.Session().Flash("flash", "Import failed: unable to read uploaded file.")
+			return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+		}
+		file, _, err := r.FormFile("file")
+		if err != nil {
+			if csvText := r.FormValue("csv"); strings.TrimSpace(csvText) != "" {
+				reader = strings.NewReader(csvText)
+			} else {
+				r.Session().Flash("flash", "Import failed: please provide a CSV file or CSV text.")
+				return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+			}
+		} else {
+			defer file.Close()
+			reader = file
+		}
+	}
+
+	const maxImportRows = 200
+	parsedRows, parseSkipped, err := parseCSVRows(res, reader, maxImportRows)
+	if err != nil {
+		r.Session().Flash("flash", fmt.Sprintf("Import failed: %s", err.Error()))
+		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+	}
+
+	conn := db.From(r)
+	imported := 0
+	skipped := parseSkipped
+
+	if len(parsedRows) > 0 {
+		tx, err := conn.Begin(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		committed := false
+		defer func() {
+			if !committed {
+				_ = tx.Rollback(r)
+			}
+		}()
+
+		for _, payload := range parsedRows {
+			cols, placeholders, vals, fieldErrs := extractFieldValues(res, payload)
+			if len(fieldErrs) > 0 {
+				skipped++
+				continue
+			}
+
+			if uniqueErrs, err := p.checkUniqueFields(r, tx, res, cols, vals, 0); err != nil || len(uniqueErrs) > 0 {
+				skipped++
+				continue
+			}
+
+			if tCol, tVal, ok := p.tenantScope(r, res); ok {
+				quotedTenant := fmt.Sprintf(`"%s"`, tCol)
+				hasTenantCol := false
+				for _, c := range cols {
+					if c == quotedTenant {
+						hasTenantCol = true
+						break
+					}
+				}
+				if !hasTenantCol {
+					cols = append(cols, quotedTenant)
+					vals = append(vals, tVal)
+					placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)))
+				}
+			}
+
+			now := time.Now()
+			cols = append(cols, `"created_at"`, `"updated_at"`)
+			placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)+1), fmt.Sprintf("$%d", len(vals)+2))
+			vals = append(vals, now, now)
+
+			sqlStr := fmt.Sprintf(
+				`INSERT INTO "%s" (%s) VALUES (%s)`,
+				res.Table, strings.Join(cols, ", "), strings.Join(placeholders, ", "),
+			)
+			sp, err := tx.Begin(r)
+			if err != nil {
+				return web.Fail(err)
+			}
+			if _, err := sp.ExecContext(r, sqlStr, vals...); err != nil {
+				_ = sp.Rollback(r)
+				skipped++
+				continue
+			}
+			if err := sp.Commit(r); err != nil {
+				return web.Fail(err)
+			}
+			imported++
+		}
+
+		if err := tx.Commit(r); err != nil {
+			return web.Fail(err)
+		}
+		committed = true
+	}
+
+	msg := fmt.Sprintf("Imported %d rows (%d skipped)", imported, skipped)
+	p.recordActivity(r, res.Slug, nil, "import_csv", msg)
+	r.Session().Flash("flash", msg)
+	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+}
+
+// buildFilterWhere constructs parameterized SQL predicates for select, date_range, number_range, ternary, custom, trashed, and query_builder filters.
+func buildFilterWhere(
+	res *Resource,
+	q url.Values,
+	whereParts []string,
+	args []any,
+	argIdx int,
+) (map[string]string, []string, []any, int) {
+	activeFilters := make(map[string]string)
+	hasTrashedFilter := false
+	for _, f := range res.EffectiveFilters() {
+		switch f.Type {
+		case "query_builder":
+			raw := strings.TrimSpace(q.Get("filter_" + f.Name))
+			if raw != "" {
+				clause, qbArgs, nextIdx := buildQueryBuilderClause(f, raw, argIdx)
+				if clause != "" {
+					activeFilters[f.Name] = raw
+					whereParts = append(whereParts, clause)
+					args = append(args, qbArgs...)
+					argIdx = nextIdx
+				}
+			}
+		case "trashed":
+			hasTrashedFilter = true
+			val := strings.TrimSpace(q.Get("filter_" + f.Name))
+			switch val {
+			case "only":
+				activeFilters[f.Name] = "only"
+				whereParts = append(whereParts, `base."deleted_at" IS NOT NULL`)
+			case "with":
+				activeFilters[f.Name] = "with"
+			default:
+				whereParts = append(whereParts, `base."deleted_at" IS NULL`)
+			}
+		case "ternary":
+			val := strings.TrimSpace(q.Get("filter_" + f.Name))
+			if val == "true" || val == "1" {
+				activeFilters[f.Name] = "true"
+				whereParts = append(whereParts, fmt.Sprintf(`base."%s" = TRUE`, f.Name))
+			} else if val == "false" || val == "0" {
+				activeFilters[f.Name] = "false"
+				whereParts = append(whereParts, fmt.Sprintf(`base."%s" = FALSE`, f.Name))
+			}
+		case "custom":
+			val := strings.TrimSpace(q.Get("filter_" + f.Name))
+			if val == "1" || val == "true" {
+				if strings.TrimSpace(f.WhereSQL) != "" {
+					activeFilters[f.Name] = "1"
+					rebased := rebaseSQLPlaceholders(f.WhereSQL, argIdx)
+					whereParts = append(whereParts, "("+rebased+")")
+					args = append(args, f.WhereArgs...)
+					argIdx += len(f.WhereArgs)
+				}
+			}
+		case "date_range":
+			from := strings.TrimSpace(q.Get("filter_" + f.Name + "_from"))
+			to := strings.TrimSpace(q.Get("filter_" + f.Name + "_to"))
+			if from != "" {
+				activeFilters[f.Name+"_from"] = from
+				whereParts = append(whereParts, fmt.Sprintf(`base."%s" >= $%d`, f.Name, argIdx))
+				args = append(args, from)
+				argIdx++
+			}
+			if to != "" {
+				activeFilters[f.Name+"_to"] = to
+				whereParts = append(whereParts, fmt.Sprintf(`base."%s" <= $%d`, f.Name, argIdx))
+				args = append(args, to)
+				argIdx++
+			}
+		case "number_range":
+			minStr := strings.TrimSpace(q.Get("filter_" + f.Name + "_min"))
+			maxStr := strings.TrimSpace(q.Get("filter_" + f.Name + "_max"))
+			if minStr != "" {
+				if minVal, err := strconv.ParseFloat(minStr, 64); err == nil {
+					activeFilters[f.Name+"_min"] = minStr
+					whereParts = append(whereParts, fmt.Sprintf(`base."%s" >= $%d`, f.Name, argIdx))
+					args = append(args, minVal)
+					argIdx++
+				}
+			}
+			if maxStr != "" {
+				if maxVal, err := strconv.ParseFloat(maxStr, 64); err == nil {
+					activeFilters[f.Name+"_max"] = maxStr
+					whereParts = append(whereParts, fmt.Sprintf(`base."%s" <= $%d`, f.Name, argIdx))
+					args = append(args, maxVal)
+					argIdx++
+				}
+			}
+		default:
+			val := strings.TrimSpace(q.Get("filter_" + f.Name))
+			if val != "" {
+				activeFilters[f.Name] = val
+				whereParts = append(whereParts, fmt.Sprintf(`base."%s" = $%d`, f.Name, argIdx))
+				args = append(args, val)
+				argIdx++
+			}
+		}
+	}
+	if res.SoftDeletes && !hasTrashedFilter {
+		whereParts = append(whereParts, `base."deleted_at" IS NULL`)
+	}
+	return activeFilters, whereParts, args, argIdx
+}
+
+// parseCSVRows reads CSV content matching headers to resource field names or labels.
+// Returns parsed payload maps (capped at maxRows), count of skipped rows (malformed/excess), and any header error.
+func parseCSVRows(res *Resource, reader io.Reader, maxRows int) ([]map[string]any, int, error) {
+	cr := csv.NewReader(reader)
+	cr.FieldsPerRecord = -1
+	cr.TrimLeadingSpace = true
+
+	headers, err := cr.Read()
+	if err != nil {
+		return nil, 0, fmt.Errorf("empty or unreadable CSV")
+	}
+	if len(headers) == 0 {
+		return nil, 0, fmt.Errorf("missing CSV header row")
+	}
+	// Strip UTF-8 BOM from first header cell if present
+	headers[0] = strings.TrimPrefix(headers[0], "\xEF\xBB\xBF")
+
+	fields := res.EffectiveFields()
+	fieldLookup := make(map[string]Field, len(fields)*2)
+	for _, f := range fields {
+		fieldLookup[strings.ToLower(strings.TrimSpace(f.Name))] = f
+		fieldLookup[strings.ToLower(strings.TrimSpace(f.Label))] = f
+	}
+
+	colIndexToField := make(map[int]string)
+	for idx, h := range headers {
+		key := strings.ToLower(strings.TrimSpace(h))
+		if f, ok := fieldLookup[key]; ok {
+			colIndexToField[idx] = f.Name
+		}
+	}
+	if len(colIndexToField) == 0 {
+		return nil, 0, fmt.Errorf("no CSV headers matched resource fields")
+	}
+
+	var rows []map[string]any
+	skipped := 0
+	for {
+		rec, err := cr.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			skipped++
+			continue
+		}
+		// Skip completely blank lines
+		allBlank := true
+		for _, cell := range rec {
+			if strings.TrimSpace(cell) != "" {
+				allBlank = false
+				break
+			}
+		}
+		if allBlank {
+			continue
+		}
+		if maxRows > 0 && len(rows) >= maxRows {
+			skipped++
+			continue
+		}
+
+		m := make(map[string]any, len(fields))
+		for _, f := range fields {
+			if f.Default != nil {
+				m[f.Name] = f.Default
+			}
+		}
+		for idx, fieldName := range colIndexToField {
+			if idx < len(rec) {
+				cell := strings.TrimSpace(rec[idx])
+				if cell != "" {
+					m[fieldName] = cell
+				}
+			}
+		}
+		rows = append(rows, m)
+	}
+
+	return rows, skipped, nil
+}
+
+// recordActivity inserts an entry into activity_logs when EnableActivityLog is true.
+// Best-effort and non-blocking so missing tables in isolated unit tests never break handlers.
+func (p *Panel) recordActivity(ctx context.Context, resourceSlug string, recordID *int64, action, summary string) {
+	if !p.EnableActivityLog || ctx == nil {
+		return
+	}
+	defer func() {
+		_ = recover()
+	}()
+	conn := db.From(ctx)
+	if conn == nil {
+		return
+	}
+	var recVal any
+	if recordID != nil {
+		recVal = *recordID
+	}
+	_, _ = conn.ExecContext(
+		ctx,
+		`INSERT INTO "activity_logs" ("resource_slug", "record_id", "action", "summary", "created_at") VALUES ($1, $2, $3, $4, $5)`,
+		resourceSlug, recVal, action, summary, time.Now(),
+	)
+}
+
+func (p *Panel) handleExportCSV(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsView(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
+	joins, joinMap := res.relationJoins()
+	joinSQL := buildJoinSQL(joins)
+	selectCols := res.selectColumnsAliased(joins)
+
+	whereParts := []string{"1=1"}
+	args := []any{}
+	argIdx := 1
+
+	whereParts, args, argIdx = p.appendTenantWhere(r, res, "base", whereParts, args, argIdx)
+	_, whereParts, args, argIdx = buildFilterWhere(res, r.URL.Query(), whereParts, args, argIdx)
+
+	search := strings.TrimSpace(r.URL.Query().Get("search"))
+	if search != "" {
+		var searchCols []string
+		for _, c := range res.Columns {
+			if c.Searchable {
+				if rj, ok := joinMap[c.Name]; ok {
+					searchCols = append(searchCols, fmt.Sprintf(`CAST(%s.%s AS TEXT) ILIKE $%d`, rj.alias, quoteIdent(rj.labelCol), argIdx))
+				} else {
+					searchCols = append(searchCols, fmt.Sprintf(`CAST(base.%s AS TEXT) ILIKE $%d`, quoteIdent(c.Name), argIdx))
+				}
+			}
+		}
+		if len(searchCols) > 0 {
+			whereParts = append(whereParts, "("+strings.Join(searchCols, " OR ")+")")
+			args = append(args, "%"+search+"%")
+			argIdx++
+		}
+	}
+
+	whereClause := " WHERE " + strings.Join(whereParts, " AND ")
+	sqlStr := fmt.Sprintf(`SELECT %s FROM %s AS base%s%s ORDER BY base."id" DESC LIMIT 5000`, strings.Join(selectCols, ", "), quoteIdent(res.Table), joinSQL, whereClause)
+	qctx, cancel := p.queryCtx(r)
+	defer cancel()
+	rows, err := queryRowsAsMaps(qctx, db.From(r), sqlStr, args...)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	var buf bytes.Buffer
+	buf.WriteString("\xEF\xBB\xBF") // UTF-8 BOM for Excel
+	w := csv.NewWriter(&buf)
+
+	headers := make([]string, 0, len(res.Columns)+1)
+	headers = append(headers, "ID")
+	for _, c := range res.Columns {
+		headers = append(headers, neutralizeCSVCell(c.Label))
+	}
+	_ = w.Write(headers)
+
+	for _, row := range rows {
+		line := make([]string, 0, len(res.Columns)+1)
+		line = append(line, neutralizeCSVCell(fmt.Sprint(row["id"])))
+		for _, c := range res.Columns {
+			var v any
+			if c.RelationTable != "" {
+				v = row[c.Name+"__label"]
+			} else {
+				v = row[c.Name]
+			}
+			if v == nil {
+				line = append(line, "")
+			} else {
+				line = append(line, neutralizeCSVCell(fmt.Sprint(v)))
+			}
+		}
+		_ = w.Write(line)
+	}
+	w.Flush()
+
+	return web.Attachment(fmt.Sprintf("%s.csv", res.Slug), bytes.NewReader(buf.Bytes())).
+		WithHeader("Content-Type", "text/csv; charset=utf-8")
+}
+
+func (res *Resource) selectColumnsAliased(joins []relationJoin) []string {
+	seen := map[string]bool{"id": true}
+	cols := []string{`base."id"`}
+	for _, c := range res.Columns {
+		if !seen[c.Name] {
+			seen[c.Name] = true
+			cols = append(cols, fmt.Sprintf(`base."%s"`, c.Name))
+		}
+	}
+	for _, f := range res.EffectiveFields() {
+		if !seen[f.Name] {
+			seen[f.Name] = true
+			cols = append(cols, fmt.Sprintf(`base."%s"`, f.Name))
+		}
+	}
+	for _, j := range joins {
+		cols = append(cols, fmt.Sprintf(`COALESCE(%s."%s", '') AS "%s__label"`, j.alias, j.labelCol, j.fkCol))
+	}
+	return cols
+}
+
+func (p *Panel) loadRelationOptions(r *web.Request, conn *db.DB, res *Resource) map[string][]Option {
+	out := make(map[string][]Option)
+	qctx, cancel := p.queryCtx(r)
+	defer cancel()
+	for _, f := range res.EffectiveFields() {
+		if f.RelationTable == "" || f.RelationLabelCol == "" || f.AsyncSearch {
+			continue
+		}
+		whereParts, args, _ := p.appendTenantWhere(r, res, "", nil, nil, 1)
+		whereClause := ""
+		if len(whereParts) > 0 {
+			whereClause = " WHERE " + strings.Join(whereParts, " AND ")
+		}
+		q := fmt.Sprintf(`SELECT "id", %s FROM %s%s ORDER BY %s ASC LIMIT 500`, quoteIdent(f.RelationLabelCol), quoteIdent(f.RelationTable), whereClause, quoteIdent(f.RelationLabelCol))
+		sqlRows, err := conn.QueryContext(qctx, q, args...)
+		if err != nil {
+			continue
+		}
+		var opts []Option
+		for sqlRows.Next() {
+			var id int64
+			var label string
+			if err := sqlRows.Scan(&id, &label); err == nil {
+				opts = append(opts, Option{
+					Value: strconv.FormatInt(id, 10),
+					Label: label,
+				})
+			}
+		}
+		_ = sqlRows.Close()
+		out[f.Name] = opts
+	}
+	return out
+}

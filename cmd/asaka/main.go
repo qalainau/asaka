@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/qalainau/asaka/asaka/stubs"
 )
@@ -125,19 +126,67 @@ func runInstall(args []string) error {
 	}
 
 	fmt.Printf("\nDone (%d created, %d updated, %d skipped).\n", created, updated, skipped)
-	fmt.Print(`
-Next steps:
-  1. Install the icon package:
-       npm install lucide-react
 
-  2. Enable class-based dark mode in resources/css/app.css:
-       @custom-variant dark (&:where(.dark, .dark *));
+	cssUpdated, cssErr := ensureDarkModeCSS(filepath.Join("resources", "css", "app.css"))
+	if cssErr != nil {
+		fmt.Printf("  warn   could not update resources/css/app.css: %v\n", cssErr)
+	} else if cssUpdated {
+		fmt.Println("  update resources/css/app.css (added @custom-variant dark)")
+	}
 
-  3. Register and mount your panel in routes/web.go:
-       asaka.New("Admin", "/admin").Register(...).Mount(route)
-
-  4. Build assets and start your app:
-       npm run build
-`)
+	hasLucide := hasPackageDependency("package.json", "lucide-react")
+	fmt.Println("\nNext steps:")
+	step := 1
+	if !hasLucide {
+		fmt.Printf("  %d. Install the icon package:\n       npm install lucide-react\n\n", step)
+		step++
+	}
+	if !cssUpdated && !fileContains(filepath.Join("resources", "css", "app.css"), "@custom-variant dark") {
+		fmt.Printf("  %d. Enable class-based dark mode in resources/css/app.css:\n       @custom-variant dark (&:where(.dark, .dark *));\n\n", step)
+		step++
+	}
+	fmt.Printf("  %d. Register and mount your panel in routes/web.go:\n       asaka.New(\"Admin\", \"/admin\").Register(...).Mount(route)\n\n", step)
+	step++
+	fmt.Printf("  %d. Build assets and start your app:\n       npm run build\n", step)
 	return nil
+}
+
+const darkVariantDirective = "@custom-variant dark (&:where(.dark, .dark *));"
+
+func ensureDarkModeCSS(path string) (bool, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	content := string(b)
+	if strings.Contains(content, "@custom-variant dark") {
+		return false, nil
+	}
+	if len(content) > 0 && !strings.HasSuffix(content, "\n") {
+		content += "\n"
+	}
+	content += "\n" + darkVariantDirective + "\n"
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func hasPackageDependency(pkgJSONPath, pkgName string) bool {
+	b, err := os.ReadFile(pkgJSONPath)
+	if err != nil {
+		return false
+	}
+	return strings.Contains(string(b), `"`+pkgName+`"`)
+}
+
+func fileContains(path, substr string) bool {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	return strings.Contains(string(b), substr)
 }

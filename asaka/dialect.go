@@ -14,6 +14,8 @@ const (
 	DialectPostgres Dialect = "postgres"
 	// DialectSQLite targets SQLite for zero-setup local development and testing.
 	DialectSQLite Dialect = "sqlite"
+	// DialectMySQL targets MySQL 8+ and MariaDB.
+	DialectMySQL Dialect = "mysql"
 )
 
 // Normalized returns the canonical Dialect value, defaulting to DialectPostgres.
@@ -21,6 +23,8 @@ func (d Dialect) Normalized() Dialect {
 	switch strings.ToLower(strings.TrimSpace(string(d))) {
 	case string(DialectSQLite), "sqlite3":
 		return DialectSQLite
+	case string(DialectMySQL), "mariadb":
+		return DialectMySQL
 	default:
 		return DialectPostgres
 	}
@@ -31,28 +35,61 @@ func (d Dialect) IsSQLite() bool {
 	return d.Normalized() == DialectSQLite
 }
 
+// IsMySQL reports whether the dialect resolves to MySQL / MariaDB.
+func (d Dialect) IsMySQL() bool {
+	return d.Normalized() == DialectMySQL
+}
+
+// QuoteIdent quotes a SQL identifier using backticks for MySQL and double quotes otherwise.
+func (d Dialect) QuoteIdent(ident string) string {
+	if d.IsMySQL() {
+		return "`" + strings.ReplaceAll(ident, "`", "``") + "`"
+	}
+	return `"` + strings.ReplaceAll(ident, `"`, `""`) + `"`
+}
+
+// Placeholder returns a positional parameter placeholder ($n for Postgres/SQLite, ? for MySQL).
+func (d Dialect) Placeholder(index int) string {
+	if d.IsMySQL() {
+		return "?"
+	}
+	return fmt.Sprintf("$%d", index)
+}
+
 // ILIKE returns a dialect-appropriate case-insensitive pattern match expression.
 func (d Dialect) ILIKE(expr, placeholder string) string {
-	if d.IsSQLite() {
+	switch d.Normalized() {
+	case DialectSQLite:
 		return fmt.Sprintf("LOWER(CAST(%s AS TEXT)) LIKE LOWER(%s)", expr, placeholder)
+	case DialectMySQL:
+		return fmt.Sprintf("LOWER(CAST(%s AS CHAR)) LIKE LOWER(%s)", expr, placeholder)
+	default:
+		return fmt.Sprintf("CAST(%s AS TEXT) ILIKE %s", expr, placeholder)
 	}
-	return fmt.Sprintf("CAST(%s AS TEXT) ILIKE %s", expr, placeholder)
 }
 
 // CastFloat casts expr to a 64-bit floating-point value for the dialect.
 func (d Dialect) CastFloat(expr string) string {
-	if d.IsSQLite() {
+	switch d.Normalized() {
+	case DialectSQLite:
 		return fmt.Sprintf("CAST(%s AS REAL)", expr)
+	case DialectMySQL:
+		return fmt.Sprintf("CAST(%s AS DOUBLE)", expr)
+	default:
+		return fmt.Sprintf("(%s)::float8", expr)
 	}
-	return fmt.Sprintf("(%s)::float8", expr)
 }
 
 // CastText casts expr to a text value for the dialect.
 func (d Dialect) CastText(expr string) string {
-	if d.IsSQLite() {
+	switch d.Normalized() {
+	case DialectSQLite:
 		return fmt.Sprintf("CAST(%s AS TEXT)", expr)
+	case DialectMySQL:
+		return fmt.Sprintf("CAST(%s AS CHAR)", expr)
+	default:
+		return fmt.Sprintf("(%s)::text", expr)
 	}
-	return fmt.Sprintf("(%s)::text", expr)
 }
 
 // NowExpr returns the current-timestamp SQL expression for the dialect.
@@ -65,12 +102,17 @@ func (d Dialect) NowExpr() string {
 
 // SupportsUnnest reports whether the dialect supports PostgreSQL's unnest().
 func (d Dialect) SupportsUnnest() bool {
-	return !d.IsSQLite()
+	return d.Normalized() == DialectPostgres
 }
 
 // SupportsToRegclass reports whether the dialect supports PostgreSQL's to_regclass().
 func (d Dialect) SupportsToRegclass() bool {
-	return !d.IsSQLite()
+	return d.Normalized() == DialectPostgres
+}
+
+// SupportsReturning reports whether INSERT ... RETURNING id is supported.
+func (d Dialect) SupportsReturning() bool {
+	return !d.IsMySQL()
 }
 
 var (
@@ -79,33 +121,154 @@ var (
 	reTimestamptz = regexp.MustCompile(`(?i)\bTIMESTAMPTZ\b`)
 	reJSONB       = regexp.MustCompile(`(?i)\bJSONB\b`)
 	reILIKE       = regexp.MustCompile(`(?i)\bILIKE\b`)
+	reAsText      = regexp.MustCompile(`(?i)\bAS\s+TEXT\b`)
+	reNullsOrder  = regexp.MustCompile(`(?i)\s+NULLS\s+(?:LAST|FIRST)\b`)
 )
 
-// RewriteSQL translates common PostgreSQL DDL/DML/query constructs to SQLite
-// equivalents when d is DialectSQLite. For DialectPostgres it returns pgSQL
+// RewriteSQL translates common PostgreSQL DDL/DML/query constructs to the
+// target dialect (SQLite or MySQL). For DialectPostgres it returns pgSQL
 // unchanged with zero overhead.
 func (d Dialect) RewriteSQL(pgSQL string) string {
-	if !d.IsSQLite() || pgSQL == "" {
+	if pgSQL == "" {
 		return pgSQL
 	}
-
-	// Pass 1: rewrite ::jsonb, ::text, and ::float8 casts outside quoted literals.
-	out := rewriteSQLiteCasts(pgSQL)
-
-	// Pass 2: rewrite PostgreSQL keywords/functions outside single- and double-quoted segments.
-	return rewriteUnquotedSegments(out, func(seg string) string {
-		seg = reBigSerialPK.ReplaceAllString(seg, "INTEGER PRIMARY KEY AUTOINCREMENT")
-		seg = reNowCall.ReplaceAllString(seg, "CURRENT_TIMESTAMP")
-		seg = reTimestamptz.ReplaceAllString(seg, "DATETIME")
-		seg = reJSONB.ReplaceAllString(seg, "TEXT")
-		seg = reILIKE.ReplaceAllString(seg, "LIKE")
-		return seg
-	})
+	switch d.Normalized() {
+	case DialectSQLite:
+		// Pass 1: rewrite ::jsonb, ::text, and ::float8 casts outside quoted literals.
+		out := rewriteCasts(pgSQL, "TEXT", "REAL")
+		// Pass 2: rewrite PostgreSQL keywords/functions outside single- and double-quoted segments.
+		return rewriteUnquotedSegments(out, func(seg string) string {
+			seg = reBigSerialPK.ReplaceAllString(seg, "INTEGER PRIMARY KEY AUTOINCREMENT")
+			seg = reNowCall.ReplaceAllString(seg, "CURRENT_TIMESTAMP")
+			seg = reTimestamptz.ReplaceAllString(seg, "DATETIME")
+			seg = reJSONB.ReplaceAllString(seg, "TEXT")
+			seg = reILIKE.ReplaceAllString(seg, "LIKE")
+			return seg
+		})
+	case DialectMySQL:
+		out, _ := d.RewriteSQLWithArgs(pgSQL)
+		return out
+	default:
+		return pgSQL
+	}
 }
 
-// rewriteSQLiteCasts rewrites PostgreSQL ::jsonb, ::text, and ::float8 casts
+// RewriteSQLWithArgs translates PostgreSQL SQL and positional ($1, $2, ...)
+// arguments into dialect-compatible SQL and argument slices. For DialectMySQL,
+// double-quoted identifiers become backticks and $N placeholders become ? with
+// arguments reordered/duplicated to match each placeholder occurrence.
+func (d Dialect) RewriteSQLWithArgs(pgSQL string, args ...any) (string, []any) {
+	if pgSQL == "" || d.Normalized() == DialectPostgres {
+		return pgSQL, args
+	}
+	if d.IsSQLite() {
+		return d.RewriteSQL(pgSQL), args
+	}
+
+	// DialectMySQL:
+	// Pass 1: rewrite ::jsonb, ::text, and ::float8 casts.
+	out := rewriteCasts(pgSQL, "CHAR", "DOUBLE")
+	// Pass 2: rewrite PostgreSQL keywords/types/NULLS LAST outside quoted literals.
+	out = rewriteUnquotedSegments(out, func(seg string) string {
+		seg = reBigSerialPK.ReplaceAllString(seg, "BIGINT AUTO_INCREMENT PRIMARY KEY")
+		seg = reTimestamptz.ReplaceAllString(seg, "DATETIME(6)")
+		seg = reJSONB.ReplaceAllString(seg, "JSON")
+		seg = reAsText.ReplaceAllString(seg, "AS CHAR")
+		seg = reILIKE.ReplaceAllString(seg, "LIKE")
+		seg = reNullsOrder.ReplaceAllString(seg, "")
+		return seg
+	})
+	// Pass 3: convert double-quoted identifiers to backticks and $N placeholders to ?.
+	return rewriteMySQLQuotesAndParams(out, args)
+}
+
+func rewriteMySQLQuotesAndParams(sql string, args []any) (string, []any) {
+	var b strings.Builder
+	b.Grow(len(sql))
+
+	var outArgs []any
+	hasArgs := len(args) > 0
+	inSingle := false
+	inDouble := false
+
+	for i := 0; i < len(sql); {
+		ch := sql[i]
+
+		if inSingle {
+			b.WriteByte(ch)
+			i++
+			if ch == '\'' {
+				if i < len(sql) && sql[i] == '\'' {
+					b.WriteByte(sql[i])
+					i++
+				} else {
+					inSingle = false
+				}
+			}
+			continue
+		}
+
+		if inDouble {
+			if ch == '"' {
+				if i+1 < len(sql) && sql[i+1] == '"' {
+					b.WriteByte('"')
+					i += 2
+					continue
+				}
+				b.WriteByte('`')
+				inDouble = false
+				i++
+				continue
+			}
+			if ch == '`' {
+				b.WriteString("``")
+			} else {
+				b.WriteByte(ch)
+			}
+			i++
+			continue
+		}
+
+		if ch == '\'' {
+			inSingle = true
+			b.WriteByte(ch)
+			i++
+			continue
+		}
+		if ch == '"' {
+			inDouble = true
+			b.WriteByte('`')
+			i++
+			continue
+		}
+		if ch == '$' && i+1 < len(sql) && sql[i+1] >= '1' && sql[i+1] <= '9' {
+			j := i + 1
+			n := 0
+			for j < len(sql) && sql[j] >= '0' && sql[j] <= '9' {
+				n = n*10 + int(sql[j]-'0')
+				j++
+			}
+			b.WriteByte('?')
+			if hasArgs && n >= 1 && n <= len(args) {
+				outArgs = append(outArgs, args[n-1])
+			}
+			i = j
+			continue
+		}
+
+		b.WriteByte(ch)
+		i++
+	}
+
+	if !hasArgs {
+		return b.String(), args
+	}
+	return b.String(), outArgs
+}
+
+// rewriteCasts rewrites PostgreSQL ::jsonb, ::text, and ::float8 casts
 // that appear outside single-quoted string literals and double-quoted identifiers.
-func rewriteSQLiteCasts(sql string) string {
+func rewriteCasts(sql, textType, floatType string) string {
 	var b strings.Builder
 	b.Grow(len(sql))
 
@@ -164,12 +327,12 @@ func rewriteSQLiteCasts(sql string) string {
 				i = endIdx
 				continue
 			case "text":
-				if rewritePrecedingExpr(&b, "TEXT") {
+				if rewritePrecedingExpr(&b, textType) {
 					i = endIdx
 					continue
 				}
 			case "float8":
-				if rewritePrecedingExpr(&b, "REAL") {
+				if rewritePrecedingExpr(&b, floatType) {
 					i = endIdx
 					continue
 				}
