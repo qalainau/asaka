@@ -185,6 +185,7 @@ export default function AdminLayout({
     const [themeMenuOpen, setThemeMenuOpen] = useState(false);
     const themeMenuRef = useRef<HTMLDivElement>(null);
     const [searchOpen, setSearchOpen] = useState(false);
+    const [shortcutsOpen, setShortcutsOpen] = useState(false);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [sidebarOpen, setSidebarOpen] = useState(true);
     const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
@@ -272,11 +273,36 @@ export default function AdminLayout({
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
                 e.preventDefault();
                 setSearchOpen(true);
+                return;
+            }
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+                const forms = Array.from(document.querySelectorAll('form')).filter(
+                    (f) => f.offsetParent !== null,
+                );
+                const targetForm = forms[forms.length - 1];
+                if (targetForm) {
+                    e.preventDefault();
+                    targetForm.requestSubmit();
+                }
+                return;
+            }
+            if (e.key === 'Escape' && shortcutsOpen) {
+                setShortcutsOpen(false);
+                return;
+            }
+            if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                const el = document.activeElement as HTMLElement | null;
+                const tag = el?.tagName?.toUpperCase();
+                if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) {
+                    return;
+                }
+                e.preventDefault();
+                setShortcutsOpen((prev) => !prev);
             }
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, []);
+    }, [shortcutsOpen]);
 
     const toggleDark = () => {
         const next = !dark;
@@ -512,7 +538,17 @@ export default function AdminLayout({
                 !sidebarFooterExtra && (
                     <div className="px-1 text-xs text-slate-500">
                         <div className="font-semibold text-slate-700 dark:text-slate-300">{t('asakaAdminPanel')}</div>
-                        <div className="mt-0.5">{t('builtInAsaka')}</div>
+                        <div className="mt-0.5 flex items-center justify-between gap-2">
+                            <span>{t('builtInAsaka')}</span>
+                            <button
+                                type="button"
+                                onClick={() => setShortcutsOpen(true)}
+                                title="Keyboard shortcuts (?)"
+                                className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-slate-500 transition hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                            >
+                                ?
+                            </button>
+                        </div>
                     </div>
                 )
             )}
@@ -530,6 +566,49 @@ export default function AdminLayout({
                 t={t}
                 tLabel={tLabel}
             />
+            {shortcutsOpen && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs"
+                    onClick={() => setShortcutsOpen(false)}
+                >
+                    <div
+                        className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="mb-3 flex items-center justify-between">
+                            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                                Keyboard Shortcuts
+                            </h3>
+                            <button
+                                type="button"
+                                onClick={() => setShortcutsOpen(false)}
+                                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                                aria-label="Close shortcuts"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+                        <div className="space-y-2 text-xs">
+                            {[
+                                { keys: '⌘K / Ctrl+K', desc: 'Open Global Search' },
+                                { keys: '⌘S / Ctrl+S', desc: 'Save / Submit current form' },
+                                { keys: '?', desc: 'Toggle this shortcuts help' },
+                                { keys: 'Esc', desc: 'Close active modal or drawer' },
+                            ].map((row) => (
+                                <div
+                                    key={row.keys}
+                                    className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/70"
+                                >
+                                    <span className="text-slate-600 dark:text-slate-300">{row.desc}</span>
+                                    <kbd className="rounded border border-slate-200 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 shadow-2xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                                        {row.keys}
+                                    </kbd>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
 
             <div className="flex min-h-screen">
                 {!topNav && (

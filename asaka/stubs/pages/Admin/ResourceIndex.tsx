@@ -191,6 +191,9 @@ type Props = {
         has_prev?: boolean;
         next_cursor?: string;
         prev_cursor?: string;
+        query_sql?: string;
+        query_ms?: number;
+        ran_count_query?: boolean;
     };
     query: {
         search: string;
@@ -360,6 +363,7 @@ export default function ResourceIndex({
         return init;
     });
     const [columnsMenuOpen, setColumnsMenuOpen] = useState(false);
+    const [sqlOpen, setSqlOpen] = useState(() => meta.pagination_mode === 'cursor');
     const [qbOpen, setQbOpen] = useState(false);
     const columnsMenuRef = useRef<HTMLDivElement | null>(null);
     const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
@@ -2422,6 +2426,39 @@ export default function ResourceIndex({
                                     )}
                                 </div>
                             </div>
+                            {meta.query_sql && (
+                                <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-2 text-xs dark:border-slate-800/80 dark:bg-slate-900/50">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => setSqlOpen((o) => !o)}
+                                            className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold text-slate-600 transition hover:text-cyan-700 dark:text-slate-300 dark:hover:text-cyan-400"
+                                        >
+                                            <span className="inline-flex items-center rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                                                LIVE SQL
+                                            </span>
+                                            <span>
+                                                {typeof meta.query_ms === 'number'
+                                                    ? `${meta.query_ms.toFixed(2)} ms`
+                                                    : ''}
+                                            </span>
+                                            <span className="text-slate-400">
+                                                {meta.ran_count_query === false
+                                                    ? '• Zero COUNT(*) • Zero OFFSET'
+                                                    : '• with COUNT(*)'}
+                                            </span>
+                                            <span className="text-cyan-600 dark:text-cyan-400">
+                                                {sqlOpen ? 'Hide' : 'Inspect'}
+                                            </span>
+                                        </button>
+                                    </div>
+                                    {sqlOpen && (
+                                        <pre className="mt-2 overflow-x-auto rounded-lg bg-slate-950 p-2.5 font-mono text-[11px] leading-relaxed text-emerald-300">
+                                            {meta.query_sql}
+                                        </pre>
+                                    )}
+                                </div>
+                            )}
                         </div>
                 </div>
             </AdminLayout>

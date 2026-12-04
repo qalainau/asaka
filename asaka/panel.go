@@ -48,6 +48,7 @@ type Panel struct {
 	TenantResolver        func(context.Context) (any, bool)
 	NotificationRecipient func(*web.Request) string
 	EnableActivityLog     bool
+	ExposeQuerySQL        bool
 	QueryTimeout          time.Duration
 	AsyncRunner           func(ctx context.Context, fn func(context.Context))
 	RBAC                  *RBACConfig
@@ -222,6 +223,13 @@ func (p *Panel) WithTenancy(tenantCol string, cfg TenantConfig) *Panel {
 
 func (p *Panel) WithSiblingPanels(links ...PanelLink) *Panel {
 	p.SiblingPanels = append(p.SiblingPanels, links...)
+	return p
+}
+
+// WithQueryInspector enables live SQL query & execution time inspection in
+// resource table responses (opt-in; disabled by default for production safety).
+func (p *Panel) WithQueryInspector(enabled bool) *Panel {
+	p.ExposeQuerySQL = enabled
 	return p
 }
 

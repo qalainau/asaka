@@ -260,13 +260,15 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	}
 
 	var (
-		rows       []map[string]any
-		err        error
-		hasNext    bool
-		hasPrev    bool
-		nextCursor string
-		prevCursor string
-		cursorRaw  = strings.TrimSpace(r.URL.Query().Get("cursor"))
+		rows        []map[string]any
+		err         error
+		hasNext     bool
+		hasPrev     bool
+		nextCursor  string
+		prevCursor  string
+		executedSQL string
+		queryMs     float64
+		cursorRaw   = strings.TrimSpace(r.URL.Query().Get("cursor"))
 	)
 
 	switch pagMode {
@@ -303,7 +305,10 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 			),
 			queryArgs...,
 		)
+		executedSQL = querySQL
+		qStart := time.Now()
 		rows, err = queryRowsAsMaps(qctx, conn, querySQL, finalArgs...)
+		queryMs = float64(time.Since(qStart).Microseconds()) / 1000.0
 		if err != nil {
 			return web.Fail(err)
 		}
@@ -354,7 +359,10 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 			),
 			queryArgs...,
 		)
+		executedSQL = querySQL
+		qStart := time.Now()
 		rows, err = queryRowsAsMaps(qctx, conn, querySQL, finalArgs...)
+		queryMs = float64(time.Since(qStart).Microseconds()) / 1000.0
 		if err != nil {
 			return web.Fail(err)
 		}
@@ -374,7 +382,10 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 			),
 			queryArgs...,
 		)
+		executedSQL = querySQL
+		qStart := time.Now()
 		rows, err = queryRowsAsMaps(qctx, conn, querySQL, finalArgs...)
+		queryMs = float64(time.Since(qStart).Microseconds()) / 1000.0
 		if err != nil {
 			return web.Fail(err)
 		}
@@ -427,6 +438,23 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		schema.Tabs = resolvedTabs
 	}
 
+	metaProps := map[string]any{
+		"total":           total,
+		"per_page":        perPage,
+		"current_page":    page,
+		"last_page":       lastPage,
+		"pagination_mode": string(pagMode),
+		"has_next":        hasNext,
+		"has_prev":        hasPrev,
+		"next_cursor":     nextCursor,
+		"prev_cursor":     prevCursor,
+	}
+	if p.ExposeQuerySQL {
+		metaProps["query_sql"] = executedSQL
+		metaProps["query_ms"] = queryMs
+		metaProps["ran_count_query"] = pagMode == PaginationOffset
+	}
+
 	return inertia.Render("Admin/ResourceIndex", inertia.Props{
 		"panelTitle": p.Title,
 		"prefix":     p.Prefix,
@@ -446,17 +474,7 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		"records":         rows,
 		"recordMeta":      recordMeta,
 		"serverMs":        serverMs,
-		"meta": map[string]any{
-			"total":           total,
-			"per_page":        perPage,
-			"current_page":    page,
-			"last_page":       lastPage,
-			"pagination_mode": string(pagMode),
-			"has_next":        hasNext,
-			"has_prev":        hasPrev,
-			"next_cursor":     nextCursor,
-			"prev_cursor":     prevCursor,
-		},
+		"meta":            metaProps,
 		"query": map[string]any{
 			"search":   search,
 			"sort":     validSort,
