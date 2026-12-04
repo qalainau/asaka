@@ -418,6 +418,15 @@ await fetch('/admin/orders/1/inline', {
 // For multipart/FormData uploads, pass asakaHeaders(false) to omit Content-Type.
 ```
 
+### v0.10–v0.11 Go-Native & Global Features
+
+- **Cursor / Simple Pagination**: Set `Resource.PaginationMode = asaka.PaginationCursor` (O(log N) keyset seek, no `COUNT(*)`, no `OFFSET`) or `asaka.PaginationSimple` (`LIMIT+1` without `COUNT(*)`).
+- **MySQL / SQLite / PostgreSQL Dialects**: `panel.WithDialect(asaka.DialectMySQL)` (backticks, `?` placeholder expansion, `CAST AS CHAR/DOUBLE`) or `asaka.DialectSQLite`.
+- **RTL & Custom i18n**: `panel.WithRTL(true)`, `panel.WithLocale("ar")`, `panel.WithAvailableLocales("en", "ja", "ar", "fr")`, `panel.WithTranslations("fr", ...)`, `panel.WithLabelTranslations("fr", ...)`.
+- **Compact Table Repeater (WarpWorks / Filament 4 style)**: Call `.AsTable()` (or `.MakeCompact()`) on `asaka.Repeater(...)` and optional `.WithWidth("7.5rem")` on sub-fields.
+- **Go-Native Runtime Telemetry & Concurrency**: Register `asaka.RuntimeWidget()` for live Heap RAM / Goroutines / GC Pause / Uptime (0ms SQL). All widgets resolve concurrently in goroutines; `export.csv` streams `*sql.Rows` directly in O(1) memory (up to 50k rows).
+- **Live Theme Customizer**: Built into `AdminLayout.tsx` header palette popover (7 primary colors, Sidebar/Top Nav toggle, Dark/Light, LTR/RTL, live Go code preview).
+
 ### Embedded UI Stubs Byte-Parity Rule
 
 `asaka/stubs/` embeds the 20 Core React/TypeScript files installed by `asaka install`. Whenever you edit any Asaka Core UI file under `resources/js/` (listed in `asaka/stubs/embed.go`), you MUST mirror the exact same change to the matching file under `asaka/stubs/` and verify byte-for-byte parity:
