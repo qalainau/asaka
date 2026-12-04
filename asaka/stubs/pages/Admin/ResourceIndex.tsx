@@ -661,6 +661,10 @@ export default function ResourceIndex({
     }
 
     function openCreate() {
+        if (schema.page_mode === 'page') {
+            router.visit(`${baseUrl}/create`);
+            return;
+        }
         const defaults: Record<string, unknown> = {};
         for (const f of effectiveFields) {
             if (f.type === 'belongs_to') {
@@ -682,6 +686,10 @@ export default function ResourceIndex({
 
     function openEdit(row: Record<string, unknown>) {
         const recordId = Number(row.id);
+        if (schema.page_mode === 'page') {
+            router.visit(`${baseUrl}/${recordId}/edit`);
+            return;
+        }
         const vals: Record<string, unknown> = {};
         for (const f of effectiveFields) {
             const raw = row[f.name];
