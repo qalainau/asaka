@@ -1,7 +1,6 @@
 package asaka
 
 import (
-	"bytes"
 	"context"
 	"encoding/csv"
 	"encoding/json"
@@ -328,6 +327,11 @@ func parseCSVRows(res *Resource, reader io.Reader, maxRows int) ([]map[string]an
 
 // recordActivity inserts an entry into activity_logs when EnableActivityLog is true.
 // Best-effort and non-blocking so missing tables in isolated unit tests never break handlers.
+// RecordActivity writes an entry to the panel's activity log when EnableActivityLog is true.
+func (p *Panel) RecordActivity(ctx context.Context, resourceSlug string, recordID *int64, action, summary string) {
+	p.recordActivity(ctx, resourceSlug, recordID, action, summary)
+}
+
 func (p *Panel) recordActivity(ctx context.Context, resourceSlug string, recordID *int64, action, summary string) {
 	if !p.EnableActivityLog || ctx == nil {
 		return
@@ -386,47 +390,104 @@ func (p *Panel) handleExportCSV(r *web.Request, res *Resource) *web.Response {
 	}
 
 	whereClause := " WHERE " + strings.Join(whereParts, " AND ")
-	sqlStr := fmt.Sprintf(`SELECT %s FROM %s AS base%s%s ORDER BY base."id" DESC LIMIT 5000`, strings.Join(selectCols, ", "), quoteIdent(res.Table), joinSQL, whereClause)
-	qctx, cancel := p.queryCtx(r)
-	defer cancel()
-	rows, err := queryRowsAsMaps(qctx, db.From(r), sqlStr, args...)
-	if err != nil {
-		return web.Fail(err)
-	}
+	sqlStr, finalArgs := p.Dialect.RewriteSQLWithArgs(
+		fmt.Sprintf(`SELECT %s FROM %s AS base%s%s ORDER BY base."id" DESC LIMIT 50000`, strings.Join(selectCols, ", "), quoteIdent(res.Table), joinSQL, whereClause),
+		args...,
+	)
+	conn := db.From(r)
+	reqCtx := r.Context()
 
-	var buf bytes.Buffer
-	buf.WriteString("\xEF\xBB\xBF") // UTF-8 BOM for Excel
-	w := csv.NewWriter(&buf)
+	return web.Stream(func(out io.Writer) error {
+		qctx, cancel := p.queryCtx(reqCtx)
+		defer cancel()
 
-	headers := make([]string, 0, len(res.Columns)+1)
-	headers = append(headers, "ID")
-	for _, c := range res.Columns {
-		headers = append(headers, neutralizeCSVCell(c.Label))
-	}
-	_ = w.Write(headers)
+		sqlRows, err := conn.QueryContext(qctx, sqlStr, finalArgs...)
+		if err != nil {
+			return err
+		}
+		defer sqlRows.Close()
 
-	for _, row := range rows {
-		line := make([]string, 0, len(res.Columns)+1)
-		line = append(line, neutralizeCSVCell(fmt.Sprint(row["id"])))
+		colNames, err := sqlRows.Columns()
+		if err != nil {
+			return err
+		}
+		colIdx := make(map[string]int, len(colNames))
+		for i, name := range colNames {
+			colIdx[name] = i
+		}
+
+		// UTF-8 BOM for Excel compatibility
+		if _, err := io.WriteString(out, "\xEF\xBB\xBF"); err != nil {
+			return err
+		}
+		cw := csv.NewWriter(out)
+
+		headers := make([]string, 0, len(res.Columns)+1)
+		headers = append(headers, "ID")
 		for _, c := range res.Columns {
-			var v any
-			if c.RelationTable != "" {
-				v = row[c.Name+"__label"]
-			} else {
-				v = row[c.Name]
+			headers = append(headers, neutralizeCSVCell(c.Label))
+		}
+		if err := cw.Write(headers); err != nil {
+			return err
+		}
+
+		rawVals := make([]any, len(colNames))
+		ptrs := make([]any, len(colNames))
+		for i := range rawVals {
+			ptrs[i] = &rawVals[i]
+		}
+		line := make([]string, len(res.Columns)+1)
+		rowCount := 0
+
+		for sqlRows.Next() {
+			if err := sqlRows.Scan(ptrs...); err != nil {
+				return err
 			}
-			if v == nil {
-				line = append(line, "")
-			} else {
-				line = append(line, neutralizeCSVCell(fmt.Sprint(v)))
+			line[0] = ""
+			if idx, ok := colIdx["id"]; ok && rawVals[idx] != nil {
+				line[0] = neutralizeCSVCell(formatCSVScanVal(rawVals[idx]))
+			}
+			for i, c := range res.Columns {
+				key := c.Name
+				if c.RelationTable != "" {
+					key = c.Name + "__label"
+				}
+				if idx, ok := colIdx[key]; ok && rawVals[idx] != nil {
+					line[i+1] = neutralizeCSVCell(formatCSVScanVal(rawVals[idx]))
+				} else {
+					line[i+1] = ""
+				}
+			}
+			if err := cw.Write(line); err != nil {
+				return err
+			}
+			rowCount++
+			if rowCount%256 == 0 {
+				cw.Flush()
+				if err := cw.Error(); err != nil {
+					return err
+				}
 			}
 		}
-		_ = w.Write(line)
-	}
-	w.Flush()
+		cw.Flush()
+		if err := cw.Error(); err != nil {
+			return err
+		}
+		return sqlRows.Err()
+	}).
+		WithHeader("Content-Type", "text/csv; charset=utf-8").
+		WithHeader("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.csv"`, res.Slug))
+}
 
-	return web.Attachment(fmt.Sprintf("%s.csv", res.Slug), bytes.NewReader(buf.Bytes())).
-		WithHeader("Content-Type", "text/csv; charset=utf-8")
+func formatCSVScanVal(v any) string {
+	switch x := v.(type) {
+	case []byte:
+		return string(x)
+	case time.Time:
+		return x.Format(time.RFC3339)
+	default:
+		return fmt.Sprint(x)
+	}
 }
 
 func (res *Resource) selectColumnsAliased(joins []relationJoin) []string {

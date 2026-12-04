@@ -22,7 +22,7 @@ Declare a resource once in Go — get a complete, blazing-fast admin panel with 
 - **Built for real data volume + PostgreSQL / MySQL / SQLite**: Tested with **10,000 PostgreSQL rows** and up to **1,000 rows per page** (~9 ms LEFT JOIN query, ~11 ms full Dashboard aggregation, ~3.9 ms `Cmd+K` global search on a standard VPS). Supports **O(log N) Cursor / Keyset Pagination** (`Resource.PaginationMode = asaka.PaginationCursor`) and `COUNT(*)`-free `PaginationSimple` for deep tables, plus `Panel.WithDialect(asaka.DialectMySQL)` and `Panel.WithDialect(asaka.DialectSQLite)`.
 - **Global-ready RTL & Custom i18n**: First-class RTL layout (`Panel.WithRTL(true)` + header LTR/RTL toggle), built-in `en` / `ja` / `ar` dictionaries, and server-side translation overrides via `Panel.WithLocale(...)`, `Panel.WithTranslations(...)`, and `Panel.WithLabelTranslations(...)`.
 - **Production foundations**: Panel-level `Guard` & built-in `Auth`, opt-in **RBAC** (`Panel.WithRBAC(...)`, default OFF / zero overhead), per-resource & **per-record** `Policy`, lifecycle `Hooks`, automatic multi-tenant scoping + Tenant Switcher UI, `asaka make:resource --from-db` PostgreSQL introspection, `asaka:doctor` schema verification, and `asakatest` + Playwright E2E smoke tests.
-- **Single binary**: Compiles with `go build` into a self-contained binary alongside Vite+ assets.
+- **Go-native superpowers**: Built-in `asaka.RuntimeWidget()` (live heap RAM, goroutines, GC pause, uptime in 0ms SQL cost), **concurrent goroutine widget resolution**, **O(1) constant-memory streaming CSV export** (up to 50k rows via `web.Stream`), and single-binary deployment (`go build`).
 
 ## Defining a Resource
 

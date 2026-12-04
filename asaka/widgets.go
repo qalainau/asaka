@@ -1,6 +1,9 @@
 package asaka
 
-import "context"
+import (
+	"context"
+	"sync"
+)
 
 // WidgetStat represents a single KPI card inside a StatsOverviewWidget.
 type WidgetStat struct {
@@ -108,45 +111,66 @@ func (w Widget) WithAction(label, u string) Widget {
 	return w
 }
 
+// resolveWidgets executes all widget resolvers concurrently using goroutines
+// while preserving the original widget order.
 func resolveWidgets(ctx context.Context, widgets []Widget, filters map[string]string) []WidgetPayload {
 	if len(widgets) == 0 {
 		return nil
 	}
-	out := make([]WidgetPayload, 0, len(widgets))
-	for _, w := range widgets {
-		wp := WidgetPayload{
-			ID:              w.ID,
-			Type:            w.Type,
-			Heading:         w.Heading,
-			Description:     w.Description,
-			ColumnSpan:      w.ColumnSpan,
-			PollIntervalSec: w.PollIntervalSec,
-			ChartType:       w.ChartType,
-			Columns:         w.Columns,
-			ActionURL:       w.ActionURL,
-			ActionLabel:     w.ActionLabel,
-		}
-		switch w.Type {
-		case "stats":
-			if w.ResolveStats != nil {
-				if stats, err := w.ResolveStats(ctx, filters); err == nil {
-					wp.Stats = stats
-				}
-			}
-		case "chart":
-			if w.ResolveChart != nil {
-				if data, err := w.ResolveChart(ctx, filters); err == nil {
-					wp.Chart = &data
-				}
-			}
-		case "table":
-			if w.ResolveTable != nil {
-				if rows, err := w.ResolveTable(ctx, filters); err == nil {
-					wp.Rows = rows
-				}
-			}
-		}
-		out = append(out, wp)
+	out := make([]WidgetPayload, len(widgets))
+	if len(widgets) == 1 {
+		out[0] = resolveSingleWidget(ctx, widgets[0], filters)
+		return out
 	}
+
+	var wg sync.WaitGroup
+	wg.Add(len(widgets))
+	for i, w := range widgets {
+		i, w := i, w
+		go func() {
+			defer wg.Done()
+			defer func() {
+				_ = recover()
+			}()
+			out[i] = resolveSingleWidget(ctx, w, filters)
+		}()
+	}
+	wg.Wait()
 	return out
+}
+
+func resolveSingleWidget(ctx context.Context, w Widget, filters map[string]string) WidgetPayload {
+	wp := WidgetPayload{
+		ID:              w.ID,
+		Type:            w.Type,
+		Heading:         w.Heading,
+		Description:     w.Description,
+		ColumnSpan:      w.ColumnSpan,
+		PollIntervalSec: w.PollIntervalSec,
+		ChartType:       w.ChartType,
+		Columns:         w.Columns,
+		ActionURL:       w.ActionURL,
+		ActionLabel:     w.ActionLabel,
+	}
+	switch w.Type {
+	case "stats":
+		if w.ResolveStats != nil {
+			if stats, err := w.ResolveStats(ctx, filters); err == nil {
+				wp.Stats = stats
+			}
+		}
+	case "chart":
+		if w.ResolveChart != nil {
+			if data, err := w.ResolveChart(ctx, filters); err == nil {
+				wp.Chart = &data
+			}
+		}
+	case "table":
+		if w.ResolveTable != nil {
+			if rows, err := w.ResolveTable(ctx, filters); err == nil {
+				wp.Rows = rows
+			}
+		}
+	}
+	return wp
 }
