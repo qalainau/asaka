@@ -12,9 +12,11 @@ import {
     Menu,
     Moon,
     Package,
+    Palette,
     PanelLeftClose,
     PanelLeftOpen,
     Plus,
+    RotateCcw,
     Search,
     Settings,
     ShoppingCart,
@@ -25,7 +27,7 @@ import {
     Users,
     X,
 } from 'lucide-react';
-import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 import GlobalSearchModal from '@/components/GlobalSearchModal';
 import { type AsakaNotification, NotificationBell, ToastStack } from '@/components/NotificationCenter';
@@ -138,6 +140,16 @@ function NavIcon({ name }: { name?: string }) {
     }
 }
 
+const THEME_COLOR_SWATCHES: { key: string; label: string; dot: string }[] = [
+    { key: 'cyan', label: 'Cyan', dot: 'bg-cyan-500' },
+    { key: 'indigo', label: 'Indigo', dot: 'bg-indigo-500' },
+    { key: 'emerald', label: 'Emerald', dot: 'bg-emerald-500' },
+    { key: 'amber', label: 'Amber', dot: 'bg-amber-500' },
+    { key: 'rose', label: 'Rose', dot: 'bg-rose-500' },
+    { key: 'violet', label: 'Violet', dot: 'bg-violet-500' },
+    { key: 'slate', label: 'Slate', dot: 'bg-slate-700' },
+];
+
 export type AdminLayoutProps = {
     panel: PanelMeta;
     nav: NavItemDef[];
@@ -168,6 +180,10 @@ export default function AdminLayout({
     const { lang, availableLocales, toggleLang, t, tLabel } = useI18n();
     const [dark, setDark] = useState(false);
     const [dir, setDir] = useState<'ltr' | 'rtl'>(panel.dir === 'rtl' ? 'rtl' : 'ltr');
+    const [primaryColor, setPrimaryColor] = useState<string>(panel.primary_color || 'cyan');
+    const [topNav, setTopNav] = useState<boolean>(Boolean(panel.top_navigation));
+    const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+    const themeMenuRef = useRef<HTMLDivElement>(null);
     const [searchOpen, setSearchOpen] = useState(false);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -175,7 +191,7 @@ export default function AdminLayout({
     const [newTenantOpen, setNewTenantOpen] = useState(false);
     const [newTenantName, setNewTenantName] = useState('');
 
-    const accent = PRIMARY_ACCENT[panel.primary_color || 'cyan'] ?? PRIMARY_ACCENT.cyan;
+    const accent = PRIMARY_ACCENT[primaryColor] ?? PRIMARY_ACCENT.cyan;
 
     useEffect(() => {
         registerPanelI18n({
@@ -219,7 +235,37 @@ export default function AdminLayout({
         }
         setDir(resolvedDir);
         document.documentElement.dir = resolvedDir;
-    }, [panel.dir]);
+        const storedColor = window.localStorage.getItem('asaka_primary_color');
+        if (storedColor && PRIMARY_ACCENT[storedColor]) {
+            setPrimaryColor(storedColor);
+        } else {
+            setPrimaryColor(panel.primary_color || 'cyan');
+        }
+        const storedTopNav = window.localStorage.getItem('asaka_top_nav');
+        if (storedTopNav === 'true' || storedTopNav === 'false') {
+            setTopNav(storedTopNav === 'true');
+        } else {
+            setTopNav(Boolean(panel.top_navigation));
+        }
+    }, [panel.dir, panel.primary_color, panel.top_navigation]);
+
+    useEffect(() => {
+        if (!themeMenuOpen) return;
+        const onClickOutside = (e: MouseEvent) => {
+            if (themeMenuRef.current && !themeMenuRef.current.contains(e.target as Node)) {
+                setThemeMenuOpen(false);
+            }
+        };
+        const onEsc = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setThemeMenuOpen(false);
+        };
+        document.addEventListener('mousedown', onClickOutside);
+        window.addEventListener('keydown', onEsc);
+        return () => {
+            document.removeEventListener('mousedown', onClickOutside);
+            window.removeEventListener('keydown', onEsc);
+        };
+    }, [themeMenuOpen]);
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
@@ -245,6 +291,34 @@ export default function AdminLayout({
         document.documentElement.dir = next;
         window.localStorage.setItem('asaka_dir', next);
     };
+
+    const selectPrimaryColor = (color: string) => {
+        setPrimaryColor(color);
+        window.localStorage.setItem('asaka_primary_color', color);
+    };
+
+    const setTopNavMode = (enabled: boolean) => {
+        setTopNav(enabled);
+        window.localStorage.setItem('asaka_top_nav', enabled ? 'true' : 'false');
+    };
+
+    const resetThemePrefs = () => {
+        window.localStorage.removeItem('asaka_primary_color');
+        window.localStorage.removeItem('asaka_top_nav');
+        window.localStorage.removeItem('asaka_dir');
+        setPrimaryColor(panel.primary_color || 'cyan');
+        setTopNav(Boolean(panel.top_navigation));
+        const defaultDir: 'ltr' | 'rtl' = panel.dir === 'rtl' ? 'rtl' : 'ltr';
+        setDir(defaultDir);
+        document.documentElement.dir = defaultDir;
+    };
+
+    const themeGoSnippet = useMemo(() => {
+        let s = `panel.WithPrimaryColor("${primaryColor}")`;
+        if (topNav) s += '.WithTopNavigation(true)';
+        if (dir === 'rtl') s += '.WithRTL(true)';
+        return s;
+    }, [primaryColor, topNav, dir]);
 
     const toggleSidebar = () => {
         setSidebarOpen((prev) => {
@@ -458,7 +532,7 @@ export default function AdminLayout({
             />
 
             <div className="flex min-h-screen">
-                {!panel.top_navigation && (
+                {!topNav && (
                     <aside
                         className={`hidden w-64 shrink-0 flex-col border-e border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 ${
                             sidebarOpen ? 'lg:flex' : 'lg:hidden'
@@ -503,7 +577,7 @@ export default function AdminLayout({
                 <div className="flex min-w-0 flex-1 flex-col">
                     <header className="sticky top-0 z-30 flex min-h-14 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white/90 px-4 py-2 backdrop-blur sm:px-6 dark:border-slate-800 dark:bg-slate-900/90">
                         <div className="flex min-w-0 items-center gap-2.5">
-                            {!panel.top_navigation && (
+                            {!topNav && (
                                 <>
                                     <button
                                         type="button"
@@ -529,7 +603,7 @@ export default function AdminLayout({
                                     </button>
                                 </>
                             )}
-                            {panel.top_navigation && (
+                            {topNav && (
                                 <div className="flex items-center gap-4">
                                     <Link href={panel.prefix} className="text-sm font-bold tracking-tight">
                                         {panel.title}
@@ -597,6 +671,109 @@ export default function AdminLayout({
                                 </span>
                             </button>
                             <NotificationBell prefix={panel.prefix} />
+                            <div ref={themeMenuRef} className="relative">
+                                <button
+                                    type="button"
+                                    onClick={() => setThemeMenuOpen((o) => !o)}
+                                    title="Customize theme (Color, Layout, Dark/Light)"
+                                    aria-label="Customize theme"
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                                >
+                                    <Palette className="h-4 w-4" />
+                                </button>
+                                {themeMenuOpen && (
+                                    <div className="absolute end-0 top-10 z-50 w-72 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                                        <div className="mb-3 flex items-center justify-between">
+                                            <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                                                Theme Customizer
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={resetThemePrefs}
+                                                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
+                                            >
+                                                <RotateCcw className="h-3 w-3" /> Reset
+                                            </button>
+                                        </div>
+
+                                        <div className="space-y-3">
+                                            <div>
+                                                <div className="mb-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                                    Primary Color
+                                                </div>
+                                                <div className="flex items-center gap-2">
+                                                    {THEME_COLOR_SWATCHES.map((sw) => (
+                                                        <button
+                                                            key={sw.key}
+                                                            type="button"
+                                                            title={sw.label}
+                                                            aria-label={`Primary color ${sw.label}`}
+                                                            onClick={() => selectPrimaryColor(sw.key)}
+                                                            className={`h-6 w-6 rounded-full ${sw.dot} transition hover:scale-110 ${
+                                                                primaryColor === sw.key
+                                                                    ? 'ring-2 ring-slate-900 ring-offset-2 dark:ring-white dark:ring-offset-slate-900'
+                                                                    : 'opacity-80 hover:opacity-100'
+                                                            }`}
+                                                        />
+                                                    ))}
+                                                </div>
+                                            </div>
+
+                                            <div>
+                                                <div className="mb-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                                    Navigation Layout
+                                                </div>
+                                                <div className="grid grid-cols-2 gap-1.5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setTopNavMode(false)}
+                                                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                                                            !topNav
+                                                                ? 'border-cyan-500 bg-cyan-50 text-cyan-700 dark:border-cyan-500/60 dark:bg-cyan-500/15 dark:text-cyan-300'
+                                                                : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+                                                        }`}
+                                                    >
+                                                        Sidebar
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setTopNavMode(true)}
+                                                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                                                            topNav
+                                                                ? 'border-cyan-500 bg-cyan-50 text-cyan-700 dark:border-cyan-500/60 dark:bg-cyan-500/15 dark:text-cyan-300'
+                                                                : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+                                                        }`}
+                                                    >
+                                                        Top Nav
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            <div className="grid grid-cols-2 gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={toggleDark}
+                                                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                                                >
+                                                    {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+                                                    {dark ? 'Light' : 'Dark'}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={toggleDir}
+                                                    className="inline-flex items-center justify-center rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                                                >
+                                                    Dir: {dir.toUpperCase()}
+                                                </button>
+                                            </div>
+
+                                            <div className="rounded-lg bg-slate-950 px-2.5 py-2 font-mono text-[10px] leading-relaxed text-emerald-300">
+                                                {themeGoSnippet}
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
                             <button
                                 type="button"
                                 onClick={toggleDark}
