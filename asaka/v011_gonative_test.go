@@ -68,3 +68,20 @@ func TestFormatCSVScanVal(t *testing.T) {
 		t.Errorf("time.Time = %q", got)
 	}
 }
+
+func TestCompactTableRepeaterSchema(t *testing.T) {
+	f := Repeater("line_items", "Line Items",
+		TextInput("sku", "SKU").WithWidth("7rem").MakeRequired(),
+		NumberInput("qty", "Qty").WithWidth("5rem").WithDefault(1),
+	).AsTable().WithAddLabel("Add Line")
+
+	if !f.Compact {
+		t.Fatal("expected AsTable() to set Compact=true")
+	}
+	if len(f.SubFields) != 2 || f.SubFields[0].ColumnWidth != "7rem" || f.SubFields[1].ColumnWidth != "5rem" {
+		t.Fatalf("unexpected sub_fields widths: %+v", f.SubFields)
+	}
+	if !Repeater("items", "Items").MakeCompact().Compact {
+		t.Fatal("expected MakeCompact() to set Compact=true")
+	}
+}

@@ -469,6 +469,8 @@ type Field struct {
 	SubFields         []Field                                                                `json:"sub_fields,omitempty"`
 	Blocks            []BuilderBlock                                                         `json:"blocks,omitempty"`
 	AddLabel          string                                                                 `json:"add_label,omitempty"`
+	Compact           bool                                                                   `json:"compact,omitempty"`
+	ColumnWidth       string                                                                 `json:"column_width,omitempty"`
 }
 
 func TextInput(name, label string) Field {
@@ -676,6 +678,24 @@ func (f Field) WithColumns(n int) Field {
 
 func (f Field) WithAddLabel(label string) Field {
 	f.AddLabel = label
+	return f
+}
+
+// MakeCompact renders a Repeater as a slim, dense table (one row per item, WarpWorks/Filament table style).
+func (f Field) MakeCompact() Field {
+	f.Compact = true
+	return f
+}
+
+// AsTable is an alias for MakeCompact for Filament 4 Repeater::table() ergonomics.
+func (f Field) AsTable() Field {
+	f.Compact = true
+	return f
+}
+
+// WithWidth sets an optional CSS column width (e.g. "6rem", "12rem") for a compact table Repeater sub-field.
+func (f Field) WithWidth(width string) Field {
+	f.ColumnWidth = width
 	return f
 }
 

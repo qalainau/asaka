@@ -118,6 +118,8 @@ export type SchemaField = {
     sub_fields?: SchemaField[];
     blocks?: SchemaBuilderBlock[];
     add_label?: string;
+    compact?: boolean;
+    column_width?: string;
 };
 
 export type SchemaNode = {
@@ -2235,6 +2237,165 @@ function RepeaterField({
 
     function removeRow(idx: number) {
         onChange(items.filter((_, i) => i !== idx));
+    }
+
+    if (field.compact) {
+        return (
+            <div className="overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/70">
+                <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-start text-xs">
+                        <thead>
+                            <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400">
+                                <th className="w-8 px-2 py-1.5 text-center">#</th>
+                                {subFields.map((sf) => (
+                                    <th
+                                        key={sf.name}
+                                        style={sf.column_width ? { width: sf.column_width } : undefined}
+                                        className={`px-2 py-1.5 ${sf.type === 'number' ? 'text-end' : 'text-start'}`}
+                                    >
+                                        {tLabel(sf.label)}
+                                        {sf.required && <span className="ms-0.5 text-rose-500">*</span>}
+                                    </th>
+                                ))}
+                                {hasPricingCalc && (
+                                    <th className="w-24 px-2 py-1.5 text-end">{t('repeaterSubtotal')}</th>
+                                )}
+                                <th className="w-20 px-1.5 py-1.5 text-end" />
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                            {items.length === 0 ? (
+                                <tr>
+                                    <td
+                                        colSpan={subFields.length + (hasPricingCalc ? 3 : 2)}
+                                        className="px-3 py-4 text-center text-xs text-slate-400 dark:text-slate-500"
+                                    >
+                                        {t('repeaterEmpty')}
+                                    </td>
+                                </tr>
+                            ) : (
+                                items.map((row, idx) => {
+                                    const rowSubtotal = hasPricingCalc
+                                        ? Number(row.qty ?? 0) * Number(row.unit_price ?? 0)
+                                        : 0;
+                                    return (
+                                        <tr
+                                            key={idx}
+                                            className="group transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                                        >
+                                            <td className="px-2 py-1 text-center font-mono text-[11px] text-slate-400">
+                                                {idx + 1}
+                                            </td>
+                                            {subFields.map((sf) => (
+                                                <td key={sf.name} className="px-1 py-1">
+                                                    {sf.type === 'select' ? (
+                                                        <select
+                                                            required={sf.required}
+                                                            value={String(row[sf.name] ?? '')}
+                                                            onChange={(e) => updateRow(idx, sf.name, e.target.value)}
+                                                            className="h-7 w-full rounded border border-transparent bg-transparent px-1.5 text-xs hover:border-slate-200 focus:border-cyan-500 focus:bg-white focus:outline-none dark:hover:border-slate-700 dark:focus:bg-slate-800"
+                                                        >
+                                                            {(sf.options ?? []).map((opt) => (
+                                                                <option key={opt.value} value={opt.value}>
+                                                                    {tLabel(opt.label)}
+                                                                </option>
+                                                            ))}
+                                                        </select>
+                                                    ) : sf.type === 'checkbox' || sf.type === 'toggle' ? (
+                                                        <div className="flex justify-center">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={parseBoolValue(row[sf.name])}
+                                                                onChange={(e) =>
+                                                                    updateRow(idx, sf.name, e.target.checked)
+                                                                }
+                                                                className="h-3.5 w-3.5 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
+                                                            />
+                                                        </div>
+                                                    ) : (
+                                                        <input
+                                                            type={
+                                                                sf.type === 'number' ||
+                                                                sf.type === 'date' ||
+                                                                sf.type === 'email'
+                                                                    ? sf.type
+                                                                    : 'text'
+                                                            }
+                                                            required={sf.required}
+                                                            placeholder={sf.placeholder}
+                                                            value={String(row[sf.name] ?? '')}
+                                                            onChange={(e) => updateRow(idx, sf.name, e.target.value)}
+                                                            className={`h-7 w-full rounded border border-transparent bg-transparent px-1.5 text-xs hover:border-slate-200 focus:border-cyan-500 focus:bg-white focus:outline-none dark:hover:border-slate-700 dark:focus:bg-slate-800 ${
+                                                                sf.type === 'number' ? 'text-end tabular-nums' : ''
+                                                            }`}
+                                                        />
+                                                    )}
+                                                </td>
+                                            ))}
+                                            {hasPricingCalc && (
+                                                <td className="px-2 py-1 text-end font-semibold text-slate-700 tabular-nums dark:text-slate-200">
+                                                    {formatUSD(rowSubtotal)}
+                                                </td>
+                                            )}
+                                            <td className="px-1.5 py-1 text-end">
+                                                <div className="inline-flex items-center gap-0.5">
+                                                    <button
+                                                        type="button"
+                                                        title={t('moveUp')}
+                                                        disabled={idx === 0}
+                                                        onClick={() => moveRow(idx, -1)}
+                                                        className="rounded p-1 text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-25 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                                                    >
+                                                        <ArrowUp className="h-3 w-3" />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        title={t('moveDown')}
+                                                        disabled={idx === items.length - 1}
+                                                        onClick={() => moveRow(idx, 1)}
+                                                        className="rounded p-1 text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-25 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                                                    >
+                                                        <ArrowDown className="h-3 w-3" />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        title={t('removeItem')}
+                                                        onClick={() => removeRow(idx)}
+                                                        className="rounded p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                                                    >
+                                                        <Trash2 className="h-3 w-3" />
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/70 px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-900/50">
+                    <button
+                        type="button"
+                        onClick={addRow}
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-cyan-700 transition hover:bg-cyan-50 dark:text-cyan-400 dark:hover:bg-cyan-950/50"
+                    >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{field.add_label ? tLabel(field.add_label) : t('addItem')}</span>
+                    </button>
+                    {hasPricingCalc && (
+                        <div className="inline-flex items-center gap-2 text-xs">
+                            <span className="font-medium text-slate-500 dark:text-slate-400">
+                                {t('repeaterTotal')}:
+                            </span>
+                            <span className="font-bold text-emerald-700 tabular-nums dark:text-emerald-300">
+                                {formatUSD(totalAmount)}
+                            </span>
+                        </div>
+                    )}
+                </div>
+            </div>
+        );
     }
 
     return (
