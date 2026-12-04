@@ -2,6 +2,14 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.12.0] - 2026-12-05
+- **Go-Native Observability**: Added `panel.WithDBStats(sqlDB.Stats)` + `panel.DBPoolWidget()`, built-in `GET {prefix}/health` (JSON) and `GET {prefix}/metrics` (Prometheus exposition format), plus `panel.WithServerTiming(true)` for automatic `Server-Timing: asaka;dur=...` headers and subtle sidebar telemetry.
+- **In-Process Cancellable Jobs (Zero Redis)**: Added `panel.Jobs()` (`JobRunner`) with `context.Context` immediate cancellation (`POST {prefix}/jobs/{id}/cancel`), live SSE progress stream (`GET {prefix}/jobs/{id}/stream`), `GET {prefix}/jobs`, and `panel.JobsWidget()`.
+- **O(1) Streaming SQL Backup**: Added opt-in `panel.WithBackupEnabled(true)` exposing `GET {prefix}/backup.sql.gz` using Go `compress/gzip` + `web.Stream` (zero temp files, zero `pg_dump` dependency).
+- **Zero-Config SQLite CLI**: Added `asaka serve --sqlite=<path> [--port=8090]` to launch an instant SQLite browser UI + JSON API + CSV export in one command (no CGO required).
+- **Custom React Widget Registry**: Exported `registerAsakaWidget(type, Component)` / `getAsakaWidget(type)` in `WidgetRenderer.tsx` alongside `registerAsakaField`.
+- **Go-Native Positioning**: Updated `README.md` and `asakago.com` homepage to lead with Go-native single-binary strengths.
+
 ## [v0.11.3] - 2026-12-04
 - **Live Theme Customizer**: Built-in header palette popover in `AdminLayout.tsx` to switch 7 primary colors, Sidebar / Top Navigation layout, Dark / Light mode, and LTR / RTL direction with a live Go code preview and reset button.
 

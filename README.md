@@ -4,25 +4,32 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/qalainau/asaka.svg)](https://pkg.go.dev/github.com/qalainau/asaka)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-**A server-driven admin panel framework for [Laravel Go](https://github.com/laravel/go) + PostgreSQL + Inertia v3 + React.**
+**The Go-native Server-Driven Admin for [Laravel Go](https://github.com/laravel/go) + PostgreSQL / MySQL / SQLite + Inertia v3 + React.**
 
-Declare a resource once in Go — get a complete, blazing-fast admin panel with live Dashboard charts, `Cmd+K` global search, BelongsTo relations, inline cell editing, sectioned modals, relation manager tabs, authorization policies, multi-tenant scoping, and EN/JA i18n — without writing per-resource React.
+Built for Go from day one — not ported from PHP abstractions. Declare a resource once as a plain Go struct and ship a single ~55 MB binary with goroutine-parallel dashboard widgets, O(1) constant-memory streaming CSV, zero-dependency native PDF export, real-time SSE notifications, and drop-in React extensibility.
 
-**[Live Demo (10,000 PostgreSQL rows + Pro views preview)](https://demo.asakago.com/admin)**
+**[Live Demo (10,000 PostgreSQL rows)](https://demo.asakago.com/admin)** · **[Website & Docs](https://asakago.com/docs)**
 
 ![Asaka Dashboard](docs/dashboard.png)
 
 ![Asaka Orders Table](docs/screenshot.png)
 
+## Why Asaka?
+
+- **Built for Go, not ported from PHP**: No trait hierarchies, magic containers, or Livewire compatibility layers — just plain, type-safe Go structs you can read in minutes.
+- **Runs comfortably on a $5 VPS (512 MB RAM)**: Single static binary (`go build`), ~30–55 MB idle RAM, zero PHP-FPM / Node runtime / headless Chromium / Redis required for core features.
+- **Ready in production today**: Ships with PostgreSQL, MySQL, and SQLite dialects, live demos on 10,000 rows, `asaka:doctor` schema checks, and `asakatest` + Playwright E2E coverage.
+- **Built for AI-assisted development**: Flat Go struct schemas + 0.36 s Go rebuilds + bundled Agent Skill (`.agents/skills/asaka`) let coding agents scaffold complete resources accurately.
+- **Drop-in React ecosystem**: Declare 90% of your admin in Go, and plug any React component (shadcn/ui, TanStack, Recharts, WarpUI) into fields, widgets, or custom pages in 10 lines via `registerAsakaField` / `registerAsakaWidget`.
+
 ## Highlights
 
-- **Full Filament Parity in Go**: Declare a resource once in Go (`asaka.Resource`) and get CRUD tables, **dedicated Create / View (Infolists) / Edit pages**, **Action Modal & Slide-Over Forms**, **List Page Tabs**, **Soft Deletes** (Restore / Force Delete), **Row Reordering**, **CRUD & Many-to-Many Relation Managers**, **Pluggable Widgets**, **Custom Pages & Clusters**, **Real-time SSE + Database Notifications**, **Async CSV Import/Export**, **Built-in Auth & Profile**, **Opt-in RBAC**, **Multi-Panel**, and **Multi-Tenancy UI**.
-- **All 20 Filament Form Fields + Layouts + Reactivity**: Complete 20-field catalog (`Builder`, `Repeater`, `FileUpload`, `RichEditor`, `MarkdownEditor`, `CodeEditor`, `ColorPicker`, `Slider`, `Tags`, `KeyValue`, `ToggleButtons`, `CustomField`, etc.), `Wizard` / `Split` / `Fieldset` / `Tabs` / `Collapsible Section` / `Callout`, plus server-driven `live()` reactivity and async `BelongsToSelect` with `CreateOptionForm`.
-- **Real-Time SSE Notifications, Async CSV & Native PDF Exports**: Live toast & bell-drawer delivery over `GET {prefix}/notifications/stream` (`EventSource`), background CSV exports (up to 100k rows) with downloadable notification links, column-mapped async CSV imports (up to 50k rows) using per-row `SAVEPOINT`s, plus built-in **Native PDF Export** (`GET {prefix}/{slug}/export.pdf` table reports & `GET {prefix}/{slug}/{id}/pdf` single-record detail sheets) with zero-config PDF 1.4 generation, optional TrueType font embedding (`Panel.WithPDFFont(ttfBytes)` / `Panel.WithPDFFontFile(path)`) for full Japanese/CJK/UTF-8 output, and a `Panel.PDFRenderer` hook.
-- **Built for real data volume + PostgreSQL / MySQL / SQLite**: Tested with **10,000 PostgreSQL rows** and up to **1,000 rows per page** (~9 ms LEFT JOIN query, ~11 ms full Dashboard aggregation, ~3.9 ms `Cmd+K` global search on a standard VPS). Supports **O(log N) Cursor / Keyset Pagination** (`Resource.PaginationMode = asaka.PaginationCursor`) and `COUNT(*)`-free `PaginationSimple` for deep tables, plus `Panel.WithDialect(asaka.DialectMySQL)` and `Panel.WithDialect(asaka.DialectSQLite)`.
-- **Global-ready RTL & Custom i18n**: First-class RTL layout (`Panel.WithRTL(true)` + header LTR/RTL toggle), built-in `en` / `ja` / `ar` dictionaries, and server-side translation overrides via `Panel.WithLocale(...)`, `Panel.WithTranslations(...)`, and `Panel.WithLabelTranslations(...)`.
-- **Production foundations**: Panel-level `Guard` & built-in `Auth`, opt-in **RBAC** (`Panel.WithRBAC(...)`, default OFF / zero overhead), per-resource & **per-record** `Policy`, lifecycle `Hooks`, automatic multi-tenant scoping + Tenant Switcher UI, `asaka make:resource --from-db` PostgreSQL introspection, `asaka:doctor` schema verification, and `asakatest` + Playwright E2E smoke tests.
-- **Go-native superpowers**: Built-in `asaka.RuntimeWidget()` (live heap RAM, goroutines, GC pause, uptime in 0ms SQL cost), **concurrent goroutine widget resolution**, **O(1) constant-memory streaming CSV export** (up to 50k rows via `web.Stream`), and single-binary deployment (`go build`).
+- **Go-Native Superpowers**: Built-in `asaka.RuntimeWidget()` (live heap RAM, goroutines, GC pause, uptime at 0 ms SQL cost), **concurrent goroutine widget resolution**, **O(1) constant-memory streaming CSV export** (up to 50k rows via `web.Stream`), and single-binary deployment (`go build`).
+- **Built for Real Data Volume (PostgreSQL / MySQL / SQLite)**: Tested with **10,000 PostgreSQL rows** and up to **1,000 rows per page** (~9 ms LEFT JOIN query, ~11 ms full Dashboard aggregation, ~3.9 ms `Cmd+K` global search on a standard VPS). Supports **O(log N) Cursor / Keyset Pagination** (`asaka.PaginationCursor`) and `COUNT(*)`-free `PaginationSimple`, plus `DialectMySQL` and `DialectSQLite` (zero-dependency single-binary + SQLite admin).
+- **Zero-External-Daemon Production Stack**: Real-time **SSE Notifications** (`EventSource`, no polling/Redis required), **Native PDF 1.4 Export** (table reports & single-record sheets with optional TrueType CJK/UTF-8 embedding, no Chromium/wkhtmltopdf), column-mapped async CSV imports (`SAVEPOINT`s), built-in Auth/Profile, opt-in RBAC, per-record Policy, Multi-Panel, and Multi-Tenancy UI.
+- **Declarative Schema & All 20 Form Fields**: Familiar declarative model if you know Filament — CRUD tables, dedicated Create/View (Infolists)/Edit pages, Action Modals & Slide-Overs, Soft Deletes, Relation Managers, Clusters, all 20 form fields (`Builder`, `Repeater`, `FileUpload`, `RichEditor`, `MarkdownEditor`, `CodeEditor`, `CustomField`, etc.), and server-driven `live()` reactivity.
+- **Global-Ready RTL & Custom i18n**: First-class RTL layout (`Panel.WithRTL(true)` + header LTR/RTL toggle), built-in `en` / `ja` / `ar` dictionaries, and server-side translation overrides.
+- **Drop-in React Extensibility**: Register any custom React field (`registerAsakaField`) or dashboard widget (`registerAsakaWidget`) in 10 lines without touching Asaka core.
 
 ## Defining a Resource
 

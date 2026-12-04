@@ -44,6 +44,11 @@ func main() {
 			fmt.Fprintf(os.Stderr, "asaka make:relation-manager: %v\n", err)
 			os.Exit(1)
 		}
+	case "serve":
+		if err := runServe(os.Args[2:]); err != nil {
+			fmt.Fprintf(os.Stderr, "asaka serve: %v\n", err)
+			os.Exit(1)
+		}
 	case "-h", "--help", "help":
 		printUsage()
 	default:
@@ -66,6 +71,7 @@ Commands:
   make:page <Name>                             Generate a new custom asaka.Page Go file
   make:widget <Name> [--type=stats|chart|table] Generate a new asaka.Widget Go file
   make:relation-manager <Resource> <Relation>  Generate a new CRUD asaka.RelationTab Go file
+  serve --sqlite=<path> [--port=8090]          Start a zero-config SQLite admin UI in one command
 
 Flags:
   --force, -f    Overwrite existing files

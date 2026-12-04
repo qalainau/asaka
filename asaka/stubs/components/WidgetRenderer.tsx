@@ -1,5 +1,18 @@
 import { Link } from '@inertiajs/react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight } from 'lucide-react';
+import type { ComponentType } from 'react';
+
+export type AsakaCustomWidgetComponent = ComponentType<{ widget: WidgetPayload }>;
+
+const customWidgetRegistry = new Map<string, AsakaCustomWidgetComponent>();
+
+export function registerAsakaWidget(type: string, component: AsakaCustomWidgetComponent): void {
+    customWidgetRegistry.set(type, component);
+}
+
+export function getAsakaWidget(type: string): AsakaCustomWidgetComponent | undefined {
+    return customWidgetRegistry.get(type);
+}
 
 export type WidgetStat = {
     label: string;
@@ -336,11 +349,18 @@ export default function WidgetRenderer({ widgets }: { widgets?: WidgetPayload[] 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             {widgets.map((w) => {
                 const spanCls = w.column_span === 1 ? 'lg:col-span-1' : 'lg:col-span-2';
+                const CustomWidget = getAsakaWidget(w.type);
                 return (
                     <div key={w.id} className={spanCls}>
-                        {w.type === 'stats' && <StatsWidgetView widget={w} />}
-                        {w.type === 'chart' && <ChartWidgetView widget={w} />}
-                        {w.type === 'table' && <TableWidgetView widget={w} />}
+                        {CustomWidget ? (
+                            <CustomWidget widget={w} />
+                        ) : (
+                            <>
+                                {w.type === 'stats' && <StatsWidgetView widget={w} />}
+                                {w.type === 'chart' && <ChartWidgetView widget={w} />}
+                                {w.type === 'table' && <TableWidgetView widget={w} />}
+                            </>
+                        )}
                     </div>
                 );
             })}

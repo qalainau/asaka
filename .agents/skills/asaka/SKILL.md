@@ -427,6 +427,14 @@ await fetch('/admin/orders/1/inline', {
 - **Go-Native Runtime Telemetry & Concurrency**: Register `asaka.RuntimeWidget()` for live Heap RAM / Goroutines / GC Pause / Uptime (0ms SQL). All widgets resolve concurrently in goroutines; `export.csv` streams `*sql.Rows` directly in O(1) memory (up to 50k rows).
 - **Live Theme Customizer**: Built into `AdminLayout.tsx` header palette popover (7 primary colors, Sidebar/Top Nav toggle, Dark/Light, LTR/RTL, live Go code preview).
 
+### v0.12 Go-Native Superpowers & React Plugin Registry
+
+- **Observability & Server-Timing**: `panel.WithServerTiming(true)` adds `Server-Timing: asaka;dur=...` headers and sidebar goroutine/telemetry links. `panel.WithDBStats(sqlDB.Stats)` enables `panel.DBPoolWidget()`, `GET {prefix}/health` (JSON), and `GET {prefix}/metrics` (Prometheus format).
+- **In-Process Cancellable Jobs (Zero Redis)**: `panel.Jobs().Start(ctx, name, fn)` runs goroutine jobs with live SSE progress (`GET {prefix}/jobs/{id}/stream`), immediate `context.Context` cancellation (`POST {prefix}/jobs/{id}/cancel`), and `panel.JobsWidget()`.
+- **O(1) Streaming `.sql.gz` Backup**: `panel.WithBackupEnabled(true)` enables `GET {prefix}/backup.sql.gz` via `compress/gzip` + `web.Stream`.
+- **Zero-Config SQLite CLI**: `asaka serve --sqlite=./app.db --port=8090` launches an instant SQLite admin UI + CSV/JSON endpoints.
+- **Drop-in React Registry**: Register custom fields via `registerAsakaField(name, Comp)` (`SchemaRenderer.tsx`) and custom widgets via `registerAsakaWidget(type, Comp)` (`WidgetRenderer.tsx`).
+
 ### Embedded UI Stubs Byte-Parity Rule
 
 `asaka/stubs/` embeds the 20 Core React/TypeScript files installed by `asaka install`. Whenever you edit any Asaka Core UI file under `resources/js/` (listed in `asaka/stubs/embed.go`), you MUST mirror the exact same change to the matching file under `asaka/stubs/` and verify byte-for-byte parity:

@@ -3,6 +3,7 @@ package asaka
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -58,6 +59,10 @@ type Panel struct {
 	PDFFontBytes          []byte
 	PDFFontBoldPath       string
 	PDFFontBoldBytes      []byte
+	ServerTiming          bool
+	BackupEnabled         bool
+	dbStatsFn             DBPoolStatsProvider
+	jobs                  *JobRunner
 }
 
 const defaultQueryTimeout = 10 * time.Second
@@ -338,7 +343,13 @@ func (p *Panel) withGuard(next func(*web.Request) *web.Response) func(*web.Reque
 				return resp
 			}
 		}
-		return next(r)
+		started := time.Now()
+		resp := next(r)
+		if p.ServerTiming && resp != nil {
+			ms := float64(time.Since(started).Microseconds()) / 1000.0
+			resp = resp.WithHeader("Server-Timing", fmt.Sprintf("asaka;dur=%.2f", ms))
+		}
+		return resp
 	}
 }
 
@@ -387,6 +398,14 @@ func (p *Panel) Mount(route *routing.Router) {
 	route.Post(p.Prefix+"/notifications/{id}/read", p.withGuard(func(r *web.Request) *web.Response { return p.handleNotificationMarkRead(r) }))
 	route.Delete(p.Prefix+"/notifications/{id}", p.withGuard(func(r *web.Request) *web.Response { return p.handleNotificationDelete(r) }))
 	route.Get(p.Prefix+"/exports/{filename}", p.withGuard(func(r *web.Request) *web.Response { return p.handleServeExport(r) }))
+
+	// Go-native observability, in-process jobs, and streaming backup routes
+	route.Get(p.Prefix+"/health", p.withGuard(func(r *web.Request) *web.Response { return p.handleHealth(r) }))
+	route.Get(p.Prefix+"/metrics", p.withGuard(func(r *web.Request) *web.Response { return p.handleMetrics(r) }))
+	route.Get(p.Prefix+"/jobs", p.withGuard(func(r *web.Request) *web.Response { return p.handleJobsIndex(r) }))
+	route.Get(p.Prefix+"/jobs/{id}/stream", p.withGuard(func(r *web.Request) *web.Response { return p.handleJobStream(r) }))
+	route.Post(p.Prefix+"/jobs/{id}/cancel", p.withGuard(func(r *web.Request) *web.Response { return p.handleJobCancel(r) }))
+	route.Get(p.Prefix+"/backup.sql.gz", p.withGuard(func(r *web.Request) *web.Response { return p.handleStreamingBackup(r) }))
 
 	// Multi-Tenancy switcher routes
 	if p.Tenancy != nil {
@@ -459,6 +478,9 @@ func (p *Panel) panelMeta(r *web.Request) map[string]any {
 		"profile_enabled":        p.Auth != nil && p.Auth.Enabled && p.Auth.EnableProfile,
 		"clusters":               p.Clusters,
 		"sibling_panels":         p.SiblingPanels,
+		"server_timing":          p.ServerTiming,
+		"goroutines":             runtime.NumGoroutine(),
+		"backup_enabled":         p.BackupEnabled,
 	}
 	if len(p.Translations) > 0 {
 		meta["translations"] = p.Translations
