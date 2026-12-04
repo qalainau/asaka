@@ -69,7 +69,7 @@ function CopyButton({ value }: { value: string }) {
                 setCopied(true);
                 window.setTimeout(() => setCopied(false), 1500);
             }}
-            className="ml-1.5 inline-flex items-center rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+            className="ms-1.5 inline-flex items-center rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
             title="Copy"
         >
             {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
@@ -164,7 +164,7 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
         if (pairs.length === 0) return <span className="text-sm text-slate-400">—</span>;
         return (
             <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
-                <table className="w-full text-left text-xs">
+                <table className="w-full text-start text-xs">
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                         {pairs.map(([k, v]) => (
                             <tr key={k}>
@@ -308,7 +308,7 @@ function SectionNode({ node, record }: { node: InfolistNode; record: Record<stri
                     </div>
                     {node.collapsible && (
                         <span className="text-slate-400">
-                            {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                            {collapsed ? <ChevronRight className="h-4 w-4 rtl:rotate-180" /> : <ChevronDown className="h-4 w-4" />}
                         </span>
                     )}
                 </div>

@@ -156,7 +156,7 @@ function ChartWidgetView({ widget }: { widget: WidgetPayload }) {
                         className="inline-flex items-center gap-1 text-xs font-medium text-cyan-600 hover:underline dark:text-cyan-400"
                     >
                         {widget.action_label || 'View all'}
-                        <ArrowRight className="h-3 w-3" />
+                        <ArrowRight className="h-3 w-3 rtl:rotate-180" />
                     </Link>
                 )}
             </div>
@@ -289,12 +289,12 @@ function TableWidgetView({ widget }: { widget: WidgetPayload }) {
                         className="inline-flex items-center gap-1 text-xs font-medium text-cyan-600 hover:underline dark:text-cyan-400"
                     >
                         {widget.action_label || 'View all'}
-                        <ArrowRight className="h-3 w-3" />
+                        <ArrowRight className="h-3 w-3 rtl:rotate-180" />
                     </Link>
                 )}
             </div>
             <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+                <table className="w-full text-start text-xs">
                     <thead className="border-b border-slate-100 bg-slate-50/70 text-[11px] uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
                         <tr>
                             {cols.map((c) => (

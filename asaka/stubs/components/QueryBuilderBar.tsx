@@ -403,7 +403,7 @@ export default function QueryBuilderBar({
                                         onClick={() => handleRemoveRule(idx)}
                                         aria-label="Remove rule"
                                         title="Remove rule"
-                                        className="ml-auto inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                                        className="ms-auto inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
                                     >
                                         <X className="h-3.5 w-3.5" />
                                     </button>

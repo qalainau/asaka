@@ -252,7 +252,7 @@ export default function Dashboard({
                                                         `${prefix}/orders?filter_status=${encodeURIComponent(item.status)}`,
                                                     )
                                                 }
-                                                className="flex w-full items-center justify-between py-2.5 text-left text-xs transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+                                                className="flex w-full items-center justify-between py-2.5 text-start text-xs transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
                                             >
                                                 <div className="flex items-center gap-2.5">
                                                     <span
@@ -269,7 +269,7 @@ export default function Dashboard({
                                                     <span className="text-slate-500 dark:text-slate-400">
                                                         {t('ordersCount', { count: item.count.toLocaleString('en-US') })}
                                                     </span>
-                                                    <span className="w-24 text-right font-semibold text-slate-800 dark:text-slate-100">
+                                                    <span className="w-24 text-end font-semibold text-slate-800 dark:text-slate-100">
                                                         {formatMoney(item.amount)}
                                                     </span>
                                                 </div>
@@ -298,7 +298,7 @@ export default function Dashboard({
                                                         `${prefix}/customers?search=${encodeURIComponent(cust.company_name)}`,
                                                     )
                                                 }
-                                                className="group block w-full text-left"
+                                                className="group block w-full text-start"
                                             >
                                                 <div className="mb-1 flex items-center justify-between gap-2 text-xs">
                                                     <div className="flex min-w-0 items-center gap-2">
@@ -343,19 +343,19 @@ export default function Dashboard({
                                     className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-600 hover:text-cyan-500 dark:text-cyan-400"
                                 >
                                     {t('viewAllOrders')}
-                                    <ArrowRight className="h-3.5 w-3.5" />
+                                    <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
                                 </Link>
                             </div>
 
                             <div className="overflow-x-auto">
-                                <table className="w-full border-collapse text-left text-sm">
+                                <table className="w-full border-collapse text-start text-sm">
                                     <thead>
                                         <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-800/50">
                                             <th className="px-5 py-3">{tLabel('Order #')}</th>
                                             <th className="px-5 py-3">{tLabel('Customer')}</th>
                                             <th className="px-5 py-3">{tLabel('Line Item')}</th>
                                             <th className="px-5 py-3">{tLabel('Status')}</th>
-                                            <th className="px-5 py-3 text-right">{tLabel('Amount')}</th>
+                                            <th className="px-5 py-3 text-end">{tLabel('Amount')}</th>
                                             <th className="px-5 py-3">{tLabel('Due Date')}</th>
                                         </tr>
                                     </thead>
@@ -400,7 +400,7 @@ export default function Dashboard({
                                                                 {tLabel(stMeta.label)}
                                                             </span>
                                                         </td>
-                                                        <td className="px-5 py-3 text-right font-mono font-semibold tabular-nums">
+                                                        <td className="px-5 py-3 text-end font-mono font-semibold tabular-nums">
                                                             {formatMoney(order.amount)}
                                                         </td>
                                                         <td className="whitespace-nowrap px-5 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">

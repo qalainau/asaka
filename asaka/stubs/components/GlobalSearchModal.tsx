@@ -225,13 +225,13 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                                                     type="button"
                                                     onMouseEnter={() => setActiveIdx(idx)}
                                                     onClick={() => navigateTo(item)}
-                                                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left transition ${
+                                                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-start transition ${
                                                         isSelected
                                                             ? 'bg-cyan-500/12 text-cyan-900 dark:bg-cyan-500/20 dark:text-cyan-100'
                                                             : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'
                                                     }`}
                                                 >
-                                                    <div className="min-w-0 pr-3">
+                                                    <div className="min-w-0 pe-3">
                                                         <div className="truncate text-sm font-semibold">
                                                             {item.title}
                                                         </div>

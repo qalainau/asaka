@@ -158,13 +158,13 @@ export default function RelationManagerPanel({
                 </div>
                 <div className="flex items-center gap-2">
                     <div className="relative">
-                        <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                        <Search className="pointer-events-none absolute start-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
                         <input
                             type="text"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                             placeholder="Search…"
-                            className="w-44 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2.5 text-xs text-slate-900 outline-none focus:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                            className="w-44 rounded-lg border border-slate-200 bg-slate-50 py-1.5 ps-8 pe-2.5 text-xs text-slate-900 outline-none focus:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                         />
                     </div>
                     {relation.can_attach && relation.type === 'belongs_to_many' && (
@@ -191,7 +191,7 @@ export default function RelationManagerPanel({
             </div>
 
             <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+                <table className="w-full text-start text-xs">
                     <thead className="border-b border-slate-100 bg-slate-50/70 text-[11px] uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
                         <tr>
                             {relation.columns.map((c) => (
@@ -200,7 +200,7 @@ export default function RelationManagerPanel({
                                 </th>
                             ))}
                             {(relation.can_update || relation.can_delete || relation.can_detach) && (
-                                <th className="px-4 py-2.5 text-right font-semibold">Actions</th>
+                                <th className="px-4 py-2.5 text-end font-semibold">Actions</th>
                             )}
                         </tr>
                     </thead>
@@ -228,7 +228,7 @@ export default function RelationManagerPanel({
                                             </td>
                                         ))}
                                         {(relation.can_update || relation.can_delete || relation.can_detach) && (
-                                            <td className="px-4 py-2.5 text-right">
+                                            <td className="px-4 py-2.5 text-end">
                                                 <div className="inline-flex items-center gap-1.5">
                                                     {relation.can_update && formNodes.length > 0 && (
                                                         <button

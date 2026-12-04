@@ -139,7 +139,7 @@ export default function ResourceEdit({
                             href={`${panel.prefix}/${resource.slug}`}
                             className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-cyan-600 dark:text-slate-400"
                         >
-                            <ArrowLeft className="h-3.5 w-3.5" />
+                            <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" />
                             Back to {resource.label}
                         </Link>
                         <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">

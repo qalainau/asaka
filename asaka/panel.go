@@ -27,6 +27,7 @@ type Panel struct {
 	Prefix                string
 	BrandLogo             string
 	PrimaryColor          string // cyan (default), indigo, emerald, amber, rose, violet, slate
+	RTL                   bool
 	TopNavigation         bool
 	CollapsibleNavGroups  bool
 	Resources             []*Resource
@@ -91,6 +92,19 @@ func (p *Panel) WithBrandLogo(logoURL string) *Panel {
 func (p *Panel) WithTopNavigation(enabled bool) *Panel {
 	p.TopNavigation = enabled
 	return p
+}
+
+// WithRTL sets the default text/layout direction of the panel to right-to-left (dir="rtl").
+func (p *Panel) WithRTL(enabled bool) *Panel {
+	p.RTL = enabled
+	return p
+}
+
+func (p *Panel) textDirection() string {
+	if p.RTL {
+		return "rtl"
+	}
+	return "ltr"
 }
 
 func (p *Panel) WithAuth(cfg AuthConfig) *Panel {
@@ -326,6 +340,7 @@ func (p *Panel) panelMeta(r *web.Request) map[string]any {
 		"title":                  p.Title,
 		"prefix":                 p.Prefix,
 		"primary_color":          color,
+		"dir":                    p.textDirection(),
 		"brand_logo":             p.BrandLogo,
 		"top_navigation":         p.TopNavigation,
 		"collapsible_nav_groups": p.CollapsibleNavGroups,

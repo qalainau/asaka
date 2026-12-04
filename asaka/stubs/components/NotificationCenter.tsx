@@ -113,7 +113,7 @@ export function ToastStack({
     if (items.length === 0) return null;
 
     return (
-        <div className="pointer-events-none fixed right-4 top-4 z-50 flex w-full max-w-sm flex-col gap-2">
+        <div className="pointer-events-none fixed end-4 top-4 z-50 flex w-full max-w-sm flex-col gap-2">
             {items.map((item) => {
                 const st = TONE_STYLES[item.tone] ?? TONE_STYLES.info;
                 return (
@@ -269,7 +269,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
             >
                 <Bell className="h-4 w-4" />
                 {unread > 0 && (
-                    <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
+                    <span className="absolute -end-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
                         {unread > 99 ? '99+' : unread}
                     </span>
                 )}
@@ -414,7 +414,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
             {liveToasts.length > 0 &&
                 typeof document !== 'undefined' &&
                 createPortal(
-                    <div className="pointer-events-none fixed right-4 top-4 z-50 flex w-full max-w-sm flex-col gap-2">
+                    <div className="pointer-events-none fixed end-4 top-4 z-50 flex w-full max-w-sm flex-col gap-2">
                         {liveToasts.map((item) => {
                             const st = TONE_STYLES[item.tone] ?? TONE_STYLES.info;
                             return (

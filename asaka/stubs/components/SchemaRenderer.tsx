@@ -584,7 +584,7 @@ function renderMarkdownToHtml(md: string): string {
         if (trimmed.startsWith('> ')) {
             closeLists();
             html.push(
-                `<blockquote class="my-2 border-l-3 border-cyan-500 pl-3 text-xs italic text-slate-600 dark:text-slate-300">${renderInlineMarkdown(trimmed.slice(2))}</blockquote>`,
+                `<blockquote class="my-2 border-s-3 border-cyan-500 ps-3 text-xs italic text-slate-600 dark:text-slate-300">${renderInlineMarkdown(trimmed.slice(2))}</blockquote>`,
             );
             continue;
         }
@@ -596,7 +596,7 @@ function renderMarkdownToHtml(md: string): string {
                 inOl = false;
             }
             if (!inUl) {
-                html.push('<ul class="my-1.5 list-disc space-y-1 pl-5 text-xs">');
+                html.push('<ul class="my-1.5 list-disc space-y-1 ps-5 text-xs">');
                 inUl = true;
             }
             html.push(`<li>${renderInlineMarkdown(ulMatch[1])}</li>`);
@@ -610,7 +610,7 @@ function renderMarkdownToHtml(md: string): string {
                 inUl = false;
             }
             if (!inOl) {
-                html.push('<ol class="my-1.5 list-decimal space-y-1 pl-5 text-xs">');
+                html.push('<ol class="my-1.5 list-decimal space-y-1 ps-5 text-xs">');
                 inOl = true;
             }
             html.push(`<li>${renderInlineMarkdown(olMatch[1])}</li>`);
@@ -686,13 +686,13 @@ function PasswordInputField({
                 placeholder={field.placeholder}
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-9 pl-3 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-300 bg-white py-2 pe-9 ps-3 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
             />
             <button
                 type="button"
                 onClick={() => setVisible((v) => !v)}
                 aria-label={visible ? 'Hide password' : 'Show password'}
-                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-400 transition hover:text-slate-600 dark:hover:text-slate-200"
+                className="absolute top-1/2 end-2.5 -translate-y-1/2 text-slate-400 transition hover:text-slate-600 dark:hover:text-slate-200"
             >
                 {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
@@ -843,7 +843,7 @@ function SearchableSelect({
                         return !prev;
                     });
                 }}
-                className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-left text-sm transition hover:border-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:hover:border-slate-600"
+                className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-start text-sm transition hover:border-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:hover:border-slate-600"
             >
                 <span
                     className={
@@ -860,7 +860,7 @@ function SearchableSelect({
             </button>
 
             {open && (
-                <div className="absolute left-0 z-50 mt-1.5 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                <div className="absolute start-0 z-50 mt-1.5 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
                     <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2 dark:border-slate-800">
                         <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                         <input
@@ -892,7 +892,7 @@ function SearchableSelect({
                                                 setOpen(false);
                                                 setQuery('');
                                             }}
-                                            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition ${
+                                            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-start text-xs transition ${
                                                 isSelected
                                                     ? 'bg-cyan-50 font-semibold text-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-200'
                                                     : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'
@@ -1006,12 +1006,12 @@ function MultiSelectField({
                     })
                 )}
                 <ChevronDown
-                    className={`ml-auto h-4 w-4 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`}
+                    className={`ms-auto h-4 w-4 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`}
                 />
             </div>
 
             {open && (
-                <div className="absolute left-0 z-50 mt-1.5 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                <div className="absolute start-0 z-50 mt-1.5 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
                     {field.searchable && (
                         <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2 dark:border-slate-800">
                             <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
@@ -1036,7 +1036,7 @@ function MultiSelectField({
                                         <button
                                             type="button"
                                             onClick={() => toggleOption(opt.value)}
-                                            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition ${
+                                            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-start text-xs transition ${
                                                 isSel
                                                     ? 'bg-cyan-50 font-semibold text-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-200'
                                                     : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'
@@ -1078,7 +1078,7 @@ function CheckboxField({
             />
             <span className="text-sm font-medium text-slate-800 dark:text-slate-200">
                 {tLabel(field.label)}
-                {field.required && <span className="ml-1 text-rose-500">*</span>}
+                {field.required && <span className="ms-1 text-rose-500">*</span>}
             </span>
         </label>
     );
@@ -1099,7 +1099,7 @@ function ToggleField({
         <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-slate-700 dark:bg-slate-800/80">
             <span className="text-sm font-medium text-slate-800 dark:text-slate-200">
                 {tLabel(field.label)}
-                {field.required && <span className="ml-1 text-rose-500">*</span>}
+                {field.required && <span className="ms-1 text-rose-500">*</span>}
             </span>
             <button
                 type="button"
@@ -1112,7 +1112,7 @@ function ToggleField({
             >
                 <span
                     className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition duration-200 ${
-                        checked ? 'translate-x-5.5' : 'translate-x-0.5'
+                        checked ? 'translate-x-5.5 rtl:-translate-x-5.5' : 'translate-x-0.5 rtl:-translate-x-0.5'
                     }`}
                 />
             </button>
@@ -1473,7 +1473,7 @@ function FileUploadField({
                                     type="button"
                                     onClick={() => removeUrl(url)}
                                     aria-label={`Remove ${fileName}`}
-                                    className="absolute top-1 right-1 rounded-full bg-slate-900/75 p-1 text-white opacity-90 transition hover:bg-rose-600"
+                                    className="absolute top-1 end-1 rounded-full bg-slate-900/75 p-1 text-white opacity-90 transition hover:bg-rose-600"
                                 >
                                     <X className="h-3 w-3" />
                                 </button>
@@ -1623,7 +1623,7 @@ function RichEditorField({
                 onInput={emitHtml}
                 onBlur={handleBlur}
                 onPaste={handlePaste}
-                className="min-h-[130px] px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none dark:text-slate-100 [&_blockquote]:border-l-2 [&_blockquote]:border-cyan-500 [&_blockquote]:pl-3 [&_h2]:text-base [&_h2]:font-bold [&_h3]:text-sm [&_h3]:font-semibold [&_ol]:list-decimal [&_ol]:pl-5 [&_pre]:rounded [&_pre]:bg-slate-900 [&_pre]:p-2 [&_pre]:font-mono [&_pre]:text-xs [&_pre]:text-slate-100 [&_ul]:list-disc [&_ul]:pl-5"
+                className="min-h-[130px] px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none dark:text-slate-100 [&_blockquote]:border-s-2 [&_blockquote]:border-cyan-500 [&_blockquote]:ps-3 [&_h2]:text-base [&_h2]:font-bold [&_h3]:text-sm [&_h3]:font-semibold [&_ol]:list-decimal [&_ol]:ps-5 [&_pre]:rounded [&_pre]:bg-slate-900 [&_pre]:p-2 [&_pre]:font-mono [&_pre]:text-xs [&_pre]:text-slate-100 [&_ul]:list-disc [&_ul]:ps-5"
             />
         </div>
     );
@@ -1948,7 +1948,7 @@ function CodeEditorField({
             <div className="flex font-mono text-xs">
                 <div
                     aria-hidden="true"
-                    className="select-none border-r border-slate-800 bg-slate-900/60 px-2.5 py-2.5 text-right leading-5 text-slate-500"
+                    className="select-none border-e border-slate-800 bg-slate-900/60 px-2.5 py-2.5 text-end leading-5 text-slate-500"
                 >
                     {Array.from({ length: lines }, (_, i) => (
                         <div key={i}>{i + 1}</div>
@@ -2052,10 +2052,10 @@ function BuilderField({
                                         onClick={() =>
                                             setCollapsed((prev) => ({ ...prev, [idx]: !prev[idx] }))
                                         }
-                                        className="flex items-center gap-2 text-left text-xs font-semibold text-slate-700 dark:text-slate-200"
+                                        className="flex items-center gap-2 text-start text-xs font-semibold text-slate-700 dark:text-slate-200"
                                     >
                                         {isCollapsed ? (
-                                            <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                                            <ChevronRight className="h-3.5 w-3.5 text-slate-400 rtl:rotate-180" />
                                         ) : (
                                             <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
                                         )}
@@ -2100,7 +2100,7 @@ function BuilderField({
                                             <div key={bf.name} className={bf.span_full || bf.type === 'textarea' ? 'sm:col-span-2' : ''}>
                                                 <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                                                     {tLabel(bf.label)}
-                                                    {bf.required && <span className="ml-0.5 text-rose-500">*</span>}
+                                                    {bf.required && <span className="ms-0.5 text-rose-500">*</span>}
                                                 </label>
                                                 {bf.type === 'select' ? (
                                                     <select
@@ -2304,7 +2304,7 @@ function RepeaterField({
                                         <div key={sf.name}>
                                             <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                                                 {tLabel(sf.label)}
-                                                {sf.required && <span className="ml-0.5 text-rose-500">*</span>}
+                                                {sf.required && <span className="ms-0.5 text-rose-500">*</span>}
                                             </label>
                                             {sf.type === 'select' ? (
                                                 <select
@@ -2617,7 +2617,7 @@ function FieldNodeView({
             {!selfLabeled && (
                 <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     {tLabel(field.label)}
-                    {field.required && <span className="ml-1 text-rose-500">*</span>}
+                    {field.required && <span className="ms-1 text-rose-500">*</span>}
                 </label>
             )}
 
@@ -2983,7 +2983,7 @@ function CollapsibleSectionNodeView({
                     </div>
                     {node.collapsible &&
                         (collapsed ? (
-                            <ChevronRight className="h-4 w-4 text-slate-400" />
+                            <ChevronRight className="h-4 w-4 text-slate-400 rtl:rotate-180" />
                         ) : (
                             <ChevronDown className="h-4 w-4 text-slate-400" />
                         ))}

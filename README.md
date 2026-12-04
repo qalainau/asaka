@@ -72,6 +72,7 @@ Register resources (with optional auth guard, opt-in RBAC, SQLite dialect, and m
 ```go
 p := asaka.New("Asaka", "/admin").
 	// Optional: .WithRBAC(asaka.RBACConfig{Enabled: true, RegisterRolesResource: true})
+	// Optional: .WithRTL(true)
 	// Optional: .WithDialect(asaka.DialectSQLite)
 	// Optional: .WithPDFFontFile("/path/to/NotoSansJP-Regular.ttf") // or .WithPDFFont(ttfBytes) for UTF-8/CJK PDFs
 	Register(

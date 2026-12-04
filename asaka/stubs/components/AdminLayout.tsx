@@ -49,6 +49,7 @@ export type PanelMeta = {
     title: string;
     prefix: string;
     primary_color?: string;
+    dir?: 'ltr' | 'rtl' | string;
     brand_logo?: string;
     top_navigation?: boolean;
     collapsible_nav_groups?: boolean;
@@ -162,6 +163,7 @@ export default function AdminLayout({
 }: AdminLayoutProps) {
     const { lang, toggleLang, t, tLabel } = useI18n();
     const [dark, setDark] = useState(false);
+    const [dir, setDir] = useState<'ltr' | 'rtl'>(panel.dir === 'rtl' ? 'rtl' : 'ltr');
     const [searchOpen, setSearchOpen] = useState(false);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -181,7 +183,23 @@ export default function AdminLayout({
         if (storedSidebar === 'closed') {
             setSidebarOpen(false);
         }
-    }, []);
+        const params = new URLSearchParams(window.location.search);
+        const queryDir = params.get('dir');
+        const storedDir = window.localStorage.getItem('asaka_dir');
+        const resolvedDir: 'ltr' | 'rtl' =
+            queryDir === 'rtl' || queryDir === 'ltr'
+                ? queryDir
+                : storedDir === 'rtl' || storedDir === 'ltr'
+                  ? storedDir
+                  : panel.dir === 'rtl'
+                    ? 'rtl'
+                    : 'ltr';
+        if (queryDir === 'rtl' || queryDir === 'ltr') {
+            window.localStorage.setItem('asaka_dir', queryDir);
+        }
+        setDir(resolvedDir);
+        document.documentElement.dir = resolvedDir;
+    }, [panel.dir]);
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
@@ -199,6 +217,13 @@ export default function AdminLayout({
         setDark(next);
         document.documentElement.classList.toggle('dark', next);
         window.localStorage.setItem('asaka_theme', next ? 'dark' : 'light');
+    };
+
+    const toggleDir = () => {
+        const next: 'ltr' | 'rtl' = dir === 'rtl' ? 'ltr' : 'rtl';
+        setDir(next);
+        document.documentElement.dir = next;
+        window.localStorage.setItem('asaka_dir', next);
     };
 
     const toggleSidebar = () => {
@@ -279,7 +304,7 @@ export default function AdminLayout({
                         >
                             <span>{tLabel(group)}</span>
                             {panel.collapsible_nav_groups !== false &&
-                                (isCollapsed ? <ChevronRight className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
+                                (isCollapsed ? <ChevronRight className="h-3 w-3 rtl:rotate-180" /> : <ChevronDown className="h-3 w-3" />)}
                         </button>
                         {!isCollapsed && (
                             <div className="space-y-0.5">
@@ -415,7 +440,7 @@ export default function AdminLayout({
             <div className="flex min-h-screen">
                 {!panel.top_navigation && (
                     <aside
-                        className={`hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 ${
+                        className={`hidden w-64 shrink-0 flex-col border-e border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 ${
                             sidebarOpen ? 'lg:flex' : 'lg:hidden'
                         }`}
                     >
@@ -477,9 +502,9 @@ export default function AdminLayout({
                                         aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
                                     >
                                         {sidebarOpen ? (
-                                            <PanelLeftClose className="h-4 w-4" />
+                                            <PanelLeftClose className="h-4 w-4 rtl:rotate-180" />
                                         ) : (
-                                            <PanelLeftOpen className="h-4 w-4" />
+                                            <PanelLeftOpen className="h-4 w-4 rtl:rotate-180" />
                                         )}
                                     </button>
                                 </>
@@ -533,6 +558,21 @@ export default function AdminLayout({
                                 <span className="opacity-30">/</span>
                                 <span className={lang === 'ja' ? 'text-cyan-600 dark:text-cyan-400' : 'opacity-45'}>
                                     JA
+                                </span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={toggleDir}
+                                title="Switch layout direction (LTR / RTL)"
+                                aria-label="Switch layout direction (LTR / RTL)"
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 font-mono text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                            >
+                                <span className={dir === 'ltr' ? 'text-cyan-600 dark:text-cyan-400' : 'opacity-45'}>
+                                    LTR
+                                </span>
+                                <span className="opacity-30">/</span>
+                                <span className={dir === 'rtl' ? 'text-cyan-600 dark:text-cyan-400' : 'opacity-45'}>
+                                    RTL
                                 </span>
                             </button>
                             <NotificationBell prefix={panel.prefix} />
