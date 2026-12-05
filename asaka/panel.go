@@ -499,6 +499,12 @@ func (p *Panel) Mount(route *routing.Router) {
 	}
 }
 
+// PanelMeta returns the Inertia `panel` prop that AdminLayout expects, for
+// custom handlers (such as the Pro views) that render outside the CRUD handlers.
+func (p *Panel) PanelMeta(r *web.Request) map[string]any {
+	return p.panelMeta(r)
+}
+
 func (p *Panel) panelMeta(r *web.Request) map[string]any {
 	color := p.PrimaryColor
 	if color == "" {
