@@ -2,6 +2,24 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.22.0] - Unreleased
+
+Cmd+K can find rows through your application's search engine (the framework's `search` package) instead of `ILIKE`. A Resource that does not set `GlobalSearch` works as before.
+
+### Added
+- `Resource.GlobalSearch` with `asaka.SearchColumns` (the default: `ILIKE` over the `Searchable` columns, as before) and `asaka.SearchEngine`. With `SearchEngine`, Cmd+K asks `search.Query[T](q)` for the keys (`WhereEq` on the tenant column when the panel is tenant-scoped, `Limit(20)`, best match first), reads those rows again with Asaka's own SQL (`id IN (...)`, the tenant and the soft delete filter) and shows the first 5 in the engine's order. The Resource's `Policy.CanView` is checked first, as before.
+- `SearchEngine` needs `Model: asaka.Model[T]()`, `search` tags on `T` and `T{}` in `Searchable`. A panel with a tenant column also needs `search:"filterable"` on the tenant field of the model (`SkipTenant` Resources are exempt). `Mount` panics and `asaka.Package` returns an error that stops the application for a `SearchEngine` Resource with no `Model` or with a tenant field that is not filterable.
+
+### Fixed
+- The `ILIKE` search of Cmd+K ran its SQL without the dialect rewrite, so it found nothing on SQLite and MySQL (the error was dropped). It now goes through `Dialect.RewriteSQLWithArgs` like the other handlers.
+
+### Notes
+- **Asaka's SQL has the last word.** Whatever keys the engine returns (a stale index, an engine that ignores a filter), a row of another tenant or a soft-deleted row is never shown.
+- If the engine returns an error (a model that is not in `Searchable` is an error too), takes more than 2 seconds (it has a deadline of its own, so the fallback and the other Resources keep their time), cannot be given the tenant, or returns keys of which none is a row that can be shown (a stale index whose top 20 are deleted rows), that Resource falls back to `ILIKE` for the request. The error is logged with `slog` once per Resource and process. The other Resources of Cmd+K are not affected. An engine that finds nothing shows nothing, and `SEARCH_ENGINE=discard` always shows nothing (no fallback).
+- **What the engine does not know, Cmd+K does not find:** rows that `SearchIndexed` leaves out (drafts) and relation labels. For a Resource with `SoftDeletes`, have `SearchIndexed` return `q.WhereNull("deleted_at")`.
+- The tenant is given to the engine in the Go type of the model's field (the tenancy mode's tenant is a string). A model with a `SearchDocument` takes its tags, and the `filterable` tenant field, from the document struct.
+- The search box of a list, the exports and the CSV are unchanged. The `database` engine of the framework runs on PostgreSQL, MySQL and SQLite (this release's tests pass on all three), but it scans with `LIKE` unless a field is `fulltext`, and ignores `weight=N`; relevance order comes from the `fulltext` fields (not on SQLite), Meilisearch, Typesense or Turbopuffer.
+
 ## [v0.21.0] - Unreleased
 
 Use your application's `auth.Ability` policies as the Policy of a Resource, so the rule is written once. A Resource that does not use `ModelPolicy` works as before.

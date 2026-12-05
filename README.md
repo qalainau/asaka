@@ -326,6 +326,28 @@ If your application already has `auth.Ability` policies for a model (the ones yo
 - An ability that queries the database runs once per row of the list.
 - Test it as your own handlers: `client.ActingAs(&user).Get("/admin/orders")`.
 
+## Cmd+K through your search engine
+
+Cmd+K (v0.22+) matches the `Searchable` columns of each Resource with `ILIKE`, which cannot use an index and ranks nothing (newest first). If your application already makes the model searchable with the framework's `search` package, let Cmd+K use it, with the engine's ranking and, on an engine that keeps an index, its speed:
+
+```go
+&asaka.Resource{
+	Slug:         "orders",
+	Model:        asaka.Model[models.Order](),
+	GlobalSearch: asaka.SearchEngine, // the default is asaka.SearchColumns
+}
+```
+
+It needs the same things as `search.Query[models.Order](q)` in your own handlers: `search` tags on the model (`search:"text,weight=3"`), the model in `Searchable` of `bootstrap/app.go`, and the engine you chose with `SEARCH_ENGINE` (`database`, the default, runs on PostgreSQL, MySQL, MariaDB and SQLite, but it also scans the table with `LIKE` unless a field is `fulltext`, and ignores `weight`; Meilisearch, Typesense and Turbopuffer keep an index that you create with `search:index`).
+
+- **Asaka's SQL has the last word.** The engine only returns keys (`search.Query[T](q)` with `Limit(20)`, best match first). Asaka reads those rows again with its own query: `id IN (...)`, the tenant and the soft delete filter, as the list does, and shows the first 5 in the engine's order. A stale index, or an engine that ignores a filter, cannot show another tenant's row or a deleted one. `Policy.CanView` still decides if the Resource is searched at all.
+- **A tenant-scoped panel needs a filterable tenant column.** The engine is asked `WhereEq(tenantColumn, tenant)`, so the top 20 are the tenant's own. The model's tenant field needs `search:"filterable"`; without it, `Mount` panics and `asaka.Package` stops the application (it also does for `SearchEngine` with no `Model`). A Resource with `SkipTenant` is not asked to filter.
+- **If the engine fails** (Meilisearch is down, the model is not in `Searchable`, the tenant cannot be given to the engine, it takes more than 2 seconds), or if none of the 20 keys is a row that can be shown (a stale index whose top keys are deleted rows), that Resource is searched with its columns as before, and the rest of Cmd+K is not stopped. The error is logged once per Resource and process, not on every keystroke. An engine that finds nothing shows nothing, and so does `SEARCH_ENGINE=discard`, which finds nothing and has no fallback.
+- **What the engine does not know, Cmd+K does not find.** A row that `SearchIndexed` leaves out (drafts) is not found, and neither is a relation's label (a column that shows the customer's name is not searched, as it is with `SearchColumns`). For a Resource with `SoftDeletes`, have `SearchIndexed` return `q.WhereNull("deleted_at")`, so that deleted rows do not fill the 20 keys.
+- **The tenant is given in the type of its field.** The tenant of `WithTenancy` is a string; the engine is asked for the field's type (an `int64` column gets an `int64`), and a tenant that does not fit makes that Resource fall back. A model with a `SearchDocument` takes its tags (and its `filterable` tenant) from the document struct.
+- Only Cmd+K changes. The search box of a list, the exports and `SearchColumns` Resources work as before. Rows that your app writes outside the model (raw SQL, a muted import) are not in a dedicated engine's index until you `search:import`; the `database` engine always sees the table.
+- Test it with the `database` engine, as the framework's testing guide says.
+
 ## Prerequisites
 
 - **Go 1.27+**
