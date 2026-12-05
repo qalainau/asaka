@@ -111,6 +111,24 @@ func OrdersResource() *asaka.Resource {
 }
 ```
 
+## System pages
+
+Show what the framework keeps about workflow runs, failed jobs and feature flags (v0.17+). Off by default:
+
+```go
+panel.WithSystemPages(asaka.SystemPages{
+	Workflows:  true,
+	FailedJobs: true,
+	Features:   true,
+	Authorize: func(r *web.Request, ability string) bool { // required
+		return currentUser(r).IsAdmin
+	},
+	FeatureStore: featureStore, // optional: the same store as FEATURE_STORE, to show stored values
+})
+```
+
+Each screen and button has its own ability (`system.workflows.cancel`, `system.jobs.payload`, ...). A panel with tenants must say `AcrossTenants: true`, because these pages show every tenant's data (or, for Workflows only, `TenantAttribute: "tenant"` to filter runs by an attribute). Batches and the schedule are not shown: the framework has no function to read them from a request.
+
 ## Approvals with workflows
 
 A row action can resume a Laravel for Go workflow that waits for a decision (v0.16+):

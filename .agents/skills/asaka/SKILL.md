@@ -87,6 +87,10 @@ Default dialect is `asaka.DialectPostgres`. Call `panel.WithDialect(asaka.Dialec
 
 ## 2. Resource Definition
 
+### System pages (v0.17+)
+
+`panel.WithSystemPages(asaka.SystemPages{Workflows: true, FailedJobs: true, Features: true, Authorize: func(r, ability) bool {...}})`. `Authorize` is required and is asked per ability (`system.workflows.view|cancel|retry`, `system.jobs.view|retry|forget|payload`, `system.features.view|update`). Tenant panels need `AcrossTenants: true` (or `TenantAttribute` for Workflows only). Never grant `system.jobs.payload` on public panels.
+
 ### Approve button that resumes a workflow (v0.16+)
 
 `asaka.ResumeAction(name, label, func(rec) workflow.Token[T] { ... }, value)` in `RowActions`. Build the token from the record (use `asaka.RecordInt(rec, "id")`), never from request input. It shows only on View/Edit pages while `workflow.WaitingFor` is true; not in `BulkActions`/`HeaderActions` (Register panics). Add `.WithAuthorize(...)` for who may approve. In the workflow, `WaitFor` each token once.

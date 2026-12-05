@@ -2,6 +2,24 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.17.0] - Unreleased
+
+System pages: read what the framework already keeps about workflows, failed jobs and feature flags. Asaka keeps no state of its own.
+
+### Added
+- `panel.WithSystemPages(asaka.SystemPages{Workflows, FailedJobs, Features, Authorize, AcrossTenants, TenantAttribute, FeatureStore})`, off by default, in a "System" nav cluster.
+  - Workflows: runs newest first (100), filter by status, detail, cancel, retry.
+  - Failed jobs: list, detail, retry, forget. `context` and `hidden_context` are never shown; the job's data only with `system.jobs.payload`, cut at 2 KB.
+  - Feature flags: every defined feature; global bool features can be switched, other global features set. Opening the page never decides or stores a value: pass `FeatureStore` (the same store as `FEATURE_STORE`) to show stored values.
+- Abilities: `system.workflows.view|cancel|retry`, `system.jobs.view|retry|forget|payload`, `system.features.view|update`. `Authorize` is required; with RBAC on, the role needs the same permission too (`"system.workflows": {"view": true}`). A `"*"` resource in a role does not grant them.
+- Startup checks: no `Authorize`, or a tenant panel without `AcrossTenants` (Workflows alone may use `TenantAttribute` instead), refuse to start.
+
+### Not covered
+- Batches (the framework has no function that lists them) and the schedule (the app's schedule cannot be read from a request). Use `queue:batches`-style commands and `schedule:list`.
+
+### Upgrading
+- Run `asaka install --force` (or copy `pages/Admin/SystemPage.tsx`, `lib/i18n.ts` and `components/AdminLayout.tsx`) before turning the pages on.
+
 ## [v0.16.0] - Unreleased
 
 An approve button that resumes a Laravel for Go workflow.
