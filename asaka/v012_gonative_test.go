@@ -86,19 +86,19 @@ func TestJobRunnerCancelAndStats(t *testing.T) {
 }
 
 func TestFormatSQLLiteral(t *testing.T) {
-	if got := formatSQLLiteral(nil); got != "NULL" {
+	if got := formatSQLLiteral(DialectPostgres, nil, false); got != "NULL" {
 		t.Fatalf("expected NULL, got %s", got)
 	}
-	if got := formatSQLLiteral("O'Reilly"); got != "'O''Reilly'" {
+	if got := formatSQLLiteral(DialectPostgres, "O'Reilly", false); got != "'O''Reilly'" {
 		t.Fatalf("expected escaped single quote, got %s", got)
 	}
-	if got := formatSQLLiteral(42); got != "42" {
+	if got := formatSQLLiteral(DialectPostgres, 42, false); got != "42" {
 		t.Fatalf("expected 42, got %s", got)
 	}
-	if got := formatSQLLiteral(true); got != "TRUE" {
+	if got := formatSQLLiteral(DialectPostgres, true, false); got != "TRUE" {
 		t.Fatalf("expected TRUE, got %s", got)
 	}
-	if !strings.HasPrefix(formatSQLLiteral(time.Unix(0, 0).UTC()), "'1970-01-01") {
-		t.Fatalf("unexpected time literal: %s", formatSQLLiteral(time.Unix(0, 0).UTC()))
+	if !strings.HasPrefix(formatSQLLiteral(DialectPostgres, time.Unix(0, 0).UTC(), false), "'1970-01-01") {
+		t.Fatalf("unexpected time literal: %s", formatSQLLiteral(DialectPostgres, time.Unix(0, 0).UTC(), false))
 	}
 }
