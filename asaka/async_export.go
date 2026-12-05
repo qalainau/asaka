@@ -23,8 +23,41 @@ const (
 	asyncExportTimeout = 2 * time.Minute
 )
 
+// exportStorageRoot is where exports are written; tests point it at a temp dir.
+var exportStorageRoot = filepath.Join("storage", "app", "private", "asaka-exports")
+
 func exportStorageDir() string {
-	return filepath.Join("storage", "app", "private", "asaka-exports")
+	return exportStorageRoot
+}
+
+const exportOwnerSuffix = ".owner.json"
+
+// exportOwnerRecord is the sidecar stored next to each export CSV. Downloads are
+// served only to the user (and tenant) that queued the export.
+type exportOwnerRecord struct {
+	Owner     string `json:"owner"`
+	Tenant    string `json:"tenant,omitempty"`
+	HasTenant bool   `json:"has_tenant"`
+}
+
+func writeExportOwner(dir, filename string, rec exportOwnerRecord) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	data, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, filename+exportOwnerSuffix), data, 0o600)
+}
+
+func readExportOwner(dir, filename string) (exportOwnerRecord, bool) {
+	var rec exportOwnerRecord
+	data, err := os.ReadFile(filepath.Join(dir, filename+exportOwnerSuffix))
+	if err != nil || json.Unmarshal(data, &rec) != nil {
+		return exportOwnerRecord{}, false
+	}
+	return rec, true
 }
 
 func sanitizeExportSlug(slug string) string {
@@ -48,7 +81,7 @@ func sanitizeExportSlug(slug string) string {
 }
 
 func generateExportFilename(slug string, now time.Time) string {
-	return fmt.Sprintf("%s-%s-%s.csv", sanitizeExportSlug(slug), now.UTC().Format("20060102-150405"), randomHex(4))
+	return fmt.Sprintf("%s-%s-%s.csv", sanitizeExportSlug(slug), now.UTC().Format("20060102-150405"), randomHex(16))
 }
 
 func validateExportFilename(raw string) (string, bool) {
@@ -84,6 +117,19 @@ func (p *Panel) handleAsyncExportCSV(r *web.Request, res *Resource) *web.Respons
 		return web.Abort(http.StatusForbidden)
 	}
 
+	filename, err := p.queueAsyncExport(r, res, db.From(r))
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return web.JSON(map[string]any{
+		"ok":       true,
+		"message":  "Export queued. You will be notified when it is ready.",
+		"filename": filename,
+	}).WithStatus(http.StatusAccepted)
+}
+
+func (p *Panel) queueAsyncExport(r *web.Request, res *Resource, conn *db.DB) (string, error) {
 	rawQuery := r.URL.Query()
 	queryCopy := make(url.Values, len(rawQuery))
 	for k, vals := range rawQuery {
@@ -95,6 +141,15 @@ func (p *Panel) handleAsyncExportCSV(r *web.Request, res *Resource) *web.Respons
 	tenantCol, tenantVal, hasTenant := p.tenantScope(r, res)
 	filename := generateExportFilename(res.Slug, time.Now())
 
+	// The sidecar must exist before the CSV can, so a download is never served unowned.
+	owner := exportOwnerRecord{Owner: p.requestOwner(r), HasTenant: hasTenant}
+	if hasTenant {
+		owner.Tenant = fmt.Sprintf("%v", tenantVal)
+	}
+	if err := writeExportOwner(exportStorageDir(), filename, owner); err != nil {
+		return "", err
+	}
+
 	job := asyncExportJob{
 		res:        res,
 		query:      queryCopy,
@@ -103,7 +158,7 @@ func (p *Panel) handleAsyncExportCSV(r *web.Request, res *Resource) *web.Respons
 		tenantVal:  tenantVal,
 		hasTenant:  hasTenant,
 		recipient:  p.notificationRecipient(r),
-		conn:       db.From(r),
+		conn:       conn,
 		filename:   filename,
 		storageDir: exportStorageDir(),
 	}
@@ -121,11 +176,7 @@ func (p *Panel) handleAsyncExportCSV(r *web.Request, res *Resource) *web.Respons
 		}()
 	}
 
-	return web.JSON(map[string]any{
-		"ok":       true,
-		"message":  "Export queued. You will be notified when it is ready.",
-		"filename": filename,
-	}).WithStatus(http.StatusAccepted)
+	return filename, nil
 }
 
 func (p *Panel) runAsyncExport(ctx context.Context, job asyncExportJob) {
@@ -398,6 +449,18 @@ func (p *Panel) handleServeExport(r *web.Request) *web.Response {
 	info, err := os.Stat(absPath)
 	if err != nil || info.IsDir() {
 		return web.Abort(http.StatusNotFound)
+	}
+
+	// 404 (not 403) for every refusal so a guessed name never confirms a file exists.
+	rec, ok := readExportOwner(exportStorageDir(), filename)
+	if !ok || rec.Owner != p.requestOwner(r) {
+		return web.Abort(http.StatusNotFound)
+	}
+	if rec.HasTenant {
+		_, val, has := p.tenantScope(r, nil)
+		if !has || fmt.Sprintf("%v", val) != rec.Tenant {
+			return web.Abort(http.StatusNotFound)
+		}
 	}
 
 	return web.File(absPath).

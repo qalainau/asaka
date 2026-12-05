@@ -68,6 +68,16 @@ func (p *Panel) authSessionKey() string {
 	return "asaka_auth_uid_" + p.idKey()
 }
 
+// requestOwner identifies who is making the request, for owner-scoped exports and
+// jobs. It returns "" when the panel cannot tell users apart (single-user or
+// anonymous panel), in which case everything is shared.
+func (p *Panel) requestOwner(r *web.Request) string {
+	if p.NotificationRecipient != nil {
+		return p.NotificationRecipient(r)
+	}
+	return resolveRBACUserID(p, p.RBAC, r)
+}
+
 // CurrentUser returns the authenticated AuthUser for the current request, or nil.
 func (p *Panel) CurrentUser(r *web.Request) *AuthUser {
 	if p.Auth == nil || !p.Auth.Enabled || r == nil || r.Session() == nil {
