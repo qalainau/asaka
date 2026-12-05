@@ -426,6 +426,9 @@ export function useI18n() {
     const setLang = useCallback((next: Lang) => {
         const normalized = next.trim().toLowerCase();
         setLangState(normalized);
+        if (typeof document !== 'undefined') {
+            document.documentElement.lang = normalized;
+        }
         try {
             window.localStorage.setItem(STORAGE_KEY, normalized);
         } catch {
@@ -440,6 +443,12 @@ export function useI18n() {
         const next = list[(idx + 1) % list.length];
         setLang(next);
     }, [lang, setLang]);
+
+    useEffect(() => {
+        if (typeof document !== 'undefined') {
+            document.documentElement.lang = lang;
+        }
+    }, [lang]);
 
     useEffect(() => {
         const onStorage = (e: StorageEvent) => {

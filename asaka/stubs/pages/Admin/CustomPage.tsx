@@ -89,10 +89,12 @@ export default function CustomPage({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                            {page.title}
+                            <bdi>{page.title}</bdi>
                         </h1>
                         {page.description && (
-                            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{page.description}</p>
+                            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                                <bdi>{page.description}</bdi>
+                            </p>
                         )}
                     </div>
                     {page.header_actions && page.header_actions.length > 0 && (

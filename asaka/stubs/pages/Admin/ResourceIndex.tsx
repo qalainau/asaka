@@ -1277,7 +1277,7 @@ export default function ResourceIndex({
                         </span>
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300">
                             <Zap className="h-3.5 w-3.5" />
-                            {lastMetric.label}: {lastMetric.ms.toFixed(1)} ms
+                            <bdi>{lastMetric.label}: {lastMetric.ms.toFixed(1)} ms</bdi>
                         </span>
                     </div>
                 }

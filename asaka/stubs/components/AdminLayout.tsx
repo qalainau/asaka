@@ -204,13 +204,6 @@ export default function AdminLayout({
     }, [panel.locale, panel.available_locales, panel.translations, panel.label_translations]);
 
     useEffect(() => {
-        if (isRTLLocale(lang)) {
-            setDir('rtl');
-            document.documentElement.dir = 'rtl';
-        }
-    }, [lang]);
-
-    useEffect(() => {
         const stored = window.localStorage.getItem('asaka_theme');
         if (stored === 'dark' || (!stored && document.documentElement.classList.contains('dark'))) {
             document.documentElement.classList.add('dark');
@@ -220,22 +213,6 @@ export default function AdminLayout({
         if (storedSidebar === 'closed') {
             setSidebarOpen(false);
         }
-        const params = new URLSearchParams(window.location.search);
-        const queryDir = params.get('dir');
-        const storedDir = window.localStorage.getItem('asaka_dir');
-        const resolvedDir: 'ltr' | 'rtl' =
-            queryDir === 'rtl' || queryDir === 'ltr'
-                ? queryDir
-                : storedDir === 'rtl' || storedDir === 'ltr'
-                  ? storedDir
-                  : panel.dir === 'rtl'
-                    ? 'rtl'
-                    : 'ltr';
-        if (queryDir === 'rtl' || queryDir === 'ltr') {
-            window.localStorage.setItem('asaka_dir', queryDir);
-        }
-        setDir(resolvedDir);
-        document.documentElement.dir = resolvedDir;
         const storedColor = window.localStorage.getItem('asaka_primary_color');
         if (storedColor && PRIMARY_ACCENT[storedColor]) {
             setPrimaryColor(storedColor);
@@ -248,7 +225,28 @@ export default function AdminLayout({
         } else {
             setTopNav(Boolean(panel.top_navigation));
         }
-    }, [panel.dir, panel.primary_color, panel.top_navigation]);
+    }, [panel.primary_color, panel.top_navigation]);
+
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const queryDir = params.get('dir');
+        const storedDir = window.localStorage.getItem('asaka_dir');
+        const resolvedDir: 'ltr' | 'rtl' =
+            queryDir === 'rtl' || queryDir === 'ltr'
+                ? queryDir
+                : storedDir === 'rtl' || storedDir === 'ltr'
+                  ? storedDir
+                  : isRTLLocale(lang)
+                    ? 'rtl'
+                    : panel.dir === 'rtl'
+                      ? 'rtl'
+                      : 'ltr';
+        if (queryDir === 'rtl' || queryDir === 'ltr') {
+            window.localStorage.setItem('asaka_dir', queryDir);
+        }
+        setDir(resolvedDir);
+        document.documentElement.dir = resolvedDir;
+    }, [lang, panel.dir]);
 
     useEffect(() => {
         if (!themeMenuOpen) return;
@@ -318,6 +316,11 @@ export default function AdminLayout({
         window.localStorage.setItem('asaka_dir', next);
     };
 
+    const handleToggleLang = () => {
+        window.localStorage.removeItem('asaka_dir');
+        toggleLang();
+    };
+
     const selectPrimaryColor = (color: string) => {
         setPrimaryColor(color);
         window.localStorage.setItem('asaka_primary_color', color);
@@ -334,7 +337,7 @@ export default function AdminLayout({
         window.localStorage.removeItem('asaka_dir');
         setPrimaryColor(panel.primary_color || 'cyan');
         setTopNav(Boolean(panel.top_navigation));
-        const defaultDir: 'ltr' | 'rtl' = panel.dir === 'rtl' ? 'rtl' : 'ltr';
+        const defaultDir: 'ltr' | 'rtl' = isRTLLocale(lang) ? 'rtl' : panel.dir === 'rtl' ? 'rtl' : 'ltr';
         setDir(defaultDir);
         document.documentElement.dir = defaultDir;
     };
@@ -422,7 +425,7 @@ export default function AdminLayout({
                             }
                             className="mb-1 flex w-full items-center justify-between px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                         >
-                            <span>{tLabel(group)}</span>
+                            <span dir="auto" className="truncate">{tLabel(group)}</span>
                             {panel.collapsible_nav_groups !== false &&
                                 (isCollapsed ? <ChevronRight className="h-3 w-3 rtl:rotate-180" /> : <ChevronDown className="h-3 w-3" />)}
                         </button>
@@ -443,7 +446,7 @@ export default function AdminLayout({
                                         >
                                             <span className="flex min-w-0 items-center gap-2.5">
                                                 <NavIcon name={item.icon} />
-                                                <span className="truncate">{tLabel(item.label)}</span>
+                                                <span dir="auto" className="truncate">{tLabel(item.label)}</span>
                                             </span>
                                             {badgeText && (
                                                 <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${accent.badge}`}>
@@ -519,10 +522,10 @@ export default function AdminLayout({
                             {panel.user.name.slice(0, 1).toUpperCase()}
                         </div>
                         <div className="min-w-0">
-                            <p className="truncate text-xs font-semibold text-slate-900 dark:text-white">
+                            <p dir="auto" className="truncate text-xs font-semibold text-slate-900 dark:text-white">
                                 {panel.user.name}
                             </p>
-                            <p className="truncate text-[10px] text-slate-500">{panel.user.email}</p>
+                            <p dir="ltr" className="truncate text-[10px] text-slate-500">{panel.user.email}</p>
                         </div>
                     </Link>
                     <button
@@ -625,7 +628,7 @@ export default function AdminLayout({
                                     {panel.title.slice(0, 1).toUpperCase()}
                                 </span>
                             )}
-                            <Link href={panel.prefix} className="truncate text-sm font-bold tracking-tight">
+                            <Link href={panel.prefix} dir="auto" className="truncate text-sm font-bold tracking-tight">
                                 {panel.title}
                             </Link>
                         </div>
@@ -721,7 +724,7 @@ export default function AdminLayout({
                             </button>
                             <button
                                 type="button"
-                                onClick={toggleLang}
+                                onClick={handleToggleLang}
                                 title={`Switch language (${availableLocales.map((l) => l.toUpperCase()).join(' / ')})`}
                                 className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 font-mono text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                             >

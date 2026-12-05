@@ -132,7 +132,7 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
             : String(raw);
         return (
             <span className="text-sm font-semibold tabular-nums text-slate-900 dark:text-white">
-                {formatted}
+                <bdi>{formatted}</bdi>
                 {entry.copyable && <CopyButton value={formatted} />}
             </span>
         );
@@ -185,7 +185,7 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
     if (entry.type === 'code') {
         const text = typeof raw === 'string' ? raw : JSON.stringify(raw, null, 2);
         return (
-            <pre className="overflow-x-auto rounded-lg bg-slate-950 p-3 text-xs font-mono text-cyan-200">
+            <pre dir="ltr" className="overflow-x-auto rounded-lg bg-slate-950 p-3 text-xs font-mono text-cyan-200">
                 {text}
             </pre>
         );
@@ -242,7 +242,7 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
             {entry.open_in_new_tab && <ExternalLink className="h-3.5 w-3.5" />}
         </a>
     ) : (
-        <span className="whitespace-pre-wrap text-sm text-slate-900 dark:text-slate-100">{text}</span>
+        <span className="whitespace-pre-wrap text-sm text-slate-900 dark:text-slate-100"><bdi>{text}</bdi></span>
     );
 
     return (
@@ -300,10 +300,14 @@ function SectionNode({ node, record }: { node: InfolistNode; record: Record<stri
                 >
                     <div>
                         {node.label && (
-                            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">{node.label}</h3>
+                            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                                <bdi>{node.label}</bdi>
+                            </h3>
                         )}
                         {node.description && (
-                            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{node.description}</p>
+                            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                                <bdi>{node.description}</bdi>
+                            </p>
                         )}
                     </div>
                     {node.collapsible && (
@@ -370,7 +374,9 @@ function NodeSwitch({ node, record }: { node: InfolistNode; record: Record<strin
     if (node.kind === 'entry' && node.entry) {
         return (
             <div className={node.entry.span_full ? 'col-span-full' : ''}>
-                <dt className="text-xs font-medium text-slate-500 dark:text-slate-400">{node.entry.label}</dt>
+                <dt className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    <bdi>{node.entry.label}</bdi>
+                </dt>
                 <dd className="mt-1">
                     <EntryValue entry={node.entry} record={record} />
                 </dd>

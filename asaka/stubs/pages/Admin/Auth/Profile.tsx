@@ -83,6 +83,7 @@ export default function Profile({
                         </label>
                         <input
                             type="email"
+                            dir="ltr"
                             required
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
@@ -97,6 +98,7 @@ export default function Profile({
                         </label>
                         <input
                             type="password"
+                            dir="ltr"
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"

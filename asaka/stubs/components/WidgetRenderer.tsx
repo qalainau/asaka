@@ -82,7 +82,7 @@ function StatsWidgetView({ widget }: { widget: WidgetPayload }) {
         <div className="space-y-2.5">
             {widget.heading && (
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    {widget.heading}
+                    <bdi>{widget.heading}</bdi>
                 </h3>
             )}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -99,9 +99,11 @@ function StatsWidgetView({ widget }: { widget: WidgetPayload }) {
                         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-cyan-400/60 dark:border-slate-800 dark:bg-slate-900">
                             <div className="flex items-start justify-between gap-2">
                                 <div>
-                                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{s.label}</p>
+                                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                                        <bdi>{s.label}</bdi>
+                                    </p>
                                     <p className="mt-1 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                                        {s.value}
+                                        <bdi>{s.value}</bdi>
                                     </p>
                                 </div>
                                 {s.sparkline && s.sparkline.length > 1 && <Sparkline data={s.sparkline} color={sparkColor} />}
@@ -121,11 +123,13 @@ function StatsWidgetView({ widget }: { widget: WidgetPayload }) {
                                             ) : (
                                                 <ArrowUpRight className="h-3.5 w-3.5" />
                                             )}
-                                            {s.trend}
+                                            <bdi>{s.trend}</bdi>
                                         </span>
                                     )}
                                     {s.description && (
-                                        <span className="truncate text-slate-500 dark:text-slate-400">{s.description}</span>
+                                        <span className="truncate text-slate-500 dark:text-slate-400">
+                                            <bdi>{s.description}</bdi>
+                                        </span>
                                     )}
                                 </div>
                             )}
@@ -157,10 +161,14 @@ function ChartWidgetView({ widget }: { widget: WidgetPayload }) {
             <div className="mb-4 flex items-center justify-between">
                 <div>
                     {widget.heading && (
-                        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">{widget.heading}</h3>
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                            <bdi>{widget.heading}</bdi>
+                        </h3>
                     )}
                     {widget.description && (
-                        <p className="text-xs text-slate-500 dark:text-slate-400">{widget.description}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                            <bdi>{widget.description}</bdi>
+                        </p>
                     )}
                 </div>
                 {widget.action_url && (
@@ -290,10 +298,14 @@ function TableWidgetView({ widget }: { widget: WidgetPayload }) {
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
                 <div>
                     {widget.heading && (
-                        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">{widget.heading}</h3>
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                            <bdi>{widget.heading}</bdi>
+                        </h3>
                     )}
                     {widget.description && (
-                        <p className="text-xs text-slate-500 dark:text-slate-400">{widget.description}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                            <bdi>{widget.description}</bdi>
+                        </p>
                     )}
                 </div>
                 {widget.action_url && (
@@ -329,7 +341,7 @@ function TableWidgetView({ widget }: { widget: WidgetPayload }) {
                                 <tr key={idx} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                                     {cols.map((c) => (
                                         <td key={c.name} className="px-4 py-2.5 text-slate-700 dark:text-slate-200">
-                                            {String(row[c.name] ?? '—')}
+                                            <bdi>{String(row[c.name] ?? '—')}</bdi>
                                         </td>
                                     ))}
                                 </tr>

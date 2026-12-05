@@ -67,6 +67,7 @@ export default function Register({ panel }: { panel: PanelMeta }) {
                         </label>
                         <input
                             type="email"
+                            dir="ltr"
                             required
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
@@ -81,6 +82,7 @@ export default function Register({ panel }: { panel: PanelMeta }) {
                         </label>
                         <input
                             type="password"
+                            dir="ltr"
                             required
                             minLength={8}
                             value={password}

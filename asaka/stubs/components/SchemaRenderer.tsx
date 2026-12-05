@@ -54,6 +54,8 @@ export type SchemaBuilderBlock = {
 export type SchemaFieldType =
     | 'text'
     | 'email'
+    | 'url'
+    | 'tel'
     | 'number'
     | 'password'
     | 'select'
@@ -681,9 +683,10 @@ function PasswordInputField({
 }) {
     const [visible, setVisible] = useState(false);
     return (
-        <div className="relative">
+        <div className="relative" dir="ltr">
             <input
                 type={visible ? 'text' : 'password'}
+                dir="ltr"
                 required={field.required}
                 placeholder={field.placeholder}
                 value={value}
@@ -1947,7 +1950,7 @@ function CodeEditorField({
                     <span>{copied ? 'Copied' : 'Copy'}</span>
                 </button>
             </div>
-            <div className="flex font-mono text-xs">
+            <div className="flex font-mono text-xs" dir="ltr">
                 <div
                     aria-hidden="true"
                     className="select-none border-e border-slate-800 bg-slate-900/60 px-2.5 py-2.5 text-end leading-5 text-slate-500"
@@ -2777,7 +2780,7 @@ function FieldNodeView({
         <div className={field.span_full ? 'col-span-full' : ''}>
             {!selfLabeled && (
                 <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    {tLabel(field.label)}
+                    <bdi>{tLabel(field.label)}</bdi>
                     {field.required && <span className="ms-1 text-rose-500">*</span>}
                 </label>
             )}
@@ -2998,6 +3001,7 @@ function FieldNodeView({
             ) : (
                 <input
                     type={field.type}
+                    dir={field.type === 'email' || field.type === 'url' || field.type === 'tel' ? 'ltr' : undefined}
                     required={field.required}
                     min={field.min}
                     max={field.max}
@@ -3010,11 +3014,15 @@ function FieldNodeView({
             )}
 
             {field.helper_text && !formErrors[field.name] && (
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{field.helper_text}</p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    <bdi>{field.helper_text}</bdi>
+                </p>
             )}
 
             {formErrors[field.name] && (
-                <p className="mt-1 text-xs text-rose-600">{formErrors[field.name]}</p>
+                <p className="mt-1 text-xs text-rose-600">
+                    <bdi>{formErrors[field.name]}</bdi>
+                </p>
             )}
         </div>
     );
@@ -3058,14 +3066,16 @@ function WizardNodeView({
                             <span className="flex h-5 w-5 items-center justify-center rounded-full bg-black/10 text-[11px]">
                                 {idx + 1}
                             </span>
-                            {tLabel(step.label || `Step ${idx + 1}`)}
+                            <bdi>{tLabel(step.label || `Step ${idx + 1}`)}</bdi>
                         </button>
                     );
                 })}
             </div>
             <div className="p-5">
                 {current.description && (
-                    <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">{tLabel(current.description)}</p>
+                    <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">
+                        <bdi>{tLabel(current.description)}</bdi>
+                    </p>
                 )}
                 <div className={gridColsClass(current.columns ?? 2)}>
                     {(current.children ?? []).map((child, idx) => (
@@ -3133,12 +3143,12 @@ function CollapsibleSectionNodeView({
                     <div>
                         {node.label && (
                             <h3 className="text-xs font-semibold tracking-wider text-slate-600 uppercase dark:text-slate-300">
-                                {tLabel(node.label)}
+                                <bdi>{tLabel(node.label)}</bdi>
                             </h3>
                         )}
                         {node.description && (
                             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                                {tLabel(node.description)}
+                                <bdi>{tLabel(node.description)}</bdi>
                             </p>
                         )}
                     </div>
@@ -3258,7 +3268,7 @@ function SchemaNodeView({
                 <fieldset className="col-span-full rounded-xl border border-slate-200 p-4 dark:border-slate-700">
                     {node.label && (
                         <legend className="px-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            {tLabel(node.label)}
+                            <bdi>{tLabel(node.label)}</bdi>
                         </legend>
                     )}
                     <div className={gridColsClass(node.columns ?? 2)}>
@@ -3310,8 +3320,8 @@ function SchemaNodeView({
             };
             return (
                 <div className={`col-span-full rounded-xl border px-4 py-3 text-xs ${toneMap[node.tone || 'info'] ?? toneMap.info}`}>
-                    {node.label && <p className="font-semibold">{tLabel(node.label)}</p>}
-                    {node.content && <p className="mt-0.5 opacity-90">{node.content}</p>}
+                    {node.label && <p className="font-semibold"><bdi>{tLabel(node.label)}</bdi></p>}
+                    {node.content && <p className="mt-0.5 opacity-90"><bdi>{node.content}</bdi></p>}
                 </div>
             );
         }
@@ -3321,10 +3331,10 @@ function SchemaNodeView({
                 <div>
                     {node.label && (
                         <p className="mb-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
-                            {tLabel(node.label)}
+                            <bdi>{tLabel(node.label)}</bdi>
                         </p>
                     )}
-                    <p className="text-sm text-slate-800 dark:text-slate-200">{node.content || '—'}</p>
+                    <p className="text-sm text-slate-800 dark:text-slate-200"><bdi>{node.content || '—'}</bdi></p>
                 </div>
             );
 

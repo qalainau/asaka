@@ -58,6 +58,7 @@ export default function Login({
                         </label>
                         <input
                             type="email"
+                            dir="ltr"
                             required
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
@@ -72,6 +73,7 @@ export default function Login({
                         </label>
                         <input
                             type="password"
+                            dir="ltr"
                             required
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}

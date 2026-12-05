@@ -169,7 +169,7 @@ export default function Dashboard({
                     <h1 className="text-lg font-bold tracking-tight sm:text-xl">{t('dashboard')}</h1>
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300">
                         <Zap className="h-3.5 w-3.5" />
-                        Go + PG: {serverMs.toFixed(1)} ms
+                        <bdi>Go + PG: {serverMs.toFixed(1)} ms</bdi>
                     </span>
                 </div>
             }
@@ -185,16 +185,20 @@ export default function Dashboard({
                                     key={st.label}
                                     className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
                                 >
-                                    <div className="text-xs font-semibold text-slate-500">{tLabel(st.label)}</div>
+                                    <div className="text-xs font-semibold text-slate-500">
+                                        <bdi>{tLabel(st.label)}</bdi>
+                                    </div>
                                     <div
                                         className={`mt-2 text-2xl font-extrabold tracking-tight ${
                                             STAT_ACCENT[st.tone ?? 'default'] ?? STAT_ACCENT.default
                                         }`}
                                     >
-                                        {st.value}
+                                        <bdi>{st.value}</bdi>
                                     </div>
                                     {st.description && (
-                                        <div className="mt-1 text-xs text-slate-400">{tLabel(st.description)}</div>
+                                        <div className="mt-1 text-xs text-slate-400">
+                                            <bdi>{tLabel(st.description)}</bdi>
+                                        </div>
                                     )}
                                 </div>
                             ))}
