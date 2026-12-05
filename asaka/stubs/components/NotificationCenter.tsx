@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { asakaHeaders } from '@/lib/csrf';
+import { useI18n } from '@/lib/i18n';
 
 export type AsakaNotificationAction = {
     label: string;
@@ -125,9 +126,9 @@ export function ToastStack({
                             <ToneIcon tone={item.tone} />
                         </div>
                         <div className="min-w-0 flex-1">
-                            <p className="text-sm font-semibold text-slate-900 dark:text-white">{item.title}</p>
+                            <p dir="auto" className="text-sm font-semibold text-slate-900 dark:text-white">{item.title}</p>
                             {item.body && (
-                                <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">{item.body}</p>
+                                <p dir="auto" className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">{item.body}</p>
                             )}
                             {item.actions && item.actions.length > 0 && (
                                 <div className="mt-2 flex flex-wrap gap-2">
@@ -161,6 +162,7 @@ export function ToastStack({
 }
 
 export function NotificationBell({ prefix }: { prefix: string }) {
+    const { t } = useI18n();
     const [open, setOpen] = useState(false);
     const [items, setItems] = useState<AsakaNotification[]>([]);
     const [unread, setUnread] = useState(0);
@@ -265,7 +267,8 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                     fetchNotifications();
                 }}
                 className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                title="Notifications"
+                title={t('bellTitle')}
+                aria-label={t('bellTitle')}
             >
                 <Bell className="h-4 w-4" />
                 {unread > 0 && (
@@ -290,11 +293,11 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                             <div className="flex items-center gap-2">
                                 <Bell className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
                                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                                    Notifications
+                                    {t('bellTitle')}
                                 </h3>
                                 {unread > 0 && (
                                     <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-xs font-semibold text-rose-600 dark:text-rose-400">
-                                        {unread} unread
+                                        {t('bellUnread').replace(':count', String(unread))}
                                     </span>
                                 )}
                             </div>
@@ -306,12 +309,13 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                         className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-cyan-600 hover:bg-cyan-50 dark:text-cyan-400 dark:hover:bg-slate-800"
                                     >
                                         <CheckCheck className="h-3.5 w-3.5" />
-                                        Mark all read
+                                        {t('bellMarkAllRead')}
                                     </button>
                                 )}
                                 <button
                                     type="button"
                                     onClick={() => setOpen(false)}
+                                    aria-label={t('bellClose')}
                                     className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
                                 >
                                     <X className="h-4 w-4" />
@@ -321,12 +325,12 @@ export function NotificationBell({ prefix }: { prefix: string }) {
 
                         <div className="flex-1 overflow-y-auto p-4">
                             {loading && items.length === 0 ? (
-                                <p className="py-10 text-center text-xs text-slate-400">Loading…</p>
+                                <p className="py-10 text-center text-xs text-slate-400">{t('bellLoading')}</p>
                             ) : items.length === 0 ? (
                                 <div className="py-12 text-center">
                                     <Bell className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-700" />
                                     <p className="mt-2 text-sm font-medium text-slate-500 dark:text-slate-400">
-                                        No notifications yet
+                                        {t('bellEmpty')}
                                     </p>
                                 </div>
                             ) : (
@@ -349,7 +353,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                                     </div>
                                                     <div className="min-w-0 flex-1">
                                                         <div className="flex items-center justify-between gap-2">
-                                                            <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                                                            <p dir="auto" className="text-sm font-semibold text-slate-900 dark:text-white">
                                                                 {n.title}
                                                             </p>
                                                             <span className="shrink-0 text-[11px] text-slate-400">
@@ -357,7 +361,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                                             </span>
                                                         </div>
                                                         {n.body && (
-                                                            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                                                            <p dir="auto" className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
                                                                 {n.body}
                                                             </p>
                                                         )}
@@ -384,7 +388,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                                                     className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-600 hover:underline dark:text-cyan-400"
                                                                 >
                                                                     <Check className="h-3 w-3" />
-                                                                    Mark read
+                                                                    {t('bellMarkRead')}
                                                                 </button>
                                                             )}
                                                             {n.id && (
@@ -394,7 +398,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                                                     className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-rose-500"
                                                                 >
                                                                     <Trash2 className="h-3 w-3" />
-                                                                    Delete
+                                                                    {t('bellDelete')}
                                                                 </button>
                                                             )}
                                                         </div>
