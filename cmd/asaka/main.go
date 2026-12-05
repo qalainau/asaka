@@ -151,7 +151,7 @@ func runInstall(args []string) error {
 		fmt.Printf("  %d. Enable class-based dark mode in resources/css/app.css:\n       @custom-variant dark (&:where(.dark, .dark *));\n\n", step)
 		step++
 	}
-	fmt.Printf("  %d. Register and mount your panel in routes/web.go:\n       asaka.New(\"Admin\", \"/admin\").Register(...).Mount(route)\n\n", step)
+	fmt.Printf("  %d. Register and mount your panel in routes/web.go:\n       asaka.New(\"Admin\", \"/admin\").WithAuthGuard(requireAuth).Register(...).Mount(route)\n       (or .WithAuth(asaka.AuthConfig{...}); .WithoutAuth() mounts publicly, for demos only)\n\n", step)
 	step++
 	fmt.Printf("  %d. Build assets and start your app:\n       npm run build\n", step)
 	return nil

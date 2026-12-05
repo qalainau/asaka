@@ -221,6 +221,13 @@ func (p *Panel) WithAuth(cfg AuthConfig) *Panel {
 	return p
 }
 
+// WithAuthGuard sets the Guard middleware run before every panel route; a non-nil
+// response short-circuits the request.
+func (p *Panel) WithAuthGuard(fn func(*web.Request) *web.Response) *Panel {
+	p.Guard = fn
+	return p
+}
+
 // WithoutAuth lets Mount succeed with no Guard and no Auth. Every route (CRUD,
 // import, bulk delete, uploads, backup) becomes public, so use it for demos and
 // local development only.
@@ -232,6 +239,27 @@ func (p *Panel) WithoutAuth() *Panel {
 func (p *Panel) WithTenancy(tenantCol string, cfg TenantConfig) *Panel {
 	p.TenantColumn = tenantCol
 	p.Tenancy = &cfg
+	return p
+}
+
+// WithTenantScope scopes every query to column using the value returned by resolver.
+// Use WithTenancy for the tenant switcher UI.
+func (p *Panel) WithTenantScope(column string, resolver func(context.Context) (any, bool)) *Panel {
+	p.TenantColumn = column
+	p.TenantResolver = resolver
+	return p
+}
+
+// WithPDFRenderer overrides the built-in PDF output for table reports (single=false)
+// and single records (single=true).
+func (p *Panel) WithPDFRenderer(fn func(r *web.Request, res *Resource, records []map[string]any, single bool) ([]byte, error)) *Panel {
+	p.PDFRenderer = fn
+	return p
+}
+
+// WithNotificationRecipient sets how the notification center identifies the current recipient.
+func (p *Panel) WithNotificationRecipient(fn func(*web.Request) string) *Panel {
+	p.NotificationRecipient = fn
 	return p
 }
 
