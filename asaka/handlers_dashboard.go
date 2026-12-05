@@ -70,34 +70,50 @@ func (p *Panel) handleGlobalSearch(r *web.Request) *web.Response {
 			joins, joinMap := res.relationJoins()
 			joinSQL := buildJoinSQL(joins)
 
-			var searchCols []string
-			for _, c := range res.Columns {
-				if c.Searchable {
-					if rj, ok := joinMap[c.Name]; ok {
-						searchCols = append(searchCols, fmt.Sprintf(`CAST(%s."%s" AS TEXT) ILIKE $1`, rj.alias, rj.labelCol))
-					} else {
-						searchCols = append(searchCols, fmt.Sprintf(`CAST(base."%s" AS TEXT) ILIKE $1`, c.Name))
-					}
+			selectCols := res.selectColumnsAliased(joins)
+			var rows []map[string]any
+			engineAnswered := false
+			if res.GlobalSearch == SearchEngine {
+				found, err := p.searchWithEngine(qctx, r, conn, res, q, joinSQL, selectCols)
+				if err != nil {
+					p.logEngineFailure(r, res, err)
+				} else {
+					rows, engineAnswered = found, true
 				}
 			}
-			if len(searchCols) == 0 {
-				continue
-			}
+			if !engineAnswered {
+				var searchCols []string
+				for _, c := range res.Columns {
+					if c.Searchable {
+						if rj, ok := joinMap[c.Name]; ok {
+							searchCols = append(searchCols, fmt.Sprintf(`CAST(%s."%s" AS TEXT) ILIKE $1`, rj.alias, rj.labelCol))
+						} else {
+							searchCols = append(searchCols, fmt.Sprintf(`CAST(base."%s" AS TEXT) ILIKE $1`, c.Name))
+						}
+					}
+				}
+				if len(searchCols) == 0 {
+					continue
+				}
 
-			whereParts := []string{"(" + strings.Join(searchCols, " OR ") + ")"}
-			args := []any{pattern}
-			if res.SoftDeletes {
-				whereParts = append(whereParts, `base."deleted_at" IS NULL`)
-			}
-			whereParts, args, _ = p.appendTenantWhere(r, res, "base", whereParts, args, 2)
+				whereParts := []string{"(" + strings.Join(searchCols, " OR ") + ")"}
+				args := []any{pattern}
+				if res.SoftDeletes {
+					whereParts = append(whereParts, `base."deleted_at" IS NULL`)
+				}
+				whereParts, args, _ = p.appendTenantWhere(r, res, "base", whereParts, args, 2)
 
-			selectCols := res.selectColumnsAliased(joins)
-			querySQL := fmt.Sprintf(
-				`SELECT %s FROM "%s" AS base%s WHERE %s ORDER BY base."id" DESC LIMIT 5`,
-				strings.Join(selectCols, ", "), res.Table, joinSQL, strings.Join(whereParts, " AND "),
-			)
-			rows, err := queryRowsAsMaps(qctx, conn, querySQL, args...)
-			if err != nil || len(rows) == 0 {
+				querySQL, args := p.Dialect.RewriteSQLWithArgs(fmt.Sprintf(
+					`SELECT %s FROM "%s" AS base%s WHERE %s ORDER BY base."id" DESC LIMIT 5`,
+					strings.Join(selectCols, ", "), res.Table, joinSQL, strings.Join(whereParts, " AND "),
+				), args...)
+				var err error
+				rows, err = queryRowsAsMaps(qctx, conn, querySQL, args...)
+				if err != nil {
+					continue
+				}
+			}
+			if len(rows) == 0 {
 				continue
 			}
 

@@ -113,6 +113,7 @@ func (a *asakaPackage) validate() error {
 		}
 		errs = append(errs, p.modelTenantErrors()...)
 		errs = append(errs, p.modelPolicyErrors()...)
+		errs = append(errs, p.modelSearchErrors()...)
 		if err := p.systemPagesError(); err != nil {
 			errs = append(errs, err)
 		}

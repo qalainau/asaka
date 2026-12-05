@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"go.laravel.com/crypt"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/search"
 )
 
 // ModelBinding connects a Resource to a Laravel for Go model, so that writes
@@ -30,6 +32,8 @@ type ModelBinding interface {
 	hasColumn(column string) bool
 	modelType() reflect.Type
 	parseKey(raw string) (any, bool)
+	searchKeys(ctx context.Context, terms, tenantColumn string, tenantValue any, tenantScoped bool, limit int) ([]any, error)
+	searchFilterable(column string) bool
 	create(ctx context.Context, values map[string]any, audit createAuditFunc) (key any, fieldErrs map[string]string, err error)
 	update(ctx context.Context, key any, values map[string]any, scope recordScope, audit auditFunc) (fieldErrs map[string]string, err error)
 	delete(ctx context.Context, key any, scope recordScope, soft bool, audit auditFunc) error
@@ -149,6 +153,86 @@ func (b *binding[T]) parseKey(raw string) (any, bool) {
 		return v.Elem().Interface(), true
 	}
 	return nil, false
+}
+
+// searchKeys asks the application's search engine for the keys of the models
+// that match terms, best match first, at most limit. A search of a tenant-scoped
+// Resource filters by the tenant column in the engine as well, with the tenant
+// in the type of the field that the search tags are on (the tenant of the
+// tenancy mode is a string, and an engine compares typed values). A model that
+// is not in Searchable is an error of the search; an application with no search
+// at all panics, and the panic (with its stack) is returned as an error too.
+func (b *binding[T]) searchKeys(ctx context.Context, terms, tenantColumn string, tenantValue any, tenantScoped bool, limit int) (keys []any, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			keys, err = nil, fmt.Errorf("the search panicked: %v\n%s", v, debug.Stack())
+		}
+	}()
+	q := search.Query[T](terms)
+	if tenantScoped {
+		value, err := b.searchValue(tenantColumn, tenantValue)
+		if err != nil {
+			return nil, err
+		}
+		q = q.WhereEq(tenantColumn, value)
+	}
+	return q.Limit(limit).Keys(ctx)
+}
+
+// searchTagged returns the struct whose search tags declare the index: the
+// document that the model's SearchDocument method returns, or the model.
+func (b *binding[T]) searchTagged() reflect.Type {
+	t := reflect.TypeFor[T]()
+	if method, ok := reflect.PointerTo(t).MethodByName("SearchDocument"); ok {
+		if mt := method.Type; mt.NumIn() == 2 && mt.NumOut() == 2 && mt.Out(0).Kind() == reflect.Struct {
+			return mt.Out(0)
+		}
+	}
+	return t
+}
+
+// searchField returns the field of column in the struct with the search tags.
+func (b *binding[T]) searchField(column string) (reflect.StructField, bool) {
+	tagged := b.searchTagged()
+	for _, f := range db.Fields(tagged) {
+		if f.Column == column {
+			return tagged.FieldByIndex(f.Index), true
+		}
+	}
+	return reflect.StructField{}, false
+}
+
+// searchValue returns v as a value of the type of the field of column.
+func (b *binding[T]) searchValue(column string, v any) (any, error) {
+	sf, ok := b.searchField(column)
+	if !ok {
+		return v, nil
+	}
+	t := sf.Type
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	out := reflect.New(t).Elem()
+	if err := fill(out, v); err != nil {
+		return nil, fmt.Errorf("the tenant %v cannot be given to the search engine as a %s: %w", v, t, err)
+	}
+	return out.Interface(), nil
+}
+
+// searchFilterable reports whether the field of column, in the struct with the
+// search tags (the model, or its SearchDocument), has a search tag with
+// filterable, which a search needs to filter by it.
+func (b *binding[T]) searchFilterable(column string) bool {
+	sf, ok := b.searchField(column)
+	if !ok {
+		return false
+	}
+	for opt := range strings.SplitSeq(sf.Tag.Get("search"), ",") {
+		if strings.TrimSpace(opt) == "filterable" {
+			return true
+		}
+	}
+	return false
 }
 
 // sqlKey turns a key from parseKey into a value that a query can bind.

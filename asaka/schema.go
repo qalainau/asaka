@@ -892,22 +892,25 @@ type Resource struct {
 	TableLayout     string // table (default), grid, split
 	PollIntervalSec int
 	SkipTenant      bool
-	Policy          Policy
-	Hooks           ResourceHooks
-	Columns         []Column
-	Filters         []Filter
-	Tabs            []TableTab
-	Groups          []TableGroup
-	Fields          []Field
-	FormSchema      []SchemaNode
-	InfolistSchema  []InfolistNode
-	HeaderActions   []Action
-	RowActions      []Action
-	BulkActions     []Action
-	Relations       []RelationTab
-	HeaderWidgets   []Widget
-	FooterWidgets   []Widget
-	Stats           func(ctx context.Context) ([]StatCard, error)
+	// GlobalSearch is how Cmd+K finds rows of the Resource: SearchColumns (the
+	// default) or SearchEngine.
+	GlobalSearch   GlobalSearchMode
+	Policy         Policy
+	Hooks          ResourceHooks
+	Columns        []Column
+	Filters        []Filter
+	Tabs           []TableTab
+	Groups         []TableGroup
+	Fields         []Field
+	FormSchema     []SchemaNode
+	InfolistSchema []InfolistNode
+	HeaderActions  []Action
+	RowActions     []Action
+	BulkActions    []Action
+	Relations      []RelationTab
+	HeaderWidgets  []Widget
+	FooterWidgets  []Widget
+	Stats          func(ctx context.Context) ([]StatCard, error)
 
 	// Model binds the Resource to a Laravel for Go model (see Model). Writes
 	// made in the panel then run the model's hooks and dispatch its events.
