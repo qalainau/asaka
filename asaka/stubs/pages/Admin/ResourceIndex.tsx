@@ -245,6 +245,9 @@ const BULK_ACTION_CLASSES: Record<string, string> = {
     default: 'bg-slate-700 text-white hover:bg-slate-600',
 };
 
+const HEADER_BTN =
+    'inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium whitespace-nowrap text-slate-700 shadow-xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700';
+
 function formatMoney(value: unknown): string {
     const n = Number(value ?? 0);
     if (Number.isNaN(n)) return String(value ?? '');
@@ -406,8 +409,18 @@ export default function ResourceIndex({
                 }
             }
         };
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setColumnsMenuOpen(false);
+                setOpenActionGroup(null);
+            }
+        };
         document.addEventListener('mousedown', onMouseDown);
-        return () => document.removeEventListener('mousedown', onMouseDown);
+        document.addEventListener('keydown', onKeyDown);
+        return () => {
+            document.removeEventListener('mousedown', onMouseDown);
+            document.removeEventListener('keydown', onKeyDown);
+        };
     }, [columnsMenuOpen, openActionGroup]);
 
     useEffect(() => {
@@ -1256,6 +1269,99 @@ export default function ResourceIndex({
         return <span className="truncate">{String(val ?? '—')}</span>;
     }
 
+    const ungroupedHeaderActions = (schema.header_actions ?? []).filter((a) => !a.group);
+    const groupedHeaderActions = useMemo(() => {
+        const map = new Map<string, Action[]>();
+        for (const a of schema.header_actions ?? []) {
+            if (!a.group) continue;
+            map.set(a.group, [...(map.get(a.group) ?? []), a]);
+        }
+        return Array.from(map.entries());
+    }, [schema.header_actions]);
+
+    async function handleExportAsync() {
+        const qs = typeof window !== 'undefined' ? window.location.search : '';
+        const res = await fetch(`${baseUrl}/export-async${qs}`, {
+            method: 'POST',
+            headers: asakaHeaders(true),
+        });
+        if (res.ok) {
+            const data = await res.json();
+            setToast(data.message || 'Export queued. Check the Notifications bell for your download link.');
+        }
+    }
+
+    type HeaderMenuItem = {
+        key: string;
+        label: string;
+        href?: string;
+        newTab?: boolean;
+        onSelect?: () => void;
+    };
+
+    function renderHeaderMenu(
+        key: string,
+        label: string,
+        Icon: typeof Download,
+        items: HeaderMenuItem[],
+    ) {
+        if (items.length === 0) return null;
+        const menuKey = `header:${key}`;
+        const isOpen = openActionGroup === menuKey;
+        const itemClass =
+            'flex w-full items-center px-3 py-1.5 text-start text-xs font-medium whitespace-nowrap text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800';
+        return (
+            <div key={menuKey} className="relative" data-action-group-menu>
+                <button
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={isOpen}
+                    onClick={() => setOpenActionGroup(isOpen ? null : menuKey)}
+                    className={HEADER_BTN}
+                >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{label}</span>
+                    <ChevronDown className="h-3 w-3 text-slate-400" />
+                </button>
+                {isOpen && (
+                    <div
+                        role="menu"
+                        className="absolute end-0 z-40 mt-1 min-w-[150px] rounded-lg border border-slate-200 bg-white py-1 text-start shadow-lg dark:border-slate-700 dark:bg-slate-900"
+                    >
+                        {items.map((item) =>
+                            item.href ? (
+                                <a
+                                    key={item.key}
+                                    role="menuitem"
+                                    href={item.href}
+                                    target={item.newTab ? '_blank' : undefined}
+                                    rel={item.newTab ? 'noopener noreferrer' : undefined}
+                                    onClick={() => setOpenActionGroup(null)}
+                                    className={itemClass}
+                                >
+                                    {item.label}
+                                </a>
+                            ) : (
+                                <button
+                                    key={item.key}
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                        setOpenActionGroup(null);
+                                        item.onSelect?.();
+                                    }}
+                                    className={itemClass}
+                                >
+                                    {item.label}
+                                </button>
+                            ),
+                        )}
+                    </div>
+                )}
+            </div>
+        );
+    }
+
     const allRowIds = records.map((r) => Number(r.id));
     const allSelected = allRowIds.length > 0 && allRowIds.every((id) => selectedIds.includes(id));
 
@@ -1283,46 +1389,22 @@ export default function ResourceIndex({
                 }
                 headerRight={
                     <>
-                        <a
-                            href={`${baseUrl}/export.csv${typeof window !== 'undefined' ? window.location.search : ''}`}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                        >
-                            <Download className="h-3.5 w-3.5" />
-                            <span className="hidden sm:inline">{t('exportCsv')}</span>
-                        </a>
-                        <a
-                            href={`${baseUrl}/export.pdf${typeof window !== 'undefined' ? window.location.search : ''}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                        >
-                            <FileText className="h-3.5 w-3.5" />
-                            <span className="hidden sm:inline">{t('exportPdf')}</span>
-                        </a>
-                        {meta.total > 1000 && (
-                            <button
-                                type="button"
-                                onClick={async () => {
-                                    const qs = typeof window !== 'undefined' ? window.location.search : '';
-                                    const res = await fetch(`${baseUrl}/export-async${qs}`, {
-                                        method: 'POST',
-                                        headers: asakaHeaders(true),
-                                    });
-                                    if (res.ok) {
-                                        const data = await res.json();
-                                        setToast(
-                                            data.message ||
-                                                'Export queued. Check the Notifications bell for your download link.',
-                                        );
-                                    }
-                                }}
-                                title="Run background CSV export and notify via bell drawer"
-                                className="hidden h-8 items-center gap-1.5 rounded-lg border border-cyan-300 bg-cyan-50/70 px-2.5 text-xs font-medium text-cyan-800 shadow-xs transition hover:bg-cyan-100 xl:inline-flex dark:border-cyan-800 dark:bg-cyan-950/40 dark:text-cyan-300"
-                            >
-                                <Download className="h-3.5 w-3.5" />
-                                <span>Async CSV</span>
-                            </button>
-                        )}
+                        {renderHeaderMenu('export', t('exportMenu'), Download, [
+                            {
+                                key: 'csv',
+                                label: t('exportCsv'),
+                                href: `${baseUrl}/export.csv${typeof window !== 'undefined' ? window.location.search : ''}`,
+                            },
+                            {
+                                key: 'pdf',
+                                label: t('exportPdf'),
+                                href: `${baseUrl}/export.pdf${typeof window !== 'undefined' ? window.location.search : ''}`,
+                                newTab: true,
+                            },
+                            ...(meta.total > 1000
+                                ? [{ key: 'async', label: 'Async CSV', onSelect: () => void handleExportAsync() }]
+                                : []),
+                        ])}
                         {permissions.create && (
                             <button
                                 type="button"
@@ -1334,22 +1416,34 @@ export default function ResourceIndex({
                                     setImportMapping({});
                                     setImportOpen(true);
                                 }}
-                                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                                className={HEADER_BTN}
                             >
                                 <Upload className="h-3.5 w-3.5" />
-                                <span className="hidden sm:inline">{t('importCsv')}</span>
+                                <span>{t('importCsv')}</span>
                             </button>
                         )}
-                        {(schema.header_actions ?? []).map((act) => (
+                        {ungroupedHeaderActions.map((act) => (
                             <button
                                 key={act.name}
                                 type="button"
                                 onClick={() => handleCustomAction(act, [])}
-                                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                                className={HEADER_BTN}
                             >
                                 {tLabel(act.label)}
                             </button>
                         ))}
+                        {groupedHeaderActions.map(([groupName, acts]) =>
+                            renderHeaderMenu(
+                                `group:${groupName}`,
+                                tLabel(groupName),
+                                MoreHorizontal,
+                                acts.map((act) => ({
+                                    key: act.name,
+                                    label: tLabel(act.label),
+                                    onSelect: () => handleCustomAction(act, []),
+                                })),
+                            ),
+                        )}
                         {permissions.create &&
                             (schema.page_mode === 'page' ? (
                                 <Link
@@ -1815,7 +1909,7 @@ export default function ResourceIndex({
                                 )
                             ) : (
                             <div className="overflow-x-auto">
-                                <table className="w-full border-collapse text-start text-sm">
+                                <table className="w-full border-collapse text-start text-sm [&_th]:px-3">
                                     <thead>
                                         <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-800/50">
                                             {canReorder && <th className="w-8 px-2 py-3" />}
@@ -1863,7 +1957,7 @@ export default function ResourceIndex({
                                             )}
                                         </tr>
                                     </thead>
-                                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                                    <tbody className="[&_td]:px-3 [&_td]:py-2 [&_td]:whitespace-nowrap divide-y divide-slate-100 dark:divide-slate-800">
                                         {rows.length === 0 ? (
                                             <tr>
                                                 <td
@@ -1996,7 +2090,8 @@ export default function ResourceIndex({
                                                                 return (
                                                                     <td
                                                                         key={col.name}
-                                                                        className="px-4 py-3 font-medium text-slate-800 dark:text-slate-200"
+                                                                        title={relLabel || undefined}
+                                                                        className="max-w-[11.5rem] truncate px-4 py-3 font-medium text-slate-800 dark:text-slate-200"
                                                                     >
                                                                         {relLabel}
                                                                     </td>
@@ -2189,13 +2284,15 @@ export default function ResourceIndex({
                                                                     title={
                                                                         canInlineEditText
                                                                             ? `Click to edit ${col.label.toLowerCase()} inline`
-                                                                            : undefined
+                                                                            : val === null || val === undefined || val === ''
+                                                                              ? undefined
+                                                                              : String(val)
                                                                     }
                                                                     className={`px-4 py-3 font-medium text-slate-800 dark:text-slate-200 ${
                                                                         col.type === 'date' ||
                                                                         col.name === 'order_number'
                                                                             ? 'whitespace-nowrap font-mono text-xs'
-                                                                            : ''
+                                                                            : 'max-w-[11.5rem] truncate'
                                                                     } ${
                                                                         canInlineEditText
                                                                             ? 'cursor-text hover:bg-cyan-50/70 dark:hover:bg-slate-800'

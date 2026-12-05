@@ -873,7 +873,11 @@ export default function AdminLayout({
                                     <User className="h-4 w-4" />
                                 </Link>
                             )}
-                            {headerRight}
+                            {headerRight && (
+                                <div className="flex flex-wrap items-center gap-2 max-[1399px]:w-full max-[1399px]:justify-end">
+                                    {headerRight}
+                                </div>
+                            )}
                         </div>
                     </header>
 
