@@ -2,12 +2,13 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
-## [v0.23.0] - Unreleased
+## [v0.23.0] - 2026-12-06
 
 Asaka can serve its own screens from `/vendor/asaka/`, so an application needs neither a copy of the page files (`asaka install`) nor Node to run them. A panel without `WithBundledUI` works as before, and `asaka install` is unchanged.
 
 ### Added
 - `Panel.WithBundledUI(opts...)`. The panel's pages use Asaka's own root view and load `/vendor/asaka/asaka.js` and `asaka.css` (embedded in the module, built from `asaka/stubs`, the files `asaka install` copies), not the application's `/build/` assets. It needs `asaka.Package` (`Mount` panics).
+- With `WithBundledUI`, label translations an application added to its own `resources/js/lib/i18n.ts` do not reach the panel; give them with `WithLabelTranslations` (README).
 - `asaka.UIExtensions(entry)`: the application's own Vite entry (your `registerAsakaField` fields, widgets and pages). The page loads it after Asaka's bundle, and Asaka renders only after it ran (`window.Asaka.ready(task)` holds the first render for an extension that registers after an `await`). The entry is resolved through the application's Vite manifest; outside debug mode an entry that an existing manifest lacks stops the application at startup (`asaka.Package` returns an error naming it); with no manifest at all it logs a warning and the panel loads no extension.
 - `asaka.UIInertia(inertia.Middleware)`. The panel removes the application's `inertia.Middleware` from its routes (`Router.Without`; one in the global middleware stays and the panel's runs inside it) and runs its own, in a type of its own, built from your value: `Share`, `EncryptHistory`, `PreserveBigIntegers`, `AllErrors`, `RootID` and the rest are copied; `RootView` is Asaka's, `ErrorPage` is the new `Admin/Error` page (stubs; English, Japanese, Arabic, `dir`), and `Version` is yours (or the hash of your Vite manifest) followed by the hash of the embedded bundle, so a `go get` that brings a new bundle reloads open pages. Without `UIInertia` the defaults apply. The pages are not server-side rendered (`inertia.WithoutSSR`), and every script and stylesheet carries the request's `cspNonce` (the root view also sets it as `<meta name="csp-nonce">` for the Inertia client).
 - `window.Asaka = { React, ReactDOM, ReactDOMClient, JsxRuntime, Inertia (the whole @inertiajs/react), AdminLayout, registerAsakaField, registerAsakaWidget, registerAsakaPage, ready, __start }` from the bundle. `registerAsakaPage(name, component)` adds a page of your own (the component a Go handler renders with `inertia.Render`). With `UIExtensions` the bundle never starts by itself: the root view puts a module script that calls `window.Asaka.__start()` after the extension scripts (document order), and the first render waits for the promises given to `ready()`. Without extensions it starts at once.
