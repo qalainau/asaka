@@ -85,6 +85,24 @@ Default dialect is `asaka.DialectPostgres`. Call `panel.WithDialect(asaka.Dialec
 
 ## 2. Resource Definition
 
+### Bind to a model (v0.14+, preferred when the app has a model)
+
+```go
+&asaka.Resource{
+	Slug:  "orders",
+	Model: asaka.Model[models.Order](), // Table, key type and timestamps come from the model; omit Table
+	// Columns, Fields, Filters ... as below
+}
+```
+
+- Panel writes then go through `model.Create` / `model.Update` / `model.Delete`: the model's `Creating` / `Updating` / `Deleting` hooks run and `model.Created` / `Updated` / `Deleted` listeners fire. Put side effects (emails, slugs, search sync) in model hooks and listeners, not in `Resource.Hooks`.
+- Soft delete / restore dispatch `Updated` (they write `deleted_at`). CSV import mutes events by default (`ImportDispatchesEvents: true` to dispatch). Reordering and relation-manager writes stay plain SQL with no hooks or events.
+- UUID / ULID keys work, but then do not use `Resource.Hooks` with ids, `RowActions`, `BulkActions`, `Relations` or `ReorderColumn` (`Register` panics). The key column must be `id`.
+- Only `Fields` columns (plus the tenant column) are written. Other model columns are written as zero values on create: tag DB-defaulted columns `db:",default"`.
+- A model hook error shows above the form (422 `errors._form`); give the error `StatusCode() int` to choose another status.
+
+### Table-only resource
+
 Declare a resource with `*asaka.Resource`:
 
 ```go

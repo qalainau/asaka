@@ -16,6 +16,7 @@ Built for Go from day one — not ported from PHP abstractions. Declare a resour
 
 ## Why Asaka?
 
+- **Your model's hooks and events run when someone edits in the panel**: Bind a resource to a Laravel for Go model (`Model: asaka.Model[models.Order]()`) and every create, edit, inline edit, delete, bulk delete, soft delete and restore goes through `model.Create` / `model.Update` / `model.Delete`. Your `Creating` / `Updating` / `Deleting` hooks run and your `model.Created` / `Updated` / `Deleted` listeners fire, just as they do for writes in your own handlers. Integer, UUID and ULID primary keys work. See [Models, hooks and events](#models-hooks-and-events) for the writes that do not dispatch events.
 - **Built for Go, not ported from PHP**: No trait hierarchies, magic containers, or Livewire compatibility layers — just plain, type-safe Go structs you can read in minutes.
 - **Single static binary**: `go build` produces one binary with no PHP-FPM, Node runtime, headless Chromium, or Redis required for core features. The author runs it on a small VPS and has seen roughly 30–55 MB of idle RAM there; this is an observation, not something CI measures.
 - **Young, PostgreSQL-first**: First public release 2026-12-03. PostgreSQL is the primary target; MySQL and SQLite are **experimental** (see [Status](#status-and-tested-databases)). Includes `asaka:doctor` schema checks and the `asakatest` helpers. The Playwright E2E suite lives in the separate [asaka-demo](https://github.com/qalainau/asaka-demo) repository and is not run by this repository's CI.
@@ -80,7 +81,7 @@ func OrdersResource() *asaka.Resource {
 
 	return &asaka.Resource{
 		Slug:          "orders",
-		Table:         "orders",
+		Model:         asaka.Model[models.Order](), // the table, key and timestamps come from the model
 		Label:         "Orders",
 		SingularLabel: "Order",
 		Icon:          "shopping-cart",
@@ -109,6 +110,31 @@ func OrdersResource() *asaka.Resource {
 	}
 }
 ```
+
+## Models, hooks and events
+
+`Model: asaka.Model[models.Order]()` binds a resource to a [Laravel for Go model](https://github.com/laravel/go). The table name, primary key type and timestamps are read from the struct, so `Table` can be left out (if you set it and it differs, `Register` panics). Without `Model`, a resource keeps writing with plain SQL, exactly as before.
+
+| Panel action | With `Model` | Hook | Event |
+| --- | --- | --- | --- |
+| Create | `model.Create` | `Creating` | `model.Created` |
+| Edit, inline edit | `model.Update` (only changed columns) | `Updating` | `model.Updated` (none when nothing changed) |
+| Delete, bulk delete | `model.Delete`, one transaction for the bulk delete | `Deleting` | `model.Deleted` for each row |
+| Soft delete, restore | `model.Update` on `deleted_at` | `Updating` | `model.Updated` (not `Deleted`) |
+| Force delete | `model.Delete` | `Deleting` | `model.Deleted` |
+| CSV import (sync and async) | `model.Create` per row | `Creating` | none by default; set `ImportDispatchesEvents: true` to dispatch `Created` |
+| Drag-and-drop reordering | plain SQL | none | none |
+| Relation manager create, edit, attach | plain SQL | none | none |
+| Row and bulk actions | your own function | whatever it calls | whatever it calls |
+
+- Only the columns declared in the resource's `Fields` are written, plus the tenant column. Form values are converted to the struct's field types (`date.Date`, `numeric.Decimal`, `uuid.UUID`, `db.JSON[T]`, pointers for nullable columns); a value that does not convert is a validation error on that field.
+- Columns of the model that are not in `Fields` are written by `model.Create` as the struct's zero value (that is how the framework creates models). Tag columns that should keep their database default `db:",default"`, or make them pointers.
+- A hook that returns an error stops the write. The panel shows the error above the form (HTTP 422), unless the error has a `StatusCode() int` method, which then decides the status.
+- The tenant scope and the record lookup are one query (`model.Query[T]().WhereEq(tenantColumn, tenant).Find(ctx, id)`), so another tenant's id is a 404 on the model path too. Per-record policies run as before.
+- With `EnableActivityLog`, edits, deletes and restores write the activity log in the same transaction as the change. If your `activity_logs` table has a `changes` column (text or JSON), each entry also stores the changed columns with their old and new values (`updated_at` is left out).
+- Primary keys: integer keys work everywhere. UUID (`uuid.UUID`) and string keys (`db:",uuid"`, `db:",ulid"`) work for the list, view, create, edit, delete, bulk delete, soft delete, restore and cursor pagination. On those resources `Register` panics if you also use the `int64`-based `Hooks` (`AfterCreate`, `BeforeUpdate`, `AfterUpdate`, `BeforeDelete`, `AfterDelete`), `RowActions`, `BulkActions`, `Relations` or `ReorderColumn`; use the model's hooks and events instead.
+- The key column must be named `id` (the framework's default for the `ID` field).
+- `asaka:doctor` lists the resources without a `Model` as information, not as errors.
 
 Register resources (with optional auth guard, opt-in RBAC, SQLite dialect, and multi-tenant scoping):
 

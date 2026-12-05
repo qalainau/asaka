@@ -2,6 +2,26 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.14.0] - Unreleased
+
+Bind a resource to a Laravel for Go model, so that edits made in the panel run the app's model hooks and events. Resources without a model keep working exactly as before.
+
+### Added
+- `Resource.Model` and `asaka.Model[T]()`: create, edit, inline edit, delete, bulk delete, soft delete, restore and force delete go through `model.Create` / `model.Update` / `model.Delete`, so `Creating` / `Updating` / `Deleting` hooks run and `model.Created` / `Updated` / `Deleted` are dispatched. The table, key type and timestamps come from the model.
+- Soft delete and restore on a model resource write `deleted_at` with `model.Update`, so they dispatch `Updated`, not `Deleted`.
+- CSV import (sync and async) of a model resource creates each row with `model.Create`. Events are muted by default (hooks still run); `Resource.ImportDispatchesEvents` turns them on.
+- UUID (`uuid.UUID`) and string (`db:",uuid"`, `db:",ulid"`) primary keys on model resources, for the list, view, create, edit, delete, bulk delete, soft delete, restore and cursor pagination.
+- Activity log entries for model resources are written in the same transaction as the change, and store per-column old/new values when `activity_logs` has a `changes` column.
+- `Panel.DoctorNotes(ctx)`: resources without a model, and a missing `activity_logs.changes` column.
+- Model hook errors are shown above the form (HTTP 422, `errors._form`), unless the error has a `StatusCode() int`.
+
+### Not covered (still plain SQL, no hooks or events)
+- Drag-and-drop reordering, relation manager create / edit / attach, and resources without `Model`.
+
+### Limits
+- The model's key column must be `id`. On UUID / string-key resources, the `int64`-based `Hooks` (`AfterCreate`, `BeforeUpdate`, `AfterUpdate`, `BeforeDelete`, `AfterDelete`), `RowActions`, `BulkActions`, `Relations` and `ReorderColumn` are refused by `Register` (panic).
+- Model columns that are not in `Fields` are written as the struct's zero value on create; tag database-defaulted columns `db:",default"`.
+
 ## [v0.13.0] - Unreleased
 
 Fixes from a code review. No new features.
