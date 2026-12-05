@@ -1074,8 +1074,9 @@ func (p *Panel) handleRecordPDF(r *web.Request, res *Resource) *web.Response {
 		return web.Abort(http.StatusNotFound)
 	}
 	if !res.Policy.AllowsViewRecord(r, record) {
-		return web.Abort(http.StatusForbidden)
+		return res.denied(record)
 	}
+	res.stripPolicyColumns(record)
 
 	var pdfBytes []byte
 	if p.PDFRenderer != nil {

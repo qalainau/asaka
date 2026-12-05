@@ -288,7 +288,7 @@ func (p *Panel) authorizeRecord(r *web.Request, res *Resource, key any, allowed 
 		return web.Abort(http.StatusNotFound)
 	}
 	if !allowed(r, existing) {
-		return web.Abort(http.StatusForbidden)
+		return res.denied(existing)
 	}
 	return nil
 }
@@ -515,7 +515,7 @@ func (p *Panel) handleBulkDeleteModel(r *web.Request, res *Resource) *web.Respon
 				continue
 			}
 			if !res.Policy.AllowsDeleteRecord(r, existing) {
-				return web.Abort(http.StatusForbidden)
+				return res.denied(existing)
 			}
 			allowed = append(allowed, key)
 		}
@@ -557,6 +557,12 @@ func (p *Panel) handleRestoreModel(r *web.Request, res *Resource) *web.Response 
 		return web.Abort(http.StatusNotFound)
 	}
 
+	if res.Policy.CanUpdateRecord != nil {
+		if resp := p.authorizeRecord(r, res, key, res.Policy.AllowsUpdateRecord); resp != nil {
+			return resp
+		}
+	}
+
 	p.primeActivity(r)
 	summary := fmt.Sprintf("Restored %s #%v", res.SingularLabel, key)
 	if err := res.Model.restore(r, key, p.modelScope(r, res), p.modelAudit(res, key, "restored", summary)); err != nil {
@@ -571,6 +577,11 @@ func (p *Panel) handleForceDeleteModel(r *web.Request, res *Resource) *web.Respo
 	key, ok := res.Model.parseKey(r.PathValue("id"))
 	if !ok {
 		return web.Abort(http.StatusNotFound)
+	}
+	if res.Policy.CanDeleteRecord != nil {
+		if resp := p.authorizeRecord(r, res, key, res.Policy.AllowsDeleteRecord); resp != nil {
+			return resp
+		}
 	}
 	if res.Hooks.BeforeDelete != nil {
 		if err := res.Hooks.BeforeDelete(r, hookID(key)); err != nil {

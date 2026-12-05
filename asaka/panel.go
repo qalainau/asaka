@@ -454,6 +454,7 @@ func (p *Panel) mount(route *routing.Router) {
 		panic(err.Error())
 	}
 	p.checkModelTenants()
+	p.checkModelPolicies()
 	if err := p.systemPagesError(); err != nil {
 		panic(err.Error())
 	}

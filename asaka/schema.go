@@ -23,6 +23,9 @@ type Policy struct {
 	CanViewRecord   func(*web.Request, map[string]any) bool
 	CanUpdateRecord func(*web.Request, map[string]any) bool
 	CanDeleteRecord func(*web.Request, map[string]any) bool
+
+	// model is set by ModelPolicy.
+	model *modelPolicyInfo
 }
 
 func (p Policy) AllowsView(r *web.Request) bool {

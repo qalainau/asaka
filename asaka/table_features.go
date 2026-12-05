@@ -168,6 +168,18 @@ func (p *Panel) handleReorder(r *web.Request, res *Resource) *web.Response {
 		return web.JSON(map[string]any{"error": "too many ids (max 500)"}).WithStatus(http.StatusBadRequest)
 	}
 
+	if res.Policy.CanUpdateRecord != nil {
+		for _, id := range body.IDs {
+			record, err := p.fetchRecordByID(r, res, id, false)
+			if err != nil {
+				return web.Fail(err)
+			}
+			if record != nil && !res.Policy.AllowsUpdateRecord(r, record) {
+				return res.denied(record)
+			}
+		}
+	}
+
 	conn := db.From(r)
 	tx, err := conn.Begin(r)
 	if err != nil {

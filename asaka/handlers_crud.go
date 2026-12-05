@@ -519,20 +519,27 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 		}
 	}
 
-	if action.Authorize != nil {
-		if isHeader {
-			if !action.Authorize(r, nil) {
-				return web.Abort(http.StatusForbidden)
+	if isHeader {
+		if action.Authorize != nil && !action.Authorize(r, nil) {
+			return web.Abort(http.StatusForbidden)
+		}
+	} else if action.Authorize != nil || res.Policy.CanUpdateRecord != nil {
+		// Running an action changes the records, so the user needs the update
+		// of each one; one refusal stops the whole action.
+		for _, id := range ids {
+			record, err := p.fetchRecordByID(r, res, id, false)
+			if err != nil {
+				return web.Fail(err)
 			}
-		} else {
-			for _, id := range ids {
-				record, err := p.fetchRecordByID(r, res, id, false)
-				if err != nil {
-					return web.Fail(err)
-				}
-				if record != nil && !action.Authorize(r, record) {
-					return web.Abort(http.StatusForbidden)
-				}
+			if record == nil {
+				continue
+			}
+			if res.Policy.CanUpdateRecord != nil && !res.Policy.AllowsUpdateRecord(r, record) {
+				return res.denied(record)
+			}
+			res.stripPolicyColumns(record)
+			if action.Authorize != nil && !action.Authorize(r, record) {
+				return web.Abort(http.StatusForbidden)
 			}
 		}
 	}
@@ -589,8 +596,9 @@ func (p *Panel) handleResumeAction(r *web.Request, res *Resource, action *Action
 		return web.Abort(http.StatusNotFound)
 	}
 	if !res.Policy.AllowsUpdateRecord(r, record) {
-		return web.Abort(http.StatusForbidden)
+		return res.denied(record)
 	}
+	res.stripPolicyColumns(record)
 	if action.Visible != nil && !action.Visible(record) {
 		return web.Abort(http.StatusForbidden)
 	}

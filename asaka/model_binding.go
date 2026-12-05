@@ -28,6 +28,7 @@ type ModelBinding interface {
 	integerKey() bool
 	hasTimestamps() bool
 	hasColumn(column string) bool
+	modelType() reflect.Type
 	parseKey(raw string) (any, bool)
 	create(ctx context.Context, values map[string]any, audit createAuditFunc) (key any, fieldErrs map[string]string, err error)
 	update(ctx context.Context, key any, values map[string]any, scope recordScope, audit auditFunc) (fieldErrs map[string]string, err error)
@@ -123,6 +124,7 @@ func (b *binding[T]) keyColumn() string       { return b.keyCol }
 func (b *binding[T]) integerKey() bool        { return b.integer }
 func (b *binding[T]) hasTimestamps() bool     { return b.timestamps }
 func (b *binding[T]) hasColumn(c string) bool { _, ok := b.columns[c]; return ok }
+func (b *binding[T]) modelType() reflect.Type { return reflect.TypeFor[T]() }
 
 // parseKey converts the {id} of a URL into the type of the model's key. An
 // integer key becomes an int64; any other key is parsed into the key's own
@@ -227,6 +229,114 @@ func (b *binding[T]) create(ctx context.Context, values map[string]any, audit cr
 		return nil, nil, err
 	}
 	return b.keyOf(&m), nil, nil
+}
+
+// fromRow builds a *T for a ModelPolicy from the values that the database
+// returned, without a query. They are the raw values of the scan, under the
+// aliases of cols (the model's sorted columns), not the display values of a
+// list. A column that the row lacks is an error: a zero field would be read by
+// a policy as a fact.
+func (b *binding[T]) fromRow(ctx context.Context, row map[string]any, cols []string) (*T, error) {
+	var m T
+	root := reflect.ValueOf(&m).Elem()
+	for i, col := range cols {
+		raw, ok := row[policyColumnAlias(i)]
+		if !ok {
+			return nil, fmt.Errorf("the row has no column %q", col)
+		}
+		field, err := fieldByIndexAlloc(root, b.columns[col])
+		if err == nil {
+			err = fillRaw(ctx, field, raw)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("column %q: %w", col, err)
+		}
+	}
+	return &m, nil
+}
+
+// fillRaw puts a value as the database driver returned it into field, as the
+// framework's own queries do: a column that is a sql.Scanner (db.JSON, uuid,
+// decimals) scans it, an encrypted one is decrypted with the application's
+// encrypter, and a pointer is allocated for any value but NULL (so "" stays "").
+func fillRaw(ctx context.Context, field reflect.Value, raw any) error {
+	t := field.Type()
+	if raw == nil {
+		field.SetZero()
+		return nil
+	}
+	if t.Kind() == reflect.Pointer {
+		p := reflect.New(t.Elem())
+		if err := fillRaw(ctx, p.Elem(), raw); err != nil {
+			return err
+		}
+		field.Set(p)
+		return nil
+	}
+	if reflect.PointerTo(t).Implements(encryptedType) {
+		var payload string
+		switch v := raw.(type) {
+		case string:
+			payload = v
+		case []byte:
+			payload = string(v)
+		default:
+			return fmt.Errorf("an encrypted column holds text, not %T", raw)
+		}
+		enc, err := crypt.From(ctx)
+		if err != nil {
+			return err
+		}
+		return field.Addr().Interface().(interface {
+			Decrypt(*crypt.Encrypter, string) error
+		}).Decrypt(enc, payload)
+	}
+	rv := reflect.ValueOf(raw)
+	if rv.Type().AssignableTo(t) {
+		field.Set(rv)
+		return nil
+	}
+	if reflect.PointerTo(t).Implements(scannerType) {
+		return field.Addr().Interface().(sql.Scanner).Scan(raw)
+	}
+	switch t.Kind() {
+	case reflect.Bool:
+		switch v := raw.(type) {
+		case int64:
+			field.SetBool(v != 0)
+			return nil
+		case int:
+			field.SetBool(v != 0)
+			return nil
+		}
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+		switch rv.Kind() {
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+			reflect.Float32, reflect.Float64:
+			field.Set(rv.Convert(t))
+			return nil
+		}
+	case reflect.String:
+		if b, ok := raw.([]byte); ok {
+			field.SetString(string(b))
+			return nil
+		}
+	case reflect.Slice:
+		if t.Elem().Kind() == reflect.Uint8 {
+			switch v := raw.(type) {
+			case string:
+				field.SetBytes([]byte(v))
+				return nil
+			}
+		}
+	}
+	if b, ok := raw.([]byte); ok {
+		raw = string(b)
+	}
+	return fill(field, raw)
 }
 
 // typedValues converts form values into values of the model's field types.

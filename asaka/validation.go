@@ -610,6 +610,11 @@ func queryRowsAsMaps(ctx context.Context, conn *db.DB, query string, args ...any
 		}
 		m := make(map[string]any, len(colNames))
 		for i, name := range colNames {
+			if strings.HasPrefix(name, policyAlias) {
+				// A ModelPolicy builds its model from the values as scanned.
+				m[name] = rawVals[i]
+				continue
+			}
 			switch v := rawVals[i].(type) {
 			case []byte:
 				trimmed := bytes.TrimSpace(v)

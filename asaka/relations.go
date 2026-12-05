@@ -42,6 +42,30 @@ func (p *Panel) verifyParentTenant(r *web.Request, conn *db.DB, res *Resource, p
 	return exists
 }
 
+// authorizeParent applies the record policy of the Resource to the parent of a
+// relation manager: the view of the record for a read, its update for a write.
+// A tenant check has already said that the parent exists.
+func (p *Panel) authorizeParent(r *web.Request, res *Resource, parentID int64, write bool) *web.Response {
+	has, allows := res.Policy.CanViewRecord != nil, res.Policy.AllowsViewRecord
+	if write {
+		has, allows = res.Policy.CanUpdateRecord != nil, res.Policy.AllowsUpdateRecord
+	}
+	if !has {
+		return nil
+	}
+	record, err := p.fetchRecordByID(r, res, parentID, false)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if record == nil {
+		return web.Abort(http.StatusNotFound)
+	}
+	if !allows(r, record) {
+		return res.denied(record)
+	}
+	return nil
+}
+
 // handleRelatedList lists related records (supports has_many, has_one, belongs_to_many, search, and pagination).
 func (p *Panel) handleRelatedList(r *web.Request, res *Resource) *web.Response {
 	if !res.Policy.AllowsView(r) {
@@ -61,6 +85,9 @@ func (p *Panel) handleRelatedList(r *web.Request, res *Resource) *web.Response {
 	conn := db.From(r)
 	if !p.verifyParentTenant(r, conn, res, id) {
 		return web.Abort(http.StatusNotFound)
+	}
+	if resp := p.authorizeParent(r, res, id, false); resp != nil {
+		return resp
 	}
 
 	if rel.Type == "belongs_to_many" && rel.PivotTable != "" {
@@ -207,6 +234,9 @@ func (p *Panel) handleRelatedCreate(r *web.Request, res *Resource) *web.Response
 	if !p.verifyParentTenant(r, conn, res, parentID) {
 		return web.Abort(http.StatusNotFound)
 	}
+	if resp := p.authorizeParent(r, res, parentID, true); resp != nil {
+		return resp
+	}
 
 	payload, err := readJSONBody(r)
 	if err != nil {
@@ -277,6 +307,9 @@ func (p *Panel) handleRelatedUpdate(r *web.Request, res *Resource) *web.Response
 	if !p.verifyParentTenant(r, conn, res, parentID) {
 		return web.Abort(http.StatusNotFound)
 	}
+	if resp := p.authorizeParent(r, res, parentID, true); resp != nil {
+		return resp
+	}
 
 	payload, err := readJSONBody(r)
 	if err != nil {
@@ -338,6 +371,9 @@ func (p *Panel) handleRelatedDestroy(r *web.Request, res *Resource) *web.Respons
 	if !p.verifyParentTenant(r, conn, res, parentID) {
 		return web.Abort(http.StatusNotFound)
 	}
+	if resp := p.authorizeParent(r, res, parentID, true); resp != nil {
+		return resp
+	}
 
 	whereParts := []string{`"id" = $1`, fmt.Sprintf(`"%s" = $2`, rel.ForeignKey)}
 	args := []any{childID, parentID}
@@ -368,6 +404,9 @@ func (p *Panel) handleRelatedAttach(r *web.Request, res *Resource) *web.Response
 	conn := db.From(r)
 	if !p.verifyParentTenant(r, conn, res, parentID) {
 		return web.Abort(http.StatusNotFound)
+	}
+	if resp := p.authorizeParent(r, res, parentID, true); resp != nil {
+		return resp
 	}
 
 	var body struct {
@@ -425,6 +464,9 @@ func (p *Panel) handleRelatedDetach(r *web.Request, res *Resource) *web.Response
 	conn := db.From(r)
 	if !p.verifyParentTenant(r, conn, res, parentID) {
 		return web.Abort(http.StatusNotFound)
+	}
+	if resp := p.authorizeParent(r, res, parentID, true); resp != nil {
+		return resp
 	}
 
 	sqlStr := fmt.Sprintf(

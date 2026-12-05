@@ -248,7 +248,7 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		}
 	}
 
-	selectCols := res.selectColumnsAliased(joins)
+	selectCols := res.selectColumnsForPolicy(joins)
 	sortExpr := fmt.Sprintf(`base."%s"`, validSort)
 	orderExpr := fmt.Sprintf(`base."%s" %s, base."id" DESC`, validSort, strings.ToUpper(sortDir))
 	if rj, ok := joinMap[validSort]; ok {
@@ -397,6 +397,7 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		if idVal, ok := row["id"]; ok {
 			recordMeta[fmt.Sprint(idVal)] = res.evaluateRecordMeta(r, row)
 		}
+		res.stripPolicyColumns(row)
 	}
 
 	var relationOptions map[string][]Option

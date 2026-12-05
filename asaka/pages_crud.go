@@ -16,7 +16,7 @@ func (p *Panel) fetchRecordByID(r *web.Request, res *Resource, id any, includeTr
 	conn := db.From(r)
 	joins, _ := res.relationJoins()
 	joinSQL := buildJoinSQL(joins)
-	selectCols := res.selectColumnsAliased(joins)
+	selectCols := res.selectColumnsForPolicy(joins)
 
 	whereParts := []string{`base."id" = $1`}
 	args := []any{sqlKey(id)}
@@ -110,6 +110,8 @@ func (res *Resource) evaluateRecordMeta(r *web.Request, record map[string]any) m
 		"can_update": res.Policy.AllowsUpdateRecord(r, record),
 		"can_delete": res.Policy.AllowsDeleteRecord(r, record),
 	}
+	// The callbacks below get the row as the Resource shows it.
+	record = res.withoutPolicyColumns(record)
 	if len(res.RowActions) > 0 {
 		actMeta := make(map[string]map[string]any, len(res.RowActions))
 		for _, a := range res.RowActions {
@@ -150,11 +152,12 @@ func (res *Resource) evaluateRecordPageMeta(r *web.Request, record map[string]an
 			continue
 		}
 		// The press cannot find a trashed record, so there is nothing to ask.
+		shown := res.withoutPolicyColumns(record)
 		visible := !trashed && res.Policy.AllowsUpdateRecord(r, record) &&
-			(a.Visible == nil || a.Visible(record)) &&
-			(a.Authorize == nil || a.Authorize(r, record))
+			(a.Visible == nil || a.Visible(shown)) &&
+			(a.Authorize == nil || a.Authorize(r, shown))
 		if visible {
-			waiting, err := a.resume.waiting(r, record)
+			waiting, err := a.resume.waiting(r, shown)
 			visible = err == nil && waiting
 		}
 		actions[a.Name]["visible"] = visible
@@ -208,13 +211,14 @@ func (p *Panel) handleViewPage(r *web.Request, res *Resource) *web.Response {
 		return web.Abort(http.StatusNotFound)
 	}
 	if !res.Policy.AllowsViewRecord(r, record) {
-		return web.Abort(http.StatusForbidden)
+		return res.denied(record)
 	}
 
 	props := p.sharedPageProps(r)
 	props["resource"] = res.toSchema()
-	props["record"] = record
 	props["record_meta"] = res.evaluateRecordPageMeta(r, record, p.recordTrashed(r, res, record))
+	res.stripPolicyColumns(record)
+	props["record"] = record
 	props["header_widgets"] = resolveWidgets(r, res.HeaderWidgets, nil)
 	props["footer_widgets"] = resolveWidgets(r, res.FooterWidgets, nil)
 	return inertia.Render("Admin/ResourceView", inertia.Props(props))
@@ -236,8 +240,12 @@ func (p *Panel) handleEditPage(r *web.Request, res *Resource) *web.Response {
 		return web.Abort(http.StatusNotFound)
 	}
 	if !res.Policy.AllowsUpdateRecord(r, record) {
-		return web.Abort(http.StatusForbidden)
+		return res.denied(record)
 	}
+	// The meta says what the user may do with the record as stored, not with
+	// what BeforeFill made of it for the form.
+	meta := res.evaluateRecordPageMeta(r, record, p.recordTrashed(r, res, record))
+	res.stripPolicyColumns(record)
 	if res.Hooks.BeforeFill != nil {
 		record = res.Hooks.BeforeFill(r, record)
 	}
@@ -247,8 +255,8 @@ func (p *Panel) handleEditPage(r *web.Request, res *Resource) *web.Response {
 
 	props := p.sharedPageProps(r)
 	props["resource"] = res.toSchema()
+	props["record_meta"] = meta
 	props["record"] = record
-	props["record_meta"] = res.evaluateRecordPageMeta(r, record, p.recordTrashed(r, res, record))
 	props["relation_options"] = relationOptions
 	props["header_widgets"] = resolveWidgets(r, res.HeaderWidgets, nil)
 	props["footer_widgets"] = resolveWidgets(r, res.FooterWidgets, nil)
