@@ -2346,7 +2346,7 @@ export default function ResourceIndex({
                                                                                     : ''
                                                                             }
                                                                         >
-                                                                            {String(val ?? '')}
+                                                                            {typeof val === 'object' && val !== null ? JSON.stringify(val) : String(val ?? '')}
                                                                         </span>
                                                                     )}
                                                                 </td>
