@@ -77,3 +77,64 @@ func TestPanelStepWithMountKeepsTheOlderForm(t *testing.T) {
 		t.Errorf("--mount step mentions the package:\n%s", got)
 	}
 }
+
+func TestInstallExtensionsWritesTheViteAdapterAndTheStub(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	if err := runInstall([]string{"--extensions"}); err != nil {
+		t.Fatal(err)
+	}
+	adapter, err := os.ReadFile("vite.asaka.ts")
+	if err != nil {
+		t.Fatalf("vite.asaka.ts: %v", err)
+	}
+	for _, want := range []string{"window.Asaka", "react/jsx-runtime", "asaka-extensions"} {
+		if !strings.Contains(string(adapter), want) {
+			t.Errorf("vite.asaka.ts lacks %q", want)
+		}
+	}
+	stub, err := os.ReadFile(filepath.Join("resources", "js", "asaka-extensions.ts"))
+	if err != nil {
+		t.Fatalf("asaka-extensions.ts: %v", err)
+	}
+	if !strings.Contains(string(stub), "registerAsakaField") {
+		t.Errorf("the stub shows no registerAsakaField:\n%s", stub)
+	}
+	// The bundled UI has the pages: nothing is copied into resources/js/pages.
+	if _, err := os.Stat(filepath.Join("resources", "js", "pages")); err == nil {
+		t.Error("--extensions copied the UI pages")
+	}
+
+	// Files that the application has changed stay, unless --force.
+	if err := os.WriteFile("vite.asaka.ts", []byte("// mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runInstall([]string{"--extensions"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile("vite.asaka.ts"); string(got) != "// mine\n" {
+		t.Errorf("vite.asaka.ts was overwritten without --force: %s", got)
+	}
+	if err := runInstall([]string{"--extensions", "--force"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile("vite.asaka.ts"); !strings.Contains(string(got), "window.Asaka") {
+		t.Errorf("--force did not rewrite vite.asaka.ts: %s", got)
+	}
+}
+
+func TestInstallWithoutExtensionsDoesNotWriteThem(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	if err := runInstall(nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"vite.asaka.ts", filepath.Join("resources", "js", "asaka-extensions.ts")} {
+		if _, err := os.Stat(path); err == nil {
+			t.Errorf("a default install wrote %s", path)
+		}
+	}
+	if _, err := os.Stat(filepath.Join("resources", "js", "pages", "Admin", "Dashboard.tsx")); err != nil {
+		t.Errorf("a default install lacks the UI pages: %v", err)
+	}
+}

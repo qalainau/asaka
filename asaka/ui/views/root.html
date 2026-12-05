@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="{{with .Data.lang}}{{.}}{{else}}en{{end}}"{{with .Data.dir}} dir="{{.}}"{{end}}>
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        {{with cspNonce}}<meta name="csp-nonce" content="{{.}}">
+        {{end}}<link rel="icon" href="/favicon.ico">
+        <link rel="preconnect" href="https://fonts.bunny.net">
+        <link rel="stylesheet" href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600|instrument-serif:400,400i">
+        <script nonce="{{cspNonce}}">
+            (function () {
+                try {
+                    var html = document.documentElement, store = window.localStorage;
+                    if (store.getItem('asaka_theme') === 'dark') html.classList.add('dark');
+                    var lang = (store.getItem('asaka_lang') || '').trim().toLowerCase();
+                    if (lang) html.lang = lang;
+                    var dir = store.getItem('asaka_dir');
+                    if (dir === 'ltr' || dir === 'rtl') html.dir = dir;
+                    else if (/^(ar|he|fa|ur)(-|$)/.test(lang)) html.dir = 'rtl';
+                } catch (e) {}
+            })();
+        </script>
+        <link rel="stylesheet" href="{{vendorAsset "asaka" "asaka.css"}}" nonce="{{cspNonce}}">
+        <script type="module" src="{{vendorAsset "asaka" "asaka.js"}}" nonce="{{cspNonce}}"></script>
+        {{with .Data.extensions}}<meta name="asaka-extensions" content="1">
+        {{viteReactRefresh}}
+        {{vite .}}
+        <script type="module" nonce="{{cspNonce}}">window.Asaka.__start();</script>
+        {{end}}{{.Head}}
+    </head>
+    <body class="antialiased">
+        {{.Body}}
+    </body>
+</html>

@@ -67,6 +67,8 @@ Usage:
 Commands:
   install [--mount]                            Copy Asaka Core React/TypeScript UI files into resources/js/
                                                (--mount: print the older routes/web.go Mount setup, not the package setup)
+  install --extensions                         For Panel.WithBundledUI: write vite.asaka.ts and
+                                               resources/js/asaka-extensions.ts (copies no UI files)
   make:resource <Name> [--from-db] [--table=...] [--dsn=...] [--dir=admin]
                                                Generate a new asaka.Resource Go file (optionally from PostgreSQL)
   make:page <Name>                             Generate a new custom asaka.Page Go file
@@ -87,12 +89,18 @@ func runInstall(args []string) error {
 	fsFlags.BoolVar(&force, "f", false, "overwrite existing files (shorthand)")
 	var mount bool
 	fsFlags.BoolVar(&mount, "mount", false, "print the older Mount setup (routes/web.go) instead of the package setup")
+	var extensions bool
+	fsFlags.BoolVar(&extensions, "extensions", false, "write vite.asaka.ts and resources/js/asaka-extensions.ts for Panel.WithBundledUI, and copy no UI files")
 
 	if err := fsFlags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return err
+	}
+
+	if extensions {
+		return installExtensions(force)
 	}
 
 	var created, updated, skipped int

@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/console"
 	"go.laravel.com/db"
+	"go.laravel.com/inertia"
 	"go.laravel.com/routing"
 	"go.laravel.com/schedule"
 )
@@ -25,7 +26,9 @@ import (
 // roles, the activity log) and the asaka:doctor command. Register returns an
 // error, and the application does not start, for a panel with no access
 // control, a prefix that two panels share, or a Model the panel cannot serve.
-// Panel.Mount still works for an application that mounts its panels itself.
+// A panel with WithBundledUI also gets Asaka's own UI bundle, served at
+// /vendor/asaka/. Panel.Mount still works for an application that mounts its
+// panels itself.
 func Package(panels ...*Panel) laravel.Package {
 	return &asakaPackage{panels: slices.Clone(panels)}
 }
@@ -38,13 +41,25 @@ type asakaPackage struct {
 // and the doctor command. It changes nothing in the panels, so it gives the
 // same result however often it is called.
 func (a *asakaPackage) Register(app *laravel.Registrar) error {
-	if err := errors.Join(a.validate(), a.uploadDiskError(app.Config())); err != nil {
+	if err := errors.Join(a.validate(), a.uploadDiskError(app.Config()), a.extensionsError(app.Config())); err != nil {
 		return err
 	}
-	queued := false
+	queued, bundled := false, false
 	for _, p := range a.panels {
-		app.Web(func(route *routing.Router, _ *config.Config) { p.mount(route) })
+		app.Web(func(route *routing.Router, _ *config.Config) {
+			if p.bundledUI != nil {
+				// The application's inertia.Middleware has the one root view of the application.
+				route = route.Without(inertia.Middleware{}).Middleware(p.bundledUI.middleware(p)...)
+			}
+			p.mount(route)
+		})
 		queued = queued || (p != nil && p.queuedCSV)
+		bundled = bundled || (p != nil && p.bundledUI != nil)
+	}
+	if bundled {
+		if err := registerBundledUI(app); err != nil {
+			return err
+		}
 	}
 	if queued {
 		// The queued CSV jobs find their panel and Resource through the package.
@@ -137,6 +152,18 @@ func (a *asakaPackage) uploadDiskError(cfg *config.Config) error {
 		}
 		if _, err := uploadDiskPolicy(cfg, p.uploadDisk); err != nil {
 			errs = append(errs, fmt.Errorf("panel %q: %w", p.Prefix, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// extensionsError reports the panels whose UIExtensions entry is not in the
+// application's Vite build.
+func (a *asakaPackage) extensionsError(cfg *config.Config) error {
+	var errs []error
+	for _, p := range a.panels {
+		if p != nil {
+			errs = append(errs, p.extensionsError(cfg))
 		}
 	}
 	return errors.Join(errs...)

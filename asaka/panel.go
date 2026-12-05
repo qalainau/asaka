@@ -70,6 +70,7 @@ type Panel struct {
 	changesColumn         bool
 	jobs                  *JobRunner
 	systemPages           *SystemPages
+	bundledUI             *bundledUI
 }
 
 const defaultQueryTimeout = 10 * time.Second
@@ -445,6 +446,9 @@ func (p *Panel) accessControlError() error {
 func (p *Panel) Mount(route *routing.Router) {
 	if p.queuedCSV {
 		panic("asaka: WithQueuedCSV needs asaka.Package: list asaka.Package(panel) in laravel.Options.Packages so that the queued import and export jobs are registered")
+	}
+	if p.bundledUI != nil {
+		panic("asaka: WithBundledUI needs asaka.Package: list asaka.Package(panel) in laravel.Options.Packages so that Asaka's UI bundle is served at /vendor/asaka/")
 	}
 	p.mount(route)
 }
