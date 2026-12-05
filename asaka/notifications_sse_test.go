@@ -81,16 +81,14 @@ func TestNotificationHubBroadcast(t *testing.T) {
 		}
 	}
 
-	// Wildcard subscriber ("") also receives targeted notifications.
+	// A wildcard subscriber ("": a panel with no NotificationRecipient) gets
+	// broadcasts only, like the list API; it never sees a targeted notification.
 	hub.publish("user-1", Notification{Title: "Targeted"})
 
 	select {
 	case got := <-chAll:
-		if got.Title != "Targeted" {
-			t.Fatalf("wildcard subscriber got %q, want %q", got.Title, "Targeted")
-		}
-	case <-time.After(time.Second):
-		t.Fatal("wildcard subscriber timed out waiting for targeted notification")
+		t.Fatalf("wildcard subscriber received the targeted notification %+v", got)
+	default:
 	}
 
 	// Drain user-1 and ensure user-2 did not receive it.

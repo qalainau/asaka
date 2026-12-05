@@ -958,10 +958,30 @@ func TestModelMountAllowsSkipTenantWithoutTheColumn(t *testing.T) {
 
 func TestDoctorNotesTellWhatModelBindingSkips(t *testing.T) {
 	e := mbSetup(t, func(p *asaka.Panel) {
+		p.NotificationRecipient = func(*web.Request) string { return "7" }
 		p.Register(&asaka.Resource{Slug: "plain", Table: "mb_notes"})
 	})
 	notes := e.panel.DoctorNotes(e.ctx)
 	if len(notes) != 1 || !strings.Contains(notes[0], "plain") || !strings.Contains(notes[0], "model hooks and events") {
 		t.Fatalf("notes = %v", notes)
+	}
+}
+
+func TestDoctorNotesTellWhenNoNotificationRecipientHidesBellMessages(t *testing.T) {
+	e := mbSetup(t)
+	var found string
+	for _, n := range e.panel.DoctorNotes(e.ctx) {
+		if strings.Contains(n, "NotificationRecipient") {
+			found = n
+		}
+	}
+	if !strings.Contains(found, "asaka.Bell") {
+		t.Fatalf("notes = %v, want one about NotificationRecipient and asaka.Bell", e.panel.DoctorNotes(e.ctx))
+	}
+	e.panel.NotificationRecipient = func(*web.Request) string { return "7" }
+	for _, n := range e.panel.DoctorNotes(e.ctx) {
+		if strings.Contains(n, "NotificationRecipient") {
+			t.Fatalf("note %q although the panel has a NotificationRecipient", n)
+		}
 	}
 }

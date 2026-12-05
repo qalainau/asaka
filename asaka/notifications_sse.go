@@ -53,7 +53,7 @@ func (h *notificationHub) publish(recipient string, n Notification) {
 	defer h.mu.RUnlock()
 
 	for ch, subRecipient := range h.subscribers {
-		if recipient == "" || subRecipient == "" || subRecipient == recipient {
+		if recipient == "" || subRecipient == recipient {
 			select {
 			case ch <- n:
 			default:

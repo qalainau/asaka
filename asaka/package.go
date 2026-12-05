@@ -56,6 +56,7 @@ func (a *asakaPackage) Register(app *laravel.Registrar) error {
 			}).Daily()
 		})
 	}
+	app.NotificationChannels(bellChannel)
 	app.Migrations(packageMigrations()...)
 	app.Commands(&doctorCommand{panels: a.panels})
 	return nil

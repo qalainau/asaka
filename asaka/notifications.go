@@ -3,6 +3,7 @@ package asaka
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"sync"
@@ -195,6 +196,11 @@ func (n *Notification) SendToDatabase(ctx context.Context, recipientID string) e
 	if conn == nil {
 		return nil
 	}
+	// MySQL commits the open transaction when it runs DDL, so inside one the
+	// table is never made here: it comes from the package migration.
+	if db.InTransaction(ctx) && !notificationsTableExists(ctx, conn, dialectOf(conn)) {
+		return errors.New("asaka: asaka_notifications does not exist and cannot be created inside a transaction; run `laravel migrate` (asaka.Package adds its migration)")
+	}
 	if err := ensureNotificationsTable(ctx, conn); err != nil {
 		return err
 	}
@@ -217,8 +223,12 @@ func (n *Notification) SendToDatabase(ctx context.Context, recipientID string) e
 	if published.CreatedAt == "" {
 		published.CreatedAt = now.Format("2006-01-02 15:04")
 	}
-	defaultNotificationHub.publish(recipientID, published)
-	return nil
+	// A rolled-back notification must not reach a toast: wait for the commit
+	// (outside a transaction this runs at once).
+	return db.AfterCommit(ctx, func(context.Context) error {
+		defaultNotificationHub.publish(recipientID, published)
+		return nil
+	})
 }
 
 func (p *Panel) popSessionNotifications(r *web.Request) []Notification {

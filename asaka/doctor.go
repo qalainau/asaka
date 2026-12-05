@@ -320,7 +320,11 @@ func (p *Panel) DoctorNotes(ctx context.Context) []string {
 			}
 		}()
 	}
-	return modelNotes(p, logs, changes)
+	notes := modelNotes(p, logs, changes)
+	if p.NotificationRecipient == nil {
+		notes = append(notes, "panel has no NotificationRecipient (WithNotificationRecipient), so its bell shows only notifications for everyone; asaka.Bell messages sent to a user will not show there")
+	}
+	return notes
 }
 
 func modelNotes(p *Panel, activityLogs, hasChanges bool) []string {
