@@ -28,6 +28,10 @@ Fixes from a code review. No new features.
 - Data race in `JobRunner.Start` returning the snapshot after the goroutine started.
 
 ### Changed
+- Resource list: built-in Export CSV / PDF / Async CSV sit in one "Export" menu, header actions with `WithGroup(...)` render as a dropdown (like row actions already did), and on narrow screens page actions move to their own row. Text and relation cells stay on one line (truncated, full text in `title`), so the table fits at 1280px without horizontal scroll.
+- Forms rendered without explicit `t`/`tLabel` props (custom pages, create/edit, relation managers, action modals) now use the active locale instead of showing raw keys such as `repeaterSubtotal`.
+- Dashboard: `Widget.AtBottom()` places a widget after the others; the stats grid uses as many columns as it has cards (up to 4) instead of leaving gaps.
+- `Panel.PanelMeta(r)` is exported for custom handlers that render the Core `AdminLayout`.
 - README states what is tested: first public release 2026-12-03, PostgreSQL first, MySQL and SQLite experimental with a list of untested features, measured coverage, and where the benchmark numbers came from.
 
 ## [v0.12.0] - 2026-12-05
