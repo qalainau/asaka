@@ -252,7 +252,7 @@ func TestPanelPDFRoutesNoServeMuxConflictAndCustomRenderer(t *testing.T) {
 
 	// Verify mounting routes does not panic with Go 1.22+ net/http.ServeMux conflicts
 	router := routing.New()
-	p.Mount(router)
+	p.WithoutAuth().Mount(router)
 
 	hasExportPDF := false
 	hasRecordPDF := false

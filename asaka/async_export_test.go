@@ -74,7 +74,7 @@ func TestAsyncExportRouteMounting(t *testing.T) {
 	)
 
 	router := routing.New()
-	panel.Mount(router)
+	panel.WithoutAuth().Mount(router)
 
 	// Calling Handler() compiles all routes into Go's ServeMux and reports any conflict.
 	h, err := router.Handler()

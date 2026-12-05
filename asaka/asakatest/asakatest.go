@@ -25,8 +25,12 @@ type Harness struct {
 }
 
 // New mounts panel onto an isolated router with an in-memory session store and verifies all routes compile cleanly.
+// If the panel has no Guard and no enabled Auth, New calls WithoutAuth on it so tests can mount it without access control.
 func New(t *testing.T, panel *asaka.Panel) *Harness {
 	t.Helper()
+	if panel.Guard == nil && (panel.Auth == nil || !panel.Auth.Enabled) {
+		panel.WithoutAuth()
+	}
 	r := routing.New()
 	panel.Mount(r)
 	h, err := r.Handler()

@@ -43,6 +43,7 @@ type Panel struct {
 	DashboardPollSec      int
 	SiblingPanels         []PanelLink
 	Guard                 func(*web.Request) *web.Response
+	anonymous             bool
 	Auth                  *AuthConfig
 	Tenancy               *TenantConfig
 	TenantColumn          string
@@ -220,6 +221,14 @@ func (p *Panel) WithAuth(cfg AuthConfig) *Panel {
 	return p
 }
 
+// WithoutAuth lets Mount succeed with no Guard and no Auth. Every route (CRUD,
+// import, bulk delete, uploads, backup) becomes public, so use it for demos and
+// local development only.
+func (p *Panel) WithoutAuth() *Panel {
+	p.anonymous = true
+	return p
+}
+
 func (p *Panel) WithTenancy(tenantCol string, cfg TenantConfig) *Panel {
 	p.TenantColumn = tenantCol
 	p.Tenancy = &cfg
@@ -360,7 +369,11 @@ func (p *Panel) WithGuard(next func(*web.Request) *web.Response) func(*web.Reque
 
 // Mount wires dashboard, auth, notifications, tenancy, global search, custom pages,
 // and full CRUD + action + relation + reactivity routes for every resource.
+// It panics if the panel has no Guard, no enabled Auth and WithoutAuth was not called.
 func (p *Panel) Mount(route *routing.Router) {
+	if p.Guard == nil && !(p.Auth != nil && p.Auth.Enabled) && !p.anonymous {
+		panic(fmt.Sprintf("asaka: panel %q has no access control; call WithAuthGuard(...) or WithAuth(...), or WithoutAuth() to mount it publicly on purpose", p.Prefix))
+	}
 	// Built-in Auth routes (unauthenticated login/register)
 	if p.Auth != nil && p.Auth.Enabled {
 		route.Get(p.Prefix+"/login", func(r *web.Request) *web.Response { return p.handleLoginPage(r) })
