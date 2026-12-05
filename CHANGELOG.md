@@ -2,6 +2,21 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.16.0] - Unreleased
+
+An approve button that resumes a Laravel for Go workflow.
+
+### Added
+- `asaka.ResumeAction(name, label, token, value)`: a row action that calls `workflow.Resume` with a token built on the server from the record. It shows on the record's View and Edit pages only while a run waits for that token (`workflow.WaitingFor`), never on the list. Pressing it loads the record scoped by tenant, checks `AllowsUpdateRecord`, the action's `Authorize` and that the run still waits, then resumes it and writes `action:<name>` to the activity log.
+- `Action.OnRecordPage` / `ShowOnRecordPage()`: show a row action on the View and Edit pages. Only actions that set it appear there.
+- `Action.Authorize` / `WithAuthorize(...)`: who may run an action, for every action. A row action is hidden on records it refuses, and running it on any refused record is a 403; a header action gets `record == nil`. Only actions that set it change.
+- `asaka.RecordInt(record, column)`.
+
+### Limits
+- A resume action cannot be a bulk or header action (`Register` panics), and, like other row actions, not on UUID / string-key resources.
+- With an asynchronous queue, two presses before the worker advances the run deliver two values. Wait for a token only once in your workflow, or include `run.ID()` in the token.
+- Production needs the workflow tables (`workflow.CreateTables` in a migration) and a queue worker on a connection that can delay jobs.
+
 ## [v0.15.0] - Unreleased
 
 Install Asaka as a Laravel for Go package. `Mount` keeps working.

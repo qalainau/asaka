@@ -111,6 +111,24 @@ func OrdersResource() *asaka.Resource {
 }
 ```
 
+## Approvals with workflows
+
+A row action can resume a Laravel for Go workflow that waits for a decision (v0.16+):
+
+```go
+RowActions: []asaka.Action{
+	asaka.ResumeAction("approve", "Approve",
+		func(rec map[string]any) workflow.Token[workflows.Decision] {
+			return workflows.DecisionFor(asaka.RecordInt(rec, "id"))
+		},
+		workflows.Approved,
+	).WithTone("emerald").WithConfirm("Approve this order?").
+		WithAuthorize(func(r *web.Request, rec map[string]any) bool { return canApprove(r) }),
+},
+```
+
+The button appears on the record's View and Edit pages only while a run waits for that token. Pressing it checks the tenant, the record policy, `Authorize` and that the run still waits, then calls `workflow.Resume`. Wait for each token once in your workflow (or put `run.ID()` in it): with an asynchronous queue, two quick presses can deliver two values. Production needs `workflow.CreateTables` in a migration and a queue worker.
+
 ## Models, hooks and events
 
 `Model: asaka.Model[models.Order]()` binds a resource to a [Laravel for Go model](https://github.com/laravel/go). The table name, primary key type and timestamps are read from the struct, so `Table` can be left out (if you set it and it differs, `Register` panics). Without `Model`, a resource keeps writing with plain SQL, exactly as before.
