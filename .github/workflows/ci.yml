@@ -25,3 +25,86 @@ jobs:
 
       - name: Test
         run: go test -race -count=1 ./...
+
+  postgres:
+    name: Real DB (PostgreSQL 16)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: asaka
+          POSTGRES_PASSWORD: asaka
+          POSTGRES_DB: asaka_ci_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U asaka -d asaka_ci_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ASAKA_TEST_DRIVER: postgres
+      ASAKA_TEST_DSN: postgres://asaka:asaka@127.0.0.1:5432/asaka_ci_test?sslmode=disable
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Real-DB smoke tests
+        run: go test -count=1 -run RealDB ./asaka/...
+
+  mysql:
+    name: Real DB (MySQL 8.4)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: asaka
+          MYSQL_DATABASE: asaka_ci_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pasaka"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      ASAKA_TEST_DRIVER: mysql
+      ASAKA_TEST_DSN: mysql://root:asaka@127.0.0.1:3306/asaka_ci_test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Real-DB smoke tests
+        run: go test -count=1 -run RealDB ./asaka/...
+
+  sqlite:
+    name: Real DB (SQLite)
+    runs-on: ubuntu-latest
+    env:
+      ASAKA_TEST_DRIVER: sqlite
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Real-DB smoke tests
+        run: go test -count=1 -run RealDB ./asaka/...

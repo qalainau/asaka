@@ -34,6 +34,7 @@ func scopedPanel(t *testing.T) (*Panel, func(method, path, user, tenant string) 
 		return nil, false
 	}
 	p.AsyncRunner = func(context.Context, func(context.Context)) {}
+	p.WithAuthGuard(func(*web.Request) *web.Response { return nil })
 
 	router := routing.New()
 	p.Mount(router)

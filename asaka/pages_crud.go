@@ -30,6 +30,7 @@ func (p *Panel) fetchRecordByID(r *web.Request, res *Resource, id int64, include
 		`SELECT %s FROM "%s" AS base%s WHERE %s LIMIT 1`,
 		strings.Join(selectCols, ", "), res.Table, joinSQL, strings.Join(whereParts, " AND "),
 	)
+	q, args = p.Dialect.RewriteSQLWithArgs(q, args...)
 	rows, err := queryRowsAsMaps(r, conn, q, args...)
 	if err != nil {
 		return nil, err

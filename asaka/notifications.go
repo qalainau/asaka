@@ -115,17 +115,42 @@ func (n *Notification) Send(r *web.Request) {
 var notificationsTableMu sync.Mutex
 
 func ensureNotificationsTable(ctx context.Context, conn *db.DB) error {
-	var reg *string
-	if err := conn.QueryRowContext(ctx, `SELECT to_regclass('asaka_notifications')`).Scan(&reg); err == nil && reg != nil && *reg != "" {
-		return nil
+	d := dialectOf(conn)
+	if d == DialectPostgres {
+		var reg *string
+		if err := conn.QueryRowContext(ctx, `SELECT to_regclass('asaka_notifications')`).Scan(&reg); err == nil && reg != nil && *reg != "" {
+			return nil
+		}
 	}
 
 	notificationsTableMu.Lock()
 	defer notificationsTableMu.Unlock()
-	if err := conn.QueryRowContext(ctx, `SELECT to_regclass('asaka_notifications')`).Scan(&reg); err == nil && reg != nil && *reg != "" {
-		return nil
+	if d == DialectPostgres {
+		var reg *string
+		if err := conn.QueryRowContext(ctx, `SELECT to_regclass('asaka_notifications')`).Scan(&reg); err == nil && reg != nil && *reg != "" {
+			return nil
+		}
 	}
-	if _, err := conn.ExecContext(ctx, `
+	if d == DialectMySQL {
+		// MySQL cannot default TEXT/JSON columns to a literal and has no
+		// CREATE INDEX IF NOT EXISTS, so it gets its own DDL.
+		_, err := conn.ExecContext(ctx, `
+			CREATE TABLE IF NOT EXISTS `+"`asaka_notifications`"+` (
+				`+"`id`"+` BIGINT AUTO_INCREMENT PRIMARY KEY,
+				`+"`recipient_id`"+` VARCHAR(191) NOT NULL DEFAULT '',
+				`+"`title`"+` VARCHAR(255) NOT NULL,
+				`+"`body`"+` TEXT NOT NULL,
+				`+"`tone`"+` VARCHAR(32) NOT NULL DEFAULT 'info',
+				`+"`icon`"+` VARCHAR(64) NOT NULL DEFAULT '',
+				`+"`actions_json`"+` JSON NOT NULL,
+				`+"`read_at`"+` DATETIME(6) NULL,
+				`+"`created_at`"+` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+				INDEX `+"`idx_asaka_notifications_recipient_read`"+` (`+"`recipient_id`, `read_at`, `id`"+`)
+			)
+		`)
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, d.RewriteSQL(`
 		CREATE TABLE IF NOT EXISTS "asaka_notifications" (
 			"id" BIGSERIAL PRIMARY KEY,
 			"recipient_id" TEXT NOT NULL DEFAULT '',
@@ -137,7 +162,7 @@ func ensureNotificationsTable(ctx context.Context, conn *db.DB) error {
 			"read_at" TIMESTAMPTZ NULL,
 			"created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)
-	`); err != nil {
+	`)); err != nil {
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, `
@@ -164,12 +189,10 @@ func (n *Notification) SendToDatabase(ctx context.Context, recipientID string) e
 		actionsJSON = []byte("[]")
 	}
 	now := time.Now()
-	var insertedID int64
-	err := conn.QueryRowContext(ctx, `
+	insertedID, err := insertReturningID(ctx, conn, dialectOf(conn), `
 		INSERT INTO "asaka_notifications" ("recipient_id", "title", "body", "tone", "icon", "actions_json", "created_at")
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		RETURNING "id"
-	`, recipientID, n.Title, n.Body, n.Tone, n.Icon, string(actionsJSON), now).Scan(&insertedID)
+	`, recipientID, n.Title, n.Body, n.Tone, n.Icon, string(actionsJSON), now)
 	if err != nil {
 		return err
 	}
@@ -215,13 +238,14 @@ func (p *Panel) handleNotificationsIndex(r *web.Request) *web.Response {
 	}
 
 	recipient := p.notificationRecipient(r)
-	rows, err := conn.QueryContext(r, `
+	listSQL, listArgs := dialectOf(conn).RewriteSQLWithArgs(`
 		SELECT "id", "title", "body", "tone", "icon", "actions_json"::text, "read_at", "created_at"
 		FROM "asaka_notifications"
 		WHERE "recipient_id" = '' OR "recipient_id" = $1
 		ORDER BY "id" DESC
 		LIMIT 30
 	`, recipient)
+	rows, err := conn.QueryContext(r, listSQL, listArgs...)
 	if err != nil {
 		return web.JSON(map[string]any{"notifications": []Notification{}, "unread_count": 0})
 	}
@@ -268,7 +292,8 @@ func (p *Panel) handleNotificationMarkRead(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	recipient := p.notificationRecipient(r)
-	if _, err := conn.ExecContext(r, `UPDATE "asaka_notifications" SET "read_at" = NOW() WHERE "id" = $1 AND ("recipient_id" = '' OR "recipient_id" = $2)`, id, recipient); err != nil {
+	readSQL, readArgs := dialectOf(conn).RewriteSQLWithArgs(`UPDATE "asaka_notifications" SET "read_at" = NOW() WHERE "id" = $1 AND ("recipient_id" = '' OR "recipient_id" = $2)`, id, recipient)
+	if _, err := conn.ExecContext(r, readSQL, readArgs...); err != nil {
 		return web.Fail(err)
 	}
 	return web.JSON(map[string]any{"ok": true})
@@ -280,7 +305,8 @@ func (p *Panel) handleNotificationsMarkAllRead(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	recipient := p.notificationRecipient(r)
-	if _, err := conn.ExecContext(r, `UPDATE "asaka_notifications" SET "read_at" = NOW() WHERE "read_at" IS NULL AND ("recipient_id" = '' OR "recipient_id" = $1)`, recipient); err != nil {
+	readAllSQL, readAllArgs := dialectOf(conn).RewriteSQLWithArgs(`UPDATE "asaka_notifications" SET "read_at" = NOW() WHERE "read_at" IS NULL AND ("recipient_id" = '' OR "recipient_id" = $1)`, recipient)
+	if _, err := conn.ExecContext(r, readAllSQL, readAllArgs...); err != nil {
 		return web.Fail(err)
 	}
 	return web.JSON(map[string]any{"ok": true})
@@ -297,6 +323,7 @@ func (p *Panel) handleNotificationDelete(r *web.Request) *web.Response {
 	}
 	recipient := p.notificationRecipient(r)
 	query, args := notificationDeleteQuery(id, recipient)
+	query, args = dialectOf(conn).RewriteSQLWithArgs(query, args...)
 	if _, err := conn.ExecContext(r, query, args...); err != nil {
 		return web.Fail(err)
 	}

@@ -115,6 +115,7 @@ func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
 			if err != nil {
 				return web.Fail(err)
 			}
+			sqlStr, vals = p.Dialect.RewriteSQLWithArgs(sqlStr, vals...)
 			if _, err := sp.ExecContext(r, sqlStr, vals...); err != nil {
 				_ = sp.Rollback(r)
 				skipped++
@@ -347,11 +348,11 @@ func (p *Panel) recordActivity(ctx context.Context, resourceSlug string, recordI
 	if recordID != nil {
 		recVal = *recordID
 	}
-	_, _ = conn.ExecContext(
-		ctx,
+	q, args := p.Dialect.RewriteSQLWithArgs(
 		`INSERT INTO "activity_logs" ("resource_slug", "record_id", "action", "summary", "created_at") VALUES ($1, $2, $3, $4, $5)`,
 		resourceSlug, recVal, action, summary, time.Now(),
 	)
+	_, _ = conn.ExecContext(ctx, q, args...)
 }
 
 func (p *Panel) handleExportCSV(r *web.Request, res *Resource) *web.Response {

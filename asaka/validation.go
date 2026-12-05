@@ -535,6 +535,7 @@ func (p *Panel) checkUnique(ctx context.Context, conn *db.DB, res *Resource, col
 		return false, nil
 	}
 	q, args := p.buildCheckUniqueQuery(ctx, res, col, val, excludeID)
+	q, args = p.Dialect.RewriteSQLWithArgs(q, args...)
 	var exists bool
 	if err := conn.QueryRowContext(ctx, q, args...).Scan(&exists); err != nil {
 		return false, err
