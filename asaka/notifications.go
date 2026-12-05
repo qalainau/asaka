@@ -296,8 +296,15 @@ func (p *Panel) handleNotificationDelete(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	recipient := p.notificationRecipient(r)
-	if _, err := conn.ExecContext(r, `DELETE FROM "asaka_notifications" WHERE "id" = $1 AND ("recipient_id" = '' OR "recipient_id" = $2)`, id, recipient); err != nil {
+	query, args := notificationDeleteQuery(id, recipient)
+	if _, err := conn.ExecContext(r, query, args...); err != nil {
 		return web.Fail(err)
 	}
 	return web.JSON(map[string]any{"ok": true})
+}
+
+// notificationDeleteQuery only matches rows addressed to recipient, so broadcast
+// rows (empty recipient_id) can be deleted only when no recipient is configured.
+func notificationDeleteQuery(id int64, recipient string) (string, []any) {
+	return `DELETE FROM "asaka_notifications" WHERE "id" = $1 AND "recipient_id" = $2`, []any{id, recipient}
 }
