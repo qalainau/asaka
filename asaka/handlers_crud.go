@@ -64,11 +64,11 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 	vals = append(vals, now, now)
 
 	sqlStr := fmt.Sprintf(
-		`INSERT INTO "%s" (%s) VALUES (%s) RETURNING "id"`,
+		`INSERT INTO "%s" (%s) VALUES (%s)`,
 		res.Table, strings.Join(cols, ", "), strings.Join(placeholders, ", "),
 	)
-	var insertedID int64
-	if err := conn.QueryRowContext(r, sqlStr, vals...).Scan(&insertedID); err != nil {
+	insertedID, err := insertReturningID(r, conn, p.Dialect, sqlStr, vals...)
+	if err != nil {
 		return web.Fail(err)
 	}
 
@@ -150,6 +150,7 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 		`UPDATE "%s" SET %s WHERE %s`,
 		res.Table, strings.Join(setParts, ", "), strings.Join(whereParts, " AND "),
 	)
+	sqlStr, vals = p.Dialect.RewriteSQLWithArgs(sqlStr, vals...)
 	if _, err := conn.ExecContext(r, sqlStr, vals...); err != nil {
 		return web.Fail(err)
 	}
@@ -242,6 +243,7 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 4)
 
 	sqlStr := fmt.Sprintf(`UPDATE %s SET %s = $1, "updated_at" = $2 WHERE %s`, quoteIdent(res.Table), quoteIdent(body.Field), strings.Join(whereParts, " AND "))
+	sqlStr, args = p.Dialect.RewriteSQLWithArgs(sqlStr, args...)
 	if _, err := conn.ExecContext(r, sqlStr, args...); err != nil {
 		return web.Fail(err)
 	}
@@ -289,14 +291,16 @@ func (p *Panel) handleDestroy(r *web.Request, res *Resource) *web.Response {
 		whereParts := []string{`"id" = $2`}
 		args := []any{time.Now(), id}
 		whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 3)
-		if _, err := db.From(r).ExecContext(r, fmt.Sprintf(`UPDATE "%s" SET "deleted_at" = $1, "updated_at" = $1 WHERE %s`, res.Table, strings.Join(whereParts, " AND ")), args...); err != nil {
+		q, qArgs := p.Dialect.RewriteSQLWithArgs(fmt.Sprintf(`UPDATE "%s" SET "deleted_at" = $1, "updated_at" = $1 WHERE %s`, res.Table, strings.Join(whereParts, " AND ")), args...)
+		if _, err := db.From(r).ExecContext(r, q, qArgs...); err != nil {
 			return web.Fail(err)
 		}
 	} else {
 		whereParts := []string{`"id" = $1`}
 		args := []any{id}
 		whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 2)
-		if _, err := db.From(r).ExecContext(r, fmt.Sprintf(`DELETE FROM "%s" WHERE %s`, res.Table, strings.Join(whereParts, " AND ")), args...); err != nil {
+		q, qArgs := p.Dialect.RewriteSQLWithArgs(fmt.Sprintf(`DELETE FROM "%s" WHERE %s`, res.Table, strings.Join(whereParts, " AND ")), args...)
+		if _, err := db.From(r).ExecContext(r, q, qArgs...); err != nil {
 			return web.Fail(err)
 		}
 	}
@@ -376,6 +380,7 @@ func (p *Panel) handleBulkDelete(r *web.Request, res *Resource) *web.Response {
 	} else {
 		sqlStr = fmt.Sprintf(`DELETE FROM %s WHERE %s`, quoteIdent(res.Table), strings.Join(whereParts, " AND "))
 	}
+	sqlStr, args = p.Dialect.RewriteSQLWithArgs(sqlStr, args...)
 	if _, err := db.From(r).ExecContext(r, sqlStr, args...); err != nil {
 		return web.Fail(err)
 	}
