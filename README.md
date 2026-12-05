@@ -46,7 +46,7 @@ Asaka is young: the first public release was on 2026-12-03, so expect rough edge
 
 - Built-in Auth and Profile pages, and opt-in RBAC tables
 - Relation managers
-- Async CSV export and import jobs
+- Async CSV export and import jobs (v0.18 ported the notification, export query and no-Model import SQL; they are covered by tests on MySQL and SQLite)
 - Query builder
 - Dashboard widgets that query your tables and global search (`Cmd+K`)
 - Live-form option creation, drag-and-drop reorder, and restoring soft-deleted rows
@@ -146,6 +146,43 @@ RowActions: []asaka.Action{
 ```
 
 The button appears on the record's View and Edit pages only while a run waits for that token. Pressing it checks the tenant, the record policy, `Authorize` and that the run still waits, then calls `workflow.Resume`. Wait for each token once in your workflow (or put `run.ID()` in it): with an asynchronous queue, two quick presses can deliver two values. Production needs `workflow.CreateTables` in a migration and a queue worker.
+
+## Queued CSV import & export
+
+By default the asynchronous CSV import and export run in a goroutine of the web process, so a restart loses them. With `WithQueuedCSV` (v0.18+) they run as jobs of the Laravel for Go queue (`asaka.import_csv`, `asaka.export_csv`):
+
+```go
+laravel.Options{
+	Packages: []laravel.Package{
+		asaka.Package(admin.NewPanel().WithQueuedCSV()), // Package, not Mount
+	},
+}
+```
+
+**What you need**
+
+- `asaka.Package`. `Mount` alone panics, because only a package can register jobs. Use one `asaka.Package` for all panels.
+- A queue worker (`queue:work`) on a real connection. On `QUEUE_CONNECTION=sync` the job runs inside the request and the request still answers `202`.
+- A storage disk shared by the web servers and the workers, and private. The uploaded CSV (`asaka/imports/<id>.csv`), exports and error-row CSVs (`asaka/exports/<name>`) live there.
+- `schedule:run` in cron, for the daily `asaka-csv-cleanup` that deletes files older than 7 days.
+
+| | Goroutine (default) | Queued (`WithQueuedCSV`) |
+| --- | --- | --- |
+| Survives a restart or deploy | No | Yes, the job waits in the queue |
+| Where the CSV and exports live | Local folder `storage/app/private/asaka-exports` | The default storage disk, `asaka/imports` and `asaka/exports` |
+| Payload | In memory | Path, mapping and tenant; never the CSV text |
+| Failure | Notification only | Notification, and the job fails into `failed_jobs` (retryable) |
+| Retry | None | `queue:retry`; a failed import keeps its CSV, a successful one deletes it |
+| Attempts and time | One, 2 minutes | One (`Tries: 1`), 2 minutes (`Timeout`) |
+| Old files | Stay | Deleted after 7 days by `asaka-csv-cleanup` |
+| Download route and its checks | Owner and tenant, else 404 | The same; an older local export is still served |
+
+**Limits**
+
+- The tenant value must be a string or an integer up to `int64` (it travels as text with its kind, so ids above 2^53 are exact). Another type makes the request fail and queues nothing.
+- The job has no request. The tenant is restored for the model hooks and the unique-field checks; the logged-in user and other request context values are not.
+- A job rejects a changed payload (a path that is not `asaka/imports/<32 hex>.csv`, a tenant column that is not the panel's) and fails permanently without touching storage.
+- A notification that cannot be stored after the import committed is logged and is not a job error, so a retry never imports rows twice.
 
 ## Models, hooks and events
 

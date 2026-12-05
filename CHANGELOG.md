@@ -2,6 +2,33 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.18.0] - Unreleased
+
+Run the asynchronous CSV import and export on the Laravel for Go queue. A panel that does not opt in works exactly as before.
+
+### Added
+- `panel.WithQueuedCSV()`, for a panel installed with `asaka.Package`: the CSV import (`import-async`) and export (`export-async`) become the queued jobs `asaka.import_csv` (`asaka.ImportCSV`) and `asaka.export_csv` (`asaka.ExportCSV`) instead of goroutines of the web process, so a restart or deploy does not lose them, a worker runs them, and a failure lands in `failed_jobs` (and on the v0.17 failed jobs page).
+- Storage: the uploaded CSV is kept at `asaka/imports/<32 hex>.csv` and the job carries only that path, never the CSV text. Exports and error-row CSVs are written to `asaka/exports/<name>`, each with a `<name>.owner.json` sidecar; the download route (`GET {prefix}/exports/{filename}`) reads them from the default storage disk, with the same owner and tenant checks (a refusal is a 404). A file that an older version wrote to the local folder is still served.
+- Jobs run once (`Tries: 1`) with a 2 minute `Timeout`, the time of the goroutine path. The import is one transaction, so a failure rolls everything back; the user gets the same notification as before, and the job returns the error.
+- A failed import keeps its CSV, so `queue:retry` (or Retry on the failed jobs page) can import it. A notification that cannot be stored after the commit is logged and is not a job error, so a retry never imports rows twice.
+- `asaka-csv-cleanup`: a daily scheduled task (registered when a panel uses `WithQueuedCSV`; it needs `schedule:run`) that deletes files under `asaka/imports` and `asaka/exports`, with their sidecars, that are older than 7 days.
+- On the `sync` queue connection the job runs inside the request. The request still answers `202`, because the user has already been told about a failure.
+- The tenant of a job travels typed: an integer id (any integer type, up to `int64`) as decimal text, a string as it is, so ids above 2^53 are not rounded by the queue. A tenant resolver that returns another type makes the request fail and queues nothing.
+- A job checks its payload: the import path must be `asaka/imports/<32 hex>.csv`, and the tenant column must be the panel's tenant column for that resource. A job that fails the check fails permanently (`queue.Fail`), tells the user, and does not touch storage.
+
+### Fixed
+- MySQL: the notification that tells the user an import or export finished was never stored (the INSERT used `RETURNING` and `$n` placeholders).
+- MySQL: the asynchronous CSV export query used PostgreSQL quoting and placeholders, so no export file was written.
+- MySQL: the asynchronous CSV import of a resource with no `Model` failed on its INSERT.
+- A notification that cannot be stored after an import or export is now logged. It was dropped without a trace.
+
+### Notes
+- Use one `asaka.Package(...)` per application when a panel uses `WithQueuedCSV`: the package registers itself as a service, and the framework refuses a second one of the same type. Put every panel in the one package.
+- `Mount` alone cannot run queued jobs: `WithQueuedCSV` with `Mount` panics ("WithQueuedCSV needs asaka.Package").
+- The values that a request carries in its context are not in a job. The tenant is restored (the model hooks and the unique-field checks of the import see it); the logged-in user and other values are not.
+- The storage disk must be shared by the web servers and the workers, and must be private: the CSVs hold your data. Run a queue worker, and `schedule:run` for the cleanup.
+- Upgrading: nothing to run. Without `WithQueuedCSV` nothing changes, except for the MySQL fixes above.
+
 ## [v0.17.0] - Unreleased
 
 System pages: read what the framework already keeps about workflows, failed jobs and feature flags. Asaka keeps no state of its own.

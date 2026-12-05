@@ -318,6 +318,12 @@ _ = asaka.Notify("Export ready").
 - **Async CSV Export** (`POST {prefix}/{slug}/export-async`): Runs a background export (up to 100,000 rows, preserving active filters, search, and tenant scope), writes the file to `storage/app/private/asaka-exports/`, and sends a database/SSE notification containing a download link (`GET {prefix}/exports/{filename}`). The UI displays an **Async CSV** button when `meta.total > 1000`.
 - **Async CSV Import** (`POST {prefix}/{slug}/import-async`): Supports an interactive **column-mapping UI** in the Import CSV modal and processes up to 50,000 rows (10 MB max body) using per-row PostgreSQL `SAVEPOINT`s so invalid rows never abort valid rows. Sends a database/SSE notification with imported/failed counts and, if any rows fail, a downloadable error-row CSV link (`GET {prefix}/exports/{filename}`).
 - Set `panel.AsyncRunner` to delegate async export/import jobs to a custom queue worker or run them synchronously in tests.
+- **Queued CSV (v0.18+)**: `panel.WithQueuedCSV()` runs the two jobs above as queue jobs `asaka.import_csv` / `asaka.export_csv` (`asaka.ImportCSV`, `asaka.ExportCSV`). Rules:
+  - Install the panel with `asaka.Package(...)`, never `Mount` (it panics "WithQueuedCSV needs asaka.Package"), and use one `asaka.Package` per application (list every panel in it).
+  - It needs a queue worker, a private storage disk shared by web and worker (`asaka/imports/<32 hex>.csv`, `asaka/exports/<name>` + `<name>.owner.json`), and `schedule:run` for the daily `asaka-csv-cleanup` (files older than 7 days). On `sync` the request still answers `202`.
+  - The job carries the storage path, never the CSV text; `Tries: 1`, `Timeout: 2m`. A failed import returns the error (into `failed_jobs`, retryable) and keeps its CSV; a success deletes it. A notification failure after the commit is only logged.
+  - The tenant resolver must return a string or an integer type (up to `int64`); anything else fails the request. Tenancy is restored in the job; the logged-in user and other request context values are not. Do not write code for hooks that depend on them.
+  - Do not edit or build `ImportCSV` / `ExportCSV` by hand: a job whose path or tenant column does not match fails permanently.
 
 ---
 
