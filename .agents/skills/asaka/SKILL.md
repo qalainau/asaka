@@ -432,8 +432,8 @@ await fetch('/admin/orders/1/inline', {
 ### v0.12 Go-Native Superpowers & React Plugin Registry
 
 - **Observability & Server-Timing**: `panel.WithServerTiming(true)` adds `Server-Timing: asaka;dur=...` headers and sidebar goroutine/telemetry links. `panel.WithDBStats(sqlDB.Stats)` enables `panel.DBPoolWidget()`, `GET {prefix}/health` (JSON), and `GET {prefix}/metrics` (Prometheus format).
-- **In-Process Cancellable Jobs (Zero Redis)**: `panel.Jobs().Start(ctx, name, fn)` runs goroutine jobs with live SSE progress (`GET {prefix}/jobs/{id}/stream`), immediate `context.Context` cancellation (`POST {prefix}/jobs/{id}/cancel`), and `panel.JobsWidget()`.
-- **O(1) Streaming `.sql.gz` Backup**: `panel.WithBackupEnabled(true)` enables `GET {prefix}/backup.sql.gz` via `compress/gzip` + `web.Stream`.
+- **In-Process Cancellable Jobs (Zero Redis)**: `panel.StartJob(r, name, fn)` runs a per-user job (only its owner and tenant can see, stream or cancel it); `panel.Jobs().Start(ctx, name, fn)` runs a system job visible to every panel user. Both run goroutine jobs with live SSE progress (`GET {prefix}/jobs/{id}/stream`), immediate `context.Context` cancellation (`POST {prefix}/jobs/{id}/cancel`), and `panel.JobsWidget()`.
+- **Streaming `.sql.gz` Backup (experimental)**: `panel.WithBackupEnabled(true)` enables `GET {prefix}/backup.sql.gz`, a data-only INSERT dump of resource tables (no schema; not a `pg_dump` replacement). Tenant-scoped, super-admin only under RBAC.
 - **Zero-Config SQLite CLI**: `asaka serve --sqlite=./app.db --port=8090` launches an instant SQLite admin UI + CSV/JSON endpoints.
 - **Drop-in React Registry**: Register custom fields via `registerAsakaField(name, Comp)` (`SchemaRenderer.tsx`) and custom widgets via `registerAsakaWidget(type, Comp)` (`WidgetRenderer.tsx`).
 

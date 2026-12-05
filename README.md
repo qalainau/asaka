@@ -31,7 +31,7 @@ Asaka is young: the first public release was on 2026-12-03, so expect rough edge
 - `go vet ./...` and `go test -race ./...` (unit tests; no database is involved).
 - Real-database smoke tests (`TestRealDB` in `asaka/realdb_test.go`) against **PostgreSQL 16**, **MySQL 8.4**, and **SQLite**, each in its own job. They mount a panel on a real database and drive it over HTTP: list, search, sort, create, update, delete, soft delete, bulk delete, CSV export, CSV import, and database notifications. They are skipped unless `ASAKA_TEST_DRIVER` and `ASAKA_TEST_DSN` are set.
 
-**Measured coverage**: as of 2026-12-05, `go test -cover ./asaka/...` reports 57.1% of statements for `asaka` and 97.7% for `asaka/asakatest`, without a database (the real-database tests are skipped). Treat these as a snapshot, not a guarantee.
+**Measured coverage**: as of 2026-12-05, `go test -cover ./asaka/...` reports 59.0% of statements for `asaka` and 97.7% for `asaka/asakatest`, without a database (the real-database tests are skipped). Treat these as a snapshot, not a guarantee.
 
 **Databases**
 
@@ -52,6 +52,10 @@ Asaka is young: the first public release was on 2026-12-03, so expect rough edge
 - PDF export with search
 
 Running anything beyond the smoke-tested features on MySQL or SQLite is at your own risk. Bug reports with the failing SQL are welcome.
+
+**Backup (experimental, opt-in).** `WithBackupEnabled(true)` exposes `GET {prefix}/backup.sql.gz`, a gzipped data-only INSERT dump of your registered resource tables (no schema, sequences, indexes or other tables). It is not a replacement for `pg_dump` / `mysqldump`. With tenancy configured the dump contains only the current tenant's rows and `SkipTenant` (shared) resources are excluded; with RBAC enabled only the super-admin role can download it. Reads run in one read-only transaction; if anything fails the archive is left truncated and has no `-- Asaka backup complete` line. Its tests run on SQLite only.
+
+**Access control.** Export downloads and per-user jobs (`panel.StartJob`) are visible only to the user and tenant that created them. Users are told apart by `WithNotificationRecipient`, else RBAC `ResolveUserID`, else the built-in Auth user; a panel that cannot tell users apart shares them. Uploaded files are public to anyone who has the (unguessable) URL, and fully public if your web server serves `public/` directly.
 
 ## Highlights
 

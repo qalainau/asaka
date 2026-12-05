@@ -2,6 +2,34 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.13.0] - Unreleased
+
+Fixes from a code review. No new features.
+
+### Breaking
+- `Panel.Mount` now panics unless the panel has a Guard (`WithAuthGuard`), enabled Auth (`WithAuth`), or an explicit `WithoutAuth()`. Before, a panel with neither exposed CRUD, import, bulk delete, uploads and backup to anyone.
+- Migration: add `.WithAuthGuard(fn)` or `.WithAuth(cfg)` before `Mount`; for demos only, `.WithoutAuth()` keeps the panel public. `asakatest.New` still mounts unguarded panels for tests.
+
+### Security
+- Backup (`GET {prefix}/backup.sql.gz`, still opt-in and now marked experimental): scoped to the current tenant (`SkipTenant` tables are excluded when tenancy is configured; no resolvable tenant → 403), super-admin only when RBAC is enabled, dialect-aware quoting, one read-only transaction, and any read error aborts the stream (no gzip trailer, no "backup complete" line) instead of being skipped. Binary columns are written as hex literals. It is a data-only dump, not a replacement for `pg_dump` / `mysqldump`.
+- Export downloads (`GET {prefix}/exports/{filename}`) are restricted to the user and tenant that queued them (others get 404). File names carry 128 bits of randomness; a `<file>.owner.json` sidecar is written next to each CSV.
+- Jobs have random IDs and an owner. Use `panel.StartJob(r, name, fn)` for per-user jobs; `panel.Jobs().Start(...)` creates system jobs visible to and cancellable by every panel user. List, stream and cancel hide other users' jobs (404).
+- Deleting a database notification requires it to be addressed to you; broadcast notifications can no longer be deleted by one user for everyone. (Read state of broadcasts is still shared.)
+- Upload file names carry 128 bits of randomness. Uploads remain reachable by URL; if your web server serves `public/` directly, the panel guard on `/uploads/asaka/{filename}` is bypassed.
+- User identity for the checks above: `NotificationRecipient`, else RBAC `ResolveUserID`, else the built-in Auth user. A panel that cannot tell users apart keeps sharing exports and jobs as before.
+
+### Added
+- Builders for existing fields: `WithAuthGuard`, `WithTenantScope`, `WithPDFRenderer`, `WithNotificationRecipient`. The fields still work.
+- Real-database smoke tests (`TestRealDB`) and CI jobs for PostgreSQL 16, MySQL 8.4 and SQLite.
+
+### Fixed
+- MySQL: create, update, delete, soft delete, bulk delete, CSV import and database notifications now work (placeholders rewritten per dialect; inserts use `LastInsertId` because MySQL has no `RETURNING`).
+- SQLite: database notifications table creation and queries now work.
+- Data race in `JobRunner.Start` returning the snapshot after the goroutine started.
+
+### Changed
+- README states what is tested: first public release 2026-12-03, PostgreSQL first, MySQL and SQLite experimental with a list of untested features, measured coverage, and where the benchmark numbers came from.
+
 ## [v0.12.0] - 2026-12-05
 - **Go-Native Observability**: Added `panel.WithDBStats(sqlDB.Stats)` + `panel.DBPoolWidget()`, built-in `GET {prefix}/health` (JSON) and `GET {prefix}/metrics` (Prometheus exposition format), plus `panel.WithServerTiming(true)` for automatic `Server-Timing: asaka;dur=...` headers and subtle sidebar telemetry.
 - **In-Process Cancellable Jobs (Zero Redis)**: Added `panel.Jobs()` (`JobRunner`) with `context.Context` immediate cancellation (`POST {prefix}/jobs/{id}/cancel`), live SSE progress stream (`GET {prefix}/jobs/{id}/stream`), `GET {prefix}/jobs`, and `panel.JobsWidget()`.
