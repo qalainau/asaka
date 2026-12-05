@@ -248,6 +248,14 @@ const BULK_ACTION_CLASSES: Record<string, string> = {
 const HEADER_BTN =
     'inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium whitespace-nowrap text-slate-700 shadow-xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700';
 
+// A record's key is a number for an integer id and a string for a uuid, a ulid
+// or any other id; it is never converted with Number().
+type RecordKey = string | number;
+
+function recordKey(value: unknown): RecordKey {
+    return typeof value === 'number' ? value : String(value);
+}
+
 function formatMoney(value: unknown): string {
     const n = Number(value ?? 0);
     if (Number.isNaN(n)) return String(value ?? '');
@@ -320,16 +328,16 @@ export default function ResourceIndex({
 }: Props) {
     const { t, tLabel } = useI18n();
     const resolvedPanel: PanelMeta = panel ?? { title: panelTitle, prefix };
-    const [activeActionModal, setActiveActionModal] = useState<{ action: Action; ids: number[] } | null>(null);
+    const [activeActionModal, setActiveActionModal] = useState<{ action: Action; ids: RecordKey[] } | null>(null);
     const [rows, setRows] = useState<Record<string, unknown>[]>(records);
     const [searchText, setSearchText] = useState(query.search || '');
-    const [selectedIds, setSelectedIds] = useState<number[]>([]);
+    const [selectedIds, setSelectedIds] = useState<RecordKey[]>([]);
     const [drawerOpen, setDrawerOpen] = useState(false);
-    const [editingId, setEditingId] = useState<number | null>(null);
+    const [editingId, setEditingId] = useState<RecordKey | null>(null);
     const [activeTab, setActiveTab] = useState<string>('details');
     const [relatedMap, setRelatedMap] = useState<Record<string, RelatedState>>({});
     const [editingCell, setEditingCell] = useState<{
-        rowId: number;
+        rowId: RecordKey;
         colName: string;
         colType: Column['type'];
         value: string;
@@ -370,8 +378,8 @@ export default function ResourceIndex({
     const [qbOpen, setQbOpen] = useState(false);
     const columnsMenuRef = useRef<HTMLDivElement | null>(null);
     const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
-    const [draggedId, setDraggedId] = useState<number | null>(null);
-    const [dragOverId, setDragOverId] = useState<number | null>(null);
+    const [draggedId, setDraggedId] = useState<RecordKey | null>(null);
+    const [dragOverId, setDragOverId] = useState<RecordKey | null>(null);
     const [openActionGroup, setOpenActionGroup] = useState<string | null>(null);
     const [layout, setLayout] = useState<'table' | 'grid'>(() =>
         schema.table_layout === 'grid' ? 'grid' : 'table',
@@ -544,14 +552,14 @@ export default function ResourceIndex({
         router.get(baseUrl, params, { preserveState: true, preserveScroll: true });
     }
 
-    async function cycleBadgeInline(e: React.MouseEvent, rowId: number, col: Column, currentVal: string) {
+    async function cycleBadgeInline(e: React.MouseEvent, rowId: RecordKey, col: Column, currentVal: string) {
         e.stopPropagation();
         const keys = Object.keys(col.labels ?? {});
         if (keys.length < 2) return;
         const nextVal = keys[(keys.indexOf(currentVal) + 1) % keys.length];
 
         // Optimistic UI update in React (0 ms perceived latency)
-        setRows((prev) => prev.map((r) => (Number(r.id) === rowId ? { ...r, [col.name]: nextVal } : r)));
+        setRows((prev) => prev.map((r) => (recordKey(r.id) === rowId ? { ...r, [col.name]: nextVal } : r)));
 
         try {
             const resp = await fetch(`${baseUrl}/${rowId}/inline`, {
@@ -592,7 +600,7 @@ export default function ResourceIndex({
         }
 
         // Optimistic UI update
-        setRows((prev) => prev.map((r) => (Number(r.id) === rowId ? { ...r, [colName]: payloadValue } : r)));
+        setRows((prev) => prev.map((r) => (recordKey(r.id) === rowId ? { ...r, [colName]: payloadValue } : r)));
 
         try {
             const resp = await fetch(`${baseUrl}/${rowId}/inline`, {
@@ -609,14 +617,14 @@ export default function ResourceIndex({
             } else {
                 // Revert on validation error
                 const revertVal: string | number = colType === 'money' ? Number(originalValue) : originalValue;
-                setRows((prev) => prev.map((r) => (Number(r.id) === rowId ? { ...r, [colName]: revertVal } : r)));
+                setRows((prev) => prev.map((r) => (recordKey(r.id) === rowId ? { ...r, [colName]: revertVal } : r)));
             }
         } catch {
             // ignore network error in demo
         }
     }
 
-    async function fetchRelated(recordId: number, relSlug: string) {
+    async function fetchRelated(recordId: RecordKey, relSlug: string) {
         setRelatedMap((prev) => ({
             ...prev,
             [relSlug]: {
@@ -702,7 +710,7 @@ export default function ResourceIndex({
     }
 
     function openEdit(row: Record<string, unknown>) {
-        const recordId = Number(row.id);
+        const recordId = recordKey(row.id);
         if (schema.page_mode === 'page') {
             router.visit(`${baseUrl}/${recordId}/edit`);
             return;
@@ -754,7 +762,7 @@ export default function ResourceIndex({
         });
     }
 
-    function handleDelete(id: number) {
+    function handleDelete(id: RecordKey) {
         if (!window.confirm(t('confirmDelete', { label: tLabel(schema.singular_label), id }))) return;
         router.delete(`${baseUrl}/${id}`, { preserveScroll: true });
     }
@@ -772,7 +780,7 @@ export default function ResourceIndex({
         );
     }
 
-    function handleCustomAction(action: Action, ids: number[]) {
+    function handleCustomAction(action: Action, ids: RecordKey[]) {
         if ((action.form && action.form.length > 0) || action.modal_heading || action.slide_over) {
             setActiveActionModal({ action, ids });
             return;
@@ -1045,14 +1053,14 @@ export default function ResourceIndex({
         (hasCheckboxes ? 1 : 0) +
         (permissions.update || permissions.delete ? 1 : 0);
 
-    async function handleRowDrop(targetId: number) {
+    async function handleRowDrop(targetId: RecordKey) {
         if (draggedId === null || draggedId === targetId) {
             setDraggedId(null);
             setDragOverId(null);
             return;
         }
-        const fromIdx = rows.findIndex((r) => Number(r.id) === draggedId);
-        const toIdx = rows.findIndex((r) => Number(r.id) === targetId);
+        const fromIdx = rows.findIndex((r) => recordKey(r.id) === draggedId);
+        const toIdx = rows.findIndex((r) => recordKey(r.id) === targetId);
         setDraggedId(null);
         setDragOverId(null);
         if (fromIdx === -1 || toIdx === -1) return;
@@ -1066,14 +1074,14 @@ export default function ResourceIndex({
             await fetch(`${baseUrl}/reorder`, {
                 method: 'POST',
                 headers: asakaHeaders(true),
-                body: JSON.stringify({ ids: nextRows.map((r) => Number(r.id)) }),
+                body: JSON.stringify({ ids: nextRows.map((r) => recordKey(r.id)) }),
             });
         } catch {
             // ignore network error
         }
     }
 
-    function renderRowActionControls(row: Record<string, unknown>, id: number) {
+    function renderRowActionControls(row: Record<string, unknown>, id: RecordKey) {
         return (
             <div className="inline-flex items-center gap-0.5">
                 {schema.has_view_page && (
@@ -1362,7 +1370,7 @@ export default function ResourceIndex({
         );
     }
 
-    const allRowIds = records.map((r) => Number(r.id));
+    const allRowIds = records.map((r) => recordKey(r.id));
     const allSelected = allRowIds.length > 0 && allRowIds.every((id) => selectedIds.includes(id));
 
     return (
@@ -1835,7 +1843,7 @@ export default function ResourceIndex({
                                 ) : (
                                     <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3">
                                         {rows.map((row) => {
-                                            const id = Number(row.id);
+                                            const id = recordKey(row.id);
                                             const checked = selectedIds.includes(id);
                                             const primaryCol = visibleColumns[0];
                                             const detailCols = visibleColumns.slice(1);
@@ -1969,7 +1977,7 @@ export default function ResourceIndex({
                                             </tr>
                                         ) : (() => {
                                             const renderRow = (row: Record<string, unknown>) => {
-                                                const id = Number(row.id);
+                                                const id = recordKey(row.id);
                                                 const checked = selectedIds.includes(id);
                                                 return (
                                                     <tr
@@ -2162,7 +2170,7 @@ export default function ResourceIndex({
                                                                                 const next = e.target.checked;
                                                                                 setRows((prev) =>
                                                                                     prev.map((r) =>
-                                                                                        Number(r.id) === id
+                                                                                        recordKey(r.id) === id
                                                                                             ? { ...r, [col.name]: next }
                                                                                             : r,
                                                                                     ),
@@ -2637,6 +2645,14 @@ export default function ResourceIndex({
 
                         {activeTab === 'details' ? (
                             <form onSubmit={handleSave} className="flex flex-1 flex-col overflow-y-auto p-6">
+                                {formErrors._form && (
+                                    <div
+                                        role="alert"
+                                        className="mb-4 rounded-lg border border-rose-500/30 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
+                                    >
+                                        {formErrors._form}
+                                    </div>
+                                )}
                                 {schema.form_schema && schema.form_schema.length > 0 ? (
                                     <SchemaRenderer
                                         key={`${schema.slug}-${editingId ?? 'new'}`}
@@ -2821,7 +2837,7 @@ export default function ResourceIndex({
                                                     ) : (
                                                         (state?.records ?? []).map((rRow) => (
                                                             <tr
-                                                                key={Number(rRow.id)}
+                                                                key={recordKey(rRow.id)}
                                                                 className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
                                                             >
                                                                 {rel.columns.map((c) => {

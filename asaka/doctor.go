@@ -293,3 +293,55 @@ func FormatDoctorReport(issues []DoctorIssue) string {
 	}
 	return b.String()
 }
+
+// DoctorNotes returns plain-language notes that are not schema errors: the
+// resources whose edits skip the app's model hooks and events (no Model), and
+// an activity_logs table that cannot record changes. It does not affect Doctor.
+func (p *Panel) DoctorNotes(ctx context.Context) []string {
+	logs, changes := false, false
+	if p.EnableActivityLog {
+		func() {
+			defer func() { _ = recover() }()
+			conn := db.From(ctx)
+			if conn == nil {
+				return
+			}
+			for _, probe := range []struct {
+				q   string
+				set *bool
+			}{{`SELECT 1 FROM "activity_logs" WHERE 1=0`, &logs}, {`SELECT "changes" FROM "activity_logs" WHERE 1=0`, &changes}} {
+				q, _ := p.Dialect.RewriteSQLWithArgs(probe.q)
+				rows, err := conn.QueryContext(ctx, q)
+				if err != nil {
+					return
+				}
+				_ = rows.Close()
+				*probe.set = true
+			}
+		}()
+	}
+	return modelNotes(p, logs, changes)
+}
+
+func modelNotes(p *Panel, activityLogs, hasChanges bool) []string {
+	var notes []string
+	bound := false
+	for _, res := range p.Resources {
+		if res == nil {
+			continue
+		}
+		if res.Model != nil {
+			bound = true
+			continue
+		}
+		name := res.Slug
+		if name == "" {
+			name = res.Table
+		}
+		notes = append(notes, fmt.Sprintf("resource %q: editing this resource does not run the app's model hooks and events; set Resource.Model to bind it to a model", name))
+	}
+	if bound && activityLogs && !hasChanges {
+		notes = append(notes, `activity_logs has no "changes" column, so edits of model resources are logged without their old and new values; add a nullable text or json column named changes`)
+	}
+	return notes
+}

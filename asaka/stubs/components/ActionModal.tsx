@@ -49,7 +49,7 @@ export default function ActionModal({
 }: {
     action: ActionDef | null;
     endpoint: string;
-    ids: number[];
+    ids: (string | number)[];
     prefix: string;
     relationOptions?: Record<string, SchemaOption[]>;
     onClose: () => void;

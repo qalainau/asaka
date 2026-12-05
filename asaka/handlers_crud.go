@@ -13,6 +13,9 @@ import (
 )
 
 func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
+	if res.Model != nil {
+		return p.handleStoreModel(r, res)
+	}
 	if !res.Policy.AllowsCreate(r) {
 		return web.Abort(http.StatusForbidden)
 	}
@@ -90,6 +93,9 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 }
 
 func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
+	if res.Model != nil {
+		return p.handleUpdateModel(r, res)
+	}
 	if !res.Policy.AllowsUpdate(r) {
 		return web.Abort(http.StatusForbidden)
 	}
@@ -168,6 +174,9 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 }
 
 func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response {
+	if res.Model != nil {
+		return p.handleInlineUpdateModel(r, res)
+	}
 	if !res.Policy.AllowsUpdate(r) {
 		return web.Abort(http.StatusForbidden)
 	}
@@ -259,6 +268,9 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 }
 
 func (p *Panel) handleDestroy(r *web.Request, res *Resource) *web.Response {
+	if res.Model != nil {
+		return p.handleDestroyModel(r, res)
+	}
 	if !res.Policy.AllowsDelete(r) {
 		return web.Abort(http.StatusForbidden)
 	}
@@ -318,6 +330,9 @@ func (p *Panel) handleDestroy(r *web.Request, res *Resource) *web.Response {
 }
 
 func (p *Panel) handleBulkDelete(r *web.Request, res *Resource) *web.Response {
+	if res.Model != nil {
+		return p.handleBulkDeleteModel(r, res)
+	}
 	if !res.Policy.AllowsDelete(r) {
 		return web.Abort(http.StatusForbidden)
 	}

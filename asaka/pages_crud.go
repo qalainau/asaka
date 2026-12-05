@@ -3,7 +3,6 @@ package asaka
 import (
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"go.laravel.com/db"
@@ -13,14 +12,14 @@ import (
 
 // fetchRecordByID loads a single record with its BelongsTo relation display columns
 // and respects multi-tenant scoping and soft deletes.
-func (p *Panel) fetchRecordByID(r *web.Request, res *Resource, id int64, includeTrashed bool) (map[string]any, error) {
+func (p *Panel) fetchRecordByID(r *web.Request, res *Resource, id any, includeTrashed bool) (map[string]any, error) {
 	conn := db.From(r)
 	joins, _ := res.relationJoins()
 	joinSQL := buildJoinSQL(joins)
 	selectCols := res.selectColumnsAliased(joins)
 
 	whereParts := []string{`base."id" = $1`}
-	args := []any{id}
+	args := []any{sqlKey(id)}
 	if res.SoftDeletes && !includeTrashed {
 		whereParts = append(whereParts, `base."deleted_at" IS NULL`)
 	}
@@ -152,8 +151,8 @@ func (p *Panel) handleViewPage(r *web.Request, res *Resource) *web.Response {
 	if !res.Policy.AllowsView(r) {
 		return web.Abort(http.StatusForbidden)
 	}
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
+	id, ok := res.routeKey(r.PathValue("id"))
+	if !ok {
 		return web.Abort(http.StatusNotFound)
 	}
 	record, err := p.fetchRecordByID(r, res, id, res.SoftDeletes)
@@ -180,8 +179,8 @@ func (p *Panel) handleEditPage(r *web.Request, res *Resource) *web.Response {
 	if !res.Policy.AllowsUpdate(r) {
 		return web.Abort(http.StatusForbidden)
 	}
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
+	id, ok := res.routeKey(r.PathValue("id"))
+	if !ok {
 		return web.Abort(http.StatusNotFound)
 	}
 	record, err := p.fetchRecordByID(r, res, id, res.SoftDeletes)

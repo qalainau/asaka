@@ -893,4 +893,20 @@ type Resource struct {
 	HeaderWidgets   []Widget
 	FooterWidgets   []Widget
 	Stats           func(ctx context.Context) ([]StatCard, error)
+
+	// Model binds the Resource to a Laravel for Go model (see Model). Writes
+	// made in the panel then run the model's hooks and dispatch its events.
+	// Table is read from the model and may be left empty.
+	//
+	// A create writes every field of the model, as the framework's model.Create
+	// does: a column that has no Field is written as the Go zero value of its
+	// struct field, not left to the database default. Tag a column that the
+	// database defaults `db:",default"` (its zero value is then left out of the
+	// INSERT), or make it a pointer. When the panel has a TenantColumn but no
+	// tenant resolves for the request, the column is not set and is written as zero.
+	Model ModelBinding
+	// ImportDispatchesEvents makes CSV imports dispatch the model's events.
+	// By default an import mutes them (the model's hooks still run), so that
+	// importing thousands of rows does not send thousands of emails.
+	ImportDispatchesEvents bool
 }

@@ -48,6 +48,9 @@ type asyncImportJob struct {
 	owner      string
 	conn       *db.DB
 	storageDir string
+	// values carries the application and other values of the request that
+	// queued the import, for the model events of a Resource with a Model.
+	values context.Context
 }
 
 func generateImportErrorFilename(slug string, now time.Time) string {
@@ -292,6 +295,7 @@ func (p *Panel) handleAsyncImportCSV(r *web.Request, res *Resource) *web.Respons
 		owner:      p.requestOwner(r),
 		conn:       db.From(r),
 		storageDir: exportStorageDir(),
+		values:     context.WithoutCancel(r.Context()),
 	}
 
 	run := func(bgCtx context.Context) {
@@ -346,7 +350,16 @@ func (p *Panel) runAsyncImport(bgCtx context.Context, job asyncImportJob) {
 	imported := 0
 	var failedRows []failedImportRow
 
-	if len(rows) > 0 {
+	if len(rows) > 0 && job.res.Model != nil {
+		var err error
+		imported, failedRows, err = p.importModelAsync(bgCtx, job, rows)
+		if err != nil {
+			notify(Notify(fmt.Sprintf("%s Import Failed", job.res.Label)).
+				Danger().
+				WithBody(fmt.Sprintf("Could not commit import transaction: %v", err)))
+			return
+		}
+	} else if len(rows) > 0 {
 		tx, err := job.conn.Begin(bgCtx)
 		if err != nil {
 			notify(Notify(fmt.Sprintf("%s Import Failed", job.res.Label)).

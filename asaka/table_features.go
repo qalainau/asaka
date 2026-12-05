@@ -93,6 +93,9 @@ func (p *Panel) handleRestore(r *web.Request, res *Resource) *web.Response {
 	if !res.SoftDeletes || !res.Policy.AllowsUpdate(r) {
 		return web.Abort(http.StatusForbidden)
 	}
+	if res.Model != nil {
+		return p.handleRestoreModel(r, res)
+	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		return web.Abort(http.StatusNotFound)
@@ -116,6 +119,9 @@ func (p *Panel) handleRestore(r *web.Request, res *Resource) *web.Response {
 func (p *Panel) handleForceDelete(r *web.Request, res *Resource) *web.Response {
 	if !res.SoftDeletes || !res.Policy.AllowsDelete(r) {
 		return web.Abort(http.StatusForbidden)
+	}
+	if res.Model != nil {
+		return p.handleForceDeleteModel(r, res)
 	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {

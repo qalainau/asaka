@@ -58,6 +58,10 @@ func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
 		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 	}
 
+	if res.Model != nil {
+		return p.importCSVModel(r, res, parsedRows, parseSkipped)
+	}
+
 	conn := db.From(r)
 	imported := 0
 	skipped := parseSkipped
@@ -334,6 +338,21 @@ func (p *Panel) RecordActivity(ctx context.Context, resourceSlug string, recordI
 }
 
 func (p *Panel) recordActivity(ctx context.Context, resourceSlug string, recordID *int64, action, summary string) {
+	var key any
+	if recordID != nil {
+		key = *recordID
+	}
+	p.recordActivityKey(ctx, resourceSlug, key, action, summary, nil)
+}
+
+// The write is best-effort, as it always was: a failing insert never blocks
+// the edit that it logs.
+//
+// recordActivityKey is recordActivity for a record of any key type. An integer
+// key goes into record_id; any other key leaves it NULL (record_id is a
+// BIGINT), so the caller puts the key in the summary. The changes are written
+// only when activity_logs has a changes column.
+func (p *Panel) recordActivityKey(ctx context.Context, resourceSlug string, key any, action, summary string, changes []fieldChange) {
 	if !p.EnableActivityLog || ctx == nil {
 		return
 	}
@@ -345,14 +364,32 @@ func (p *Panel) recordActivity(ctx context.Context, resourceSlug string, recordI
 		return
 	}
 	var recVal any
-	if recordID != nil {
-		recVal = *recordID
+	if n, ok := key.(int64); ok {
+		recVal = n
 	}
-	q, args := p.Dialect.RewriteSQLWithArgs(
-		`INSERT INTO "activity_logs" ("resource_slug", "record_id", "action", "summary", "created_at") VALUES ($1, $2, $3, $4, $5)`,
-		resourceSlug, recVal, action, summary, time.Now(),
-	)
-	_, _ = conn.ExecContext(ctx, q, args...)
+	var q string
+	var args []any
+	if len(changes) > 0 && p.activityHasChanges(ctx) {
+		q, args = p.Dialect.RewriteSQLWithArgs(
+			`INSERT INTO "activity_logs" ("resource_slug", "record_id", "action", "summary", "changes", "created_at") VALUES ($1, $2, $3, $4, $5, $6)`,
+			resourceSlug, recVal, action, summary, changesJSON(changes), time.Now(),
+		)
+	} else {
+		q, args = p.Dialect.RewriteSQLWithArgs(
+			`INSERT INTO "activity_logs" ("resource_slug", "record_id", "action", "summary", "created_at") VALUES ($1, $2, $3, $4, $5)`,
+			resourceSlug, recVal, action, summary, time.Now(),
+		)
+	}
+	insert := func(ctx context.Context) error {
+		_, err := db.From(ctx).ExecContext(ctx, q, args...)
+		return err
+	}
+	if db.InTransaction(ctx) {
+		// A savepoint keeps a failed insert from aborting the caller's PostgreSQL transaction.
+		_ = db.Transaction(ctx, insert)
+		return
+	}
+	_ = insert(ctx)
 }
 
 func (p *Panel) handleExportCSV(r *web.Request, res *Resource) *web.Response {

@@ -27,7 +27,7 @@ export default function RelationManagerPanel({
 }: {
     prefix: string;
     resourceSlug: string;
-    recordId: number;
+    recordId: string | number;
     relation: RelationTabDef;
 }) {
     const [records, setRecords] = useState<Record<string, unknown>[]>([]);

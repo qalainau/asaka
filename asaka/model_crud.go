@@ -1,0 +1,707 @@
+package asaka
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.laravel.com/db"
+	"go.laravel.com/event"
+	"go.laravel.com/web"
+)
+
+// This file holds the write handlers of a Resource that has a Model. The
+// handlers of a Resource without one stay in handlers_crud.go, untouched.
+
+// checkModelBinding runs when a Resource with a Model is registered. It fills
+// in Table and panics, as Mount does, for a binding the panel cannot serve.
+func (res *Resource) checkModelBinding() {
+	m := res.Model
+	if res.Table == "" {
+		res.Table = m.table()
+	} else if res.Table != m.table() {
+		panic(fmt.Sprintf("asaka: resource %q: Table %q does not match table %q of its Model; remove Table or correct it", res.Slug, res.Table, m.table()))
+	}
+	if m.keyColumn() != "id" {
+		panic(fmt.Sprintf("asaka: resource %q: the Model's key column is %q, but the panel needs it to be \"id\"; remove the db tag from the ID field", res.Slug, m.keyColumn()))
+	}
+	if res.SoftDeletes && !m.hasColumn("deleted_at") {
+		panic(fmt.Sprintf("asaka: resource %q: SoftDeletes is set, but the Model has no deleted_at field", res.Slug))
+	}
+	if m.integerKey() {
+		return
+	}
+	var unsupported []string
+	h := res.Hooks
+	for name, set := range map[string]bool{
+		"Hooks.AfterCreate":  h.AfterCreate != nil,
+		"Hooks.BeforeUpdate": h.BeforeUpdate != nil,
+		"Hooks.AfterUpdate":  h.AfterUpdate != nil,
+		"Hooks.BeforeDelete": h.BeforeDelete != nil,
+		"Hooks.AfterDelete":  h.AfterDelete != nil,
+		"RowActions":         len(res.RowActions) > 0,
+		"BulkActions":        len(res.BulkActions) > 0,
+		"Relations":          len(res.Relations) > 0,
+		"ReorderColumn":      res.ReorderColumn != "",
+	} {
+		if set {
+			unsupported = append(unsupported, name)
+		}
+	}
+	if len(unsupported) > 0 {
+		slices.Sort(unsupported)
+		panic(fmt.Sprintf("asaka: resource %q: %s cannot be used with a Model whose key is not an integer (its ids are int64); use the model's hooks and events instead", res.Slug, strings.Join(unsupported, ", ")))
+	}
+}
+
+// checkModelTenants panics when the panel scopes by a tenant column that the
+// Model of a tenant-scoped Resource does not have: every create would fail on a
+// column that no form field can show. Mount calls it, because TenantColumn may
+// be set after Register.
+func (p *Panel) checkModelTenants() {
+	if p.TenantColumn == "" {
+		return
+	}
+	for _, res := range p.Resources {
+		if res.Model != nil && !res.SkipTenant && !res.Model.hasColumn(p.TenantColumn) {
+			panic(fmt.Sprintf("asaka: resource %q: the panel scopes by tenant column %q, but its Model has no such column; add the field or set SkipTenant", res.Slug, p.TenantColumn))
+		}
+	}
+}
+
+// routeKey parses the {id} of a URL: a model's key type for a Resource with a
+// Model, an int64 otherwise.
+func (res *Resource) routeKey(raw string) (any, bool) {
+	if res.Model != nil {
+		return res.Model.parseKey(raw)
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	return n, err == nil
+}
+
+// hookID returns key as the int64 that the Hooks of a Resource take.
+func hookID(key any) int64 {
+	n, _ := key.(int64)
+	return n
+}
+
+func (p *Panel) modelScope(ctx context.Context, res *Resource) recordScope {
+	var scope recordScope
+	if col, val, ok := p.tenantScope(ctx, res); ok {
+		scope.tenantColumn, scope.tenantValue = col, val
+	}
+	return scope
+}
+
+// valuesByColumn maps the quoted column names of extractFieldValuesForOp to their values.
+func valuesByColumn(cols []string, vals []any) map[string]any {
+	out := make(map[string]any, len(cols)+1)
+	for i, c := range cols {
+		out[strings.Trim(c, `"`)] = vals[i]
+	}
+	return out
+}
+
+func formErrors(message string) map[string]any {
+	return map[string]any{"errors": map[string]string{"_form": message}}
+}
+
+// modelFailure turns the error of a model write into a response. An error with
+// a status (not found, or one of the app's own) is that status; a database
+// failure is a 500; anything else came from a model hook and is shown to the
+// user above the form.
+func modelFailure(err error, inline bool) *web.Response {
+	form := func(message string) *web.Response {
+		body := formErrors(message)
+		if inline {
+			body["error"] = message
+		}
+		return web.JSON(body).WithStatus(http.StatusUnprocessableEntity)
+	}
+	if db.IsUniqueViolation(err) {
+		return form("A record with the same unique value already exists.")
+	}
+	var queryErr *db.QueryError
+	var withStatus interface{ StatusCode() int }
+	if errors.As(err, &queryErr) || errors.As(err, &withStatus) {
+		return web.Fail(err)
+	}
+	return form(err.Error())
+}
+
+func fieldErrorsResponse(errs map[string]string, inline bool) *web.Response {
+	body := map[string]any{"errors": errs}
+	if inline {
+		for _, m := range errs {
+			body["error"] = m
+			break
+		}
+	}
+	return web.JSON(body).WithStatus(http.StatusUnprocessableEntity)
+}
+
+// primeActivity finds out, outside any transaction, whether activity_logs has
+// a changes column. A failed query inside a PostgreSQL transaction would abort it.
+func (p *Panel) primeActivity(ctx context.Context) {
+	if p.EnableActivityLog {
+		p.activityHasChanges(ctx)
+	}
+}
+
+func (p *Panel) activityHasChanges(ctx context.Context) bool {
+	p.changesOnce.Do(func() {
+		defer func() { _ = recover() }()
+		conn := db.From(ctx)
+		if conn == nil {
+			return
+		}
+		q, _ := p.Dialect.RewriteSQLWithArgs(`SELECT "changes" FROM "activity_logs" WHERE 1=0`)
+		rows, err := conn.QueryContext(ctx, q)
+		if err != nil {
+			return
+		}
+		_ = rows.Close()
+		p.changesColumn = true
+	})
+	return p.changesColumn
+}
+
+func changesJSON(changes []fieldChange) any {
+	out := make(map[string]map[string]any, len(changes))
+	for _, c := range changes {
+		out[c.Column] = map[string]any{"old": jsonSafe(c.Old), "new": jsonSafe(c.New)}
+	}
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return nil
+	}
+	return string(raw)
+}
+
+func jsonSafe(v any) any {
+	if _, err := json.Marshal(v); err != nil {
+		return fmt.Sprint(v)
+	}
+	return v
+}
+
+func (p *Panel) modelAudit(res *Resource, key any, action, summary string) auditFunc {
+	return func(ctx context.Context, changes []fieldChange) error {
+		p.recordActivityKey(ctx, res.Slug, key, action, summary, changes)
+		return nil
+	}
+}
+
+func (p *Panel) redirectToIndex(res *Resource) *web.Response {
+	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+}
+
+func (p *Panel) handleStoreModel(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsCreate(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
+	payload, err := readJSONBody(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if res.Hooks.BeforeCreate != nil {
+		payload, err = res.Hooks.BeforeCreate(r, payload)
+		if err != nil {
+			return web.Fail(err)
+		}
+	}
+
+	cols, _, vals, fieldErrs := extractFieldValuesForOp(res, payload, "create")
+	if len(fieldErrs) > 0 {
+		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
+	}
+	if uniqueErrs, err := p.checkUniqueFields(r, db.From(r), res, cols, vals, nil); err != nil {
+		return web.Fail(err)
+	} else if len(uniqueErrs) > 0 {
+		return web.JSON(map[string]any{"errors": uniqueErrs}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	values := valuesByColumn(cols, vals)
+	if tCol, tVal, ok := p.tenantScope(r, res); ok {
+		if _, has := values[tCol]; !has {
+			values[tCol] = tVal
+		}
+	}
+
+	p.primeActivity(r)
+	summaryFor := func(key any) string { return fmt.Sprintf("Created %s #%v", res.SingularLabel, key) }
+	key, fieldErrs, err := res.Model.create(r, values, func(ctx context.Context, key any) error {
+		p.recordActivityKey(ctx, res.Slug, key, "created", summaryFor(key), nil)
+		return nil
+	})
+	if err != nil {
+		return modelFailure(err, false)
+	}
+	if len(fieldErrs) > 0 {
+		return fieldErrorsResponse(fieldErrs, false)
+	}
+
+	if res.Hooks.AfterCreate != nil {
+		_ = res.Hooks.AfterCreate(r, hookID(key), payload)
+	}
+
+	msg := fmt.Sprintf("Created %s successfully.", res.SingularLabel)
+	Notify(msg).Success().Send(r)
+	r.Session().Flash("flash", msg)
+	return p.redirectToIndex(res)
+}
+
+// authorizeRecord loads the record for a Policy that looks at the record. It
+// returns the response to send when the request must stop.
+func (p *Panel) authorizeRecord(r *web.Request, res *Resource, key any, allowed func(*web.Request, map[string]any) bool) *web.Response {
+	existing, err := p.fetchRecordByID(r, res, key, res.SoftDeletes)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if existing == nil {
+		return web.Abort(http.StatusNotFound)
+	}
+	if !allowed(r, existing) {
+		return web.Abort(http.StatusForbidden)
+	}
+	return nil
+}
+
+func (p *Panel) handleUpdateModel(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsUpdate(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+	key, ok := res.Model.parseKey(r.PathValue("id"))
+	if !ok {
+		return web.Abort(http.StatusNotFound)
+	}
+	if res.Policy.CanUpdateRecord != nil {
+		if resp := p.authorizeRecord(r, res, key, res.Policy.AllowsUpdateRecord); resp != nil {
+			return resp
+		}
+	}
+
+	payload, err := readJSONBody(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if res.Hooks.BeforeUpdate != nil {
+		payload, err = res.Hooks.BeforeUpdate(r, hookID(key), payload)
+		if err != nil {
+			return web.Fail(err)
+		}
+	}
+
+	cols, _, vals, fieldErrs := extractFieldValuesForOp(res, payload, "edit")
+	if len(fieldErrs) > 0 {
+		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
+	}
+	if uniqueErrs, err := p.checkUniqueFields(r, db.From(r), res, cols, vals, key); err != nil {
+		return web.Fail(err)
+	} else if len(uniqueErrs) > 0 {
+		return web.JSON(map[string]any{"errors": uniqueErrs}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	p.primeActivity(r)
+	summary := fmt.Sprintf("Updated %s #%v", res.SingularLabel, key)
+	fieldErrs, err = res.Model.update(r, key, valuesByColumn(cols, vals), p.modelScope(r, res), p.modelAudit(res, key, "updated", summary))
+	if err != nil {
+		return modelFailure(err, false)
+	}
+	if len(fieldErrs) > 0 {
+		return fieldErrorsResponse(fieldErrs, false)
+	}
+
+	if res.Hooks.AfterUpdate != nil {
+		_ = res.Hooks.AfterUpdate(r, hookID(key), payload)
+	}
+
+	msg := fmt.Sprintf("Updated %s #%v.", res.SingularLabel, key)
+	Notify(msg).Success().Send(r)
+	r.Session().Flash("flash", msg)
+	return p.redirectToIndex(res)
+}
+
+func (p *Panel) handleInlineUpdateModel(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsUpdate(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
+	started := time.Now()
+	key, ok := res.Model.parseKey(r.PathValue("id"))
+	if !ok {
+		return web.Abort(http.StatusNotFound)
+	}
+	if res.Policy.CanUpdateRecord != nil {
+		if resp := p.authorizeRecord(r, res, key, res.Policy.AllowsUpdateRecord); resp != nil {
+			return resp
+		}
+	}
+
+	var body struct {
+		Field string `json:"field"`
+		Value any    `json:"value"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		return web.Abort(http.StatusBadRequest)
+	}
+
+	var targetField *Field
+	fields := res.EffectiveFields()
+	for i := range fields {
+		if fields[i].Name == body.Field {
+			targetField = &fields[i]
+			break
+		}
+	}
+	if targetField == nil {
+		return web.Abort(http.StatusUnprocessableEntity)
+	}
+
+	payload := map[string]any{body.Field: body.Value}
+	var err error
+	if res.Hooks.BeforeUpdate != nil {
+		payload, err = res.Hooks.BeforeUpdate(r, hookID(key), payload)
+		if err != nil {
+			return web.Fail(err)
+		}
+	}
+
+	dbVal, errMsg := validateFieldValue(*targetField, payload[body.Field])
+	if errMsg != "" {
+		return web.JSON(map[string]any{"error": errMsg}).WithStatus(http.StatusUnprocessableEntity)
+	}
+	if targetField.Unique {
+		dup, err := p.checkUnique(r, db.From(r), res, targetField.Name, dbVal, key)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if dup {
+			return web.JSON(map[string]any{
+				"error": fmt.Sprintf("%s has already been taken.", targetField.Label),
+			}).WithStatus(http.StatusUnprocessableEntity)
+		}
+	}
+
+	p.primeActivity(r)
+	summary := fmt.Sprintf("Inline updated %s #%v (%s)", res.SingularLabel, key, body.Field)
+	fieldErrs, err := res.Model.update(r, key, map[string]any{body.Field: dbVal}, p.modelScope(r, res), p.modelAudit(res, key, "inline_updated", summary))
+	if err != nil {
+		return modelFailure(err, true)
+	}
+	if len(fieldErrs) > 0 {
+		return fieldErrorsResponse(fieldErrs, true)
+	}
+
+	if res.Hooks.AfterUpdate != nil {
+		_ = res.Hooks.AfterUpdate(r, hookID(key), payload)
+	}
+
+	ms := float64(time.Since(started).Microseconds()) / 1000.0
+	return web.JSON(map[string]any{"ok": true, "server_ms": ms})
+}
+
+func (p *Panel) handleDestroyModel(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsDelete(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+	key, ok := res.Model.parseKey(r.PathValue("id"))
+	if !ok {
+		return web.Abort(http.StatusNotFound)
+	}
+	if res.Policy.CanDeleteRecord != nil {
+		if resp := p.authorizeRecord(r, res, key, res.Policy.AllowsDeleteRecord); resp != nil {
+			return resp
+		}
+	}
+	if res.Hooks.BeforeDelete != nil {
+		if err := res.Hooks.BeforeDelete(r, hookID(key)); err != nil {
+			return web.Fail(err)
+		}
+	}
+
+	p.primeActivity(r)
+	summary := fmt.Sprintf("Deleted %s #%v", res.SingularLabel, key)
+	if err := res.Model.delete(r, key, p.modelScope(r, res), res.SoftDeletes, p.modelAudit(res, key, "deleted", summary)); err != nil {
+		return modelFailure(err, false)
+	}
+	if res.Hooks.AfterDelete != nil {
+		_ = res.Hooks.AfterDelete(r, hookID(key))
+	}
+
+	msg := fmt.Sprintf("Deleted %s #%v.", res.SingularLabel, key)
+	Notify(msg).Success().Send(r)
+	r.Session().Flash("flash", msg)
+	return p.redirectToIndex(res)
+}
+
+// decodeBulkKeys reads {"ids": [...]} where an id is a JSON number or string,
+// and drops the ones that are not valid keys of the model.
+func decodeBulkKeys(r *web.Request, res *Resource) ([]any, bool) {
+	var body struct {
+		IDs []any `json:"ids"`
+	}
+	dec := json.NewDecoder(r.Body)
+	dec.UseNumber()
+	if err := dec.Decode(&body); err != nil || len(body.IDs) == 0 {
+		return nil, false
+	}
+	keys := make([]any, 0, len(body.IDs))
+	for _, raw := range body.IDs {
+		var text string
+		switch v := raw.(type) {
+		case string:
+			text = v
+		case json.Number:
+			text = v.String()
+		default:
+			continue
+		}
+		if key, ok := res.Model.parseKey(text); ok {
+			keys = append(keys, key)
+		}
+	}
+	return keys, true
+}
+
+func (p *Panel) handleBulkDeleteModel(r *web.Request, res *Resource) *web.Response {
+	if !res.Policy.AllowsDelete(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+
+	keys, ok := decodeBulkKeys(r, res)
+	if !ok {
+		return p.redirectToIndex(res)
+	}
+	if len(keys) > 50 {
+		r.Session().Flash("flash", "Demo guard: bulk delete is limited to 50 rows at once.")
+		return p.redirectToIndex(res)
+	}
+
+	if res.Policy.CanDeleteRecord != nil {
+		allowed := make([]any, 0, len(keys))
+		for _, key := range keys {
+			existing, err := p.fetchRecordByID(r, res, key, res.SoftDeletes)
+			if err != nil {
+				return web.Fail(err)
+			}
+			if existing == nil {
+				continue
+			}
+			if !res.Policy.AllowsDeleteRecord(r, existing) {
+				return web.Abort(http.StatusForbidden)
+			}
+			allowed = append(allowed, key)
+		}
+		keys = allowed
+	}
+	if len(keys) == 0 {
+		return p.redirectToIndex(res)
+	}
+
+	if res.Hooks.BeforeDelete != nil {
+		for _, key := range keys {
+			if err := res.Hooks.BeforeDelete(r, hookID(key)); err != nil {
+				return web.Fail(err)
+			}
+		}
+	}
+
+	p.primeActivity(r)
+	deleted, err := res.Model.bulkDelete(r, keys, p.modelScope(r, res), res.SoftDeletes, func(ctx context.Context, n int) error {
+		p.recordActivityKey(ctx, res.Slug, nil, "bulk_deleted", fmt.Sprintf("Bulk deleted %d %s(s)", n, res.SingularLabel), nil)
+		return nil
+	})
+	if err != nil {
+		return modelFailure(err, false)
+	}
+	if res.Hooks.AfterDelete != nil {
+		for _, key := range keys {
+			_ = res.Hooks.AfterDelete(r, hookID(key))
+		}
+	}
+
+	r.Session().Flash("flash", fmt.Sprintf("Deleted %d %s(s).", deleted, res.SingularLabel))
+	return p.redirectToIndex(res)
+}
+
+func (p *Panel) handleRestoreModel(r *web.Request, res *Resource) *web.Response {
+	key, ok := res.Model.parseKey(r.PathValue("id"))
+	if !ok {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	p.primeActivity(r)
+	summary := fmt.Sprintf("Restored %s #%v", res.SingularLabel, key)
+	if err := res.Model.restore(r, key, p.modelScope(r, res), p.modelAudit(res, key, "restored", summary)); err != nil {
+		return modelFailure(err, false)
+	}
+	Notify(fmt.Sprintf("Restored %s #%v.", res.SingularLabel, key)).Success().Send(r)
+	r.Session().Flash("flash", fmt.Sprintf("Restored %s #%v.", res.SingularLabel, key))
+	return p.redirectToIndex(res)
+}
+
+func (p *Panel) handleForceDeleteModel(r *web.Request, res *Resource) *web.Response {
+	key, ok := res.Model.parseKey(r.PathValue("id"))
+	if !ok {
+		return web.Abort(http.StatusNotFound)
+	}
+	if res.Hooks.BeforeDelete != nil {
+		if err := res.Hooks.BeforeDelete(r, hookID(key)); err != nil {
+			return web.Fail(err)
+		}
+	}
+
+	p.primeActivity(r)
+	summary := fmt.Sprintf("Permanently deleted %s #%v", res.SingularLabel, key)
+	if err := res.Model.forceDelete(r, key, p.modelScope(r, res), p.modelAudit(res, key, "force_deleted", summary)); err != nil {
+		return modelFailure(err, false)
+	}
+	if res.Hooks.AfterDelete != nil {
+		_ = res.Hooks.AfterDelete(r, hookID(key))
+	}
+	Notify(fmt.Sprintf("Permanently deleted %s #%v.", res.SingularLabel, key)).Warning().Send(r)
+	r.Session().Flash("flash", fmt.Sprintf("Permanently deleted %s #%v.", res.SingularLabel, key))
+	return p.redirectToIndex(res)
+}
+
+// importRowError is a CSV row that was refused for a reason worth showing.
+type importRowError struct{ message string }
+
+func (e *importRowError) Error() string { return e.message }
+
+// importModelRow creates one imported row through the model, in a savepoint of
+// the import's transaction so that a refused row leaves the others alone.
+func (p *Panel) importModelRow(ctx context.Context, res *Resource, cols []string, vals []any, tenantCol string, tenantVal any, hasTenant bool) (any, error) {
+	var key any
+	err := db.Transaction(ctx, func(ctx context.Context) error {
+		if uniqueErrs, err := p.checkUniqueFields(ctx, db.From(ctx), res, cols, vals, nil); err != nil {
+			return err
+		} else if len(uniqueErrs) > 0 {
+			return &importRowError{formatFieldErrorsSummary(uniqueErrs)}
+		}
+		values := valuesByColumn(cols, vals)
+		if hasTenant && tenantCol != "" {
+			if _, has := values[tenantCol]; !has {
+				values[tenantCol] = tenantVal
+			}
+		}
+		created, fieldErrs, err := res.Model.create(ctx, values, nil)
+		if err != nil {
+			return err
+		}
+		if len(fieldErrs) > 0 {
+			return &importRowError{formatFieldErrorsSummary(fieldErrs)}
+		}
+		key = created
+		return nil
+	})
+	return key, err
+}
+
+// importContext returns ctx with the model events muted, unless the Resource asks for them.
+func importContext(ctx context.Context, res *Resource) context.Context {
+	if res.ImportDispatchesEvents {
+		return ctx
+	}
+	return event.Muted(ctx)
+}
+
+// importCSVModel is the synchronous CSV import of a Resource with a Model.
+func (p *Panel) importCSVModel(r *web.Request, res *Resource, rows []map[string]any, skipped int) *web.Response {
+	tCol, tVal, hasTenant := p.tenantScope(r, res)
+	imported := 0
+	err := db.Transaction(importContext(r, res), func(ctx context.Context) error {
+		for _, payload := range rows {
+			cols, _, vals, fieldErrs := extractFieldValues(res, payload)
+			if len(fieldErrs) > 0 {
+				skipped++
+				continue
+			}
+			if _, err := p.importModelRow(ctx, res, cols, vals, tCol, tVal, hasTenant); err != nil {
+				skipped++
+				continue
+			}
+			imported++
+		}
+		return nil
+	})
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	msg := fmt.Sprintf("Imported %d rows (%d skipped)", imported, skipped)
+	p.recordActivity(r, res.Slug, nil, "import_csv", msg)
+	r.Session().Flash("flash", msg)
+	return p.redirectToIndex(res)
+}
+
+// valueContext reads its own values first, then the values of the request that
+// started a background job. Cancellation comes from the first only.
+type valueContext struct {
+	context.Context
+	values context.Context
+}
+
+func (c valueContext) Value(key any) any {
+	if v := c.Context.Value(key); v != nil {
+		return v
+	}
+	if c.values == nil {
+		return nil
+	}
+	return c.values.Value(key)
+}
+
+// importModelAsync is the background CSV import of a Resource with a Model.
+func (p *Panel) importModelAsync(bgCtx context.Context, job asyncImportJob, rows []mappedCSVRow) (int, []failedImportRow, error) {
+	var ctx context.Context = valueContext{Context: bgCtx, values: job.values}
+	ctx = importContext(job.conn.Context(ctx), job.res)
+
+	imported := 0
+	var failed []failedImportRow
+	err := db.Transaction(ctx, func(ctx context.Context) error {
+		imported, failed = 0, nil
+		for _, row := range rows {
+			fail := func(msg string) {
+				failed = append(failed, failedImportRow{Line: row.Line, Error: msg, Raw: row.Raw})
+			}
+			if bgCtx.Err() != nil {
+				fail("import timed out")
+				continue
+			}
+
+			payload := row.Payload
+			if job.res.Hooks.BeforeCreate != nil {
+				var hookErr error
+				if payload, hookErr = job.res.Hooks.BeforeCreate(bgCtx, payload); hookErr != nil {
+					fail(hookErr.Error())
+					continue
+				}
+			}
+			cols, _, vals, fieldErrs := extractFieldValuesForOp(job.res, payload, "create")
+			if len(fieldErrs) > 0 {
+				fail(formatFieldErrorsSummary(fieldErrs))
+				continue
+			}
+			key, err := p.importModelRow(ctx, job.res, cols, vals, job.tenantCol, job.tenantVal, job.hasTenant)
+			if err != nil {
+				fail(err.Error())
+				continue
+			}
+			if job.res.Hooks.AfterCreate != nil {
+				_ = job.res.Hooks.AfterCreate(bgCtx, hookID(key), payload)
+			}
+			imported++
+		}
+		return nil
+	})
+	return imported, failed, err
+}

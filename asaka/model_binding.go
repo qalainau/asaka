@@ -1,0 +1,578 @@
+package asaka
+
+import (
+	"context"
+	"database/sql"
+	"encoding"
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.laravel.com/crypt"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+)
+
+// ModelBinding connects a Resource to a Laravel for Go model, so that writes
+// made in the panel run the model's hooks and dispatch its events. Create one
+// with Model and set it as Resource.Model.
+//
+// This file is the only place in the package that imports go.laravel.com/model.
+type ModelBinding interface {
+	table() string
+	keyColumn() string
+	integerKey() bool
+	hasTimestamps() bool
+	hasColumn(column string) bool
+	parseKey(raw string) (any, bool)
+	create(ctx context.Context, values map[string]any, audit createAuditFunc) (key any, fieldErrs map[string]string, err error)
+	update(ctx context.Context, key any, values map[string]any, scope recordScope, audit auditFunc) (fieldErrs map[string]string, err error)
+	delete(ctx context.Context, key any, scope recordScope, soft bool, audit auditFunc) error
+	bulkDelete(ctx context.Context, keys []any, scope recordScope, soft bool, audit bulkAuditFunc) (deleted int, err error)
+	restore(ctx context.Context, key any, scope recordScope, audit auditFunc) error
+	forceDelete(ctx context.Context, key any, scope recordScope, audit auditFunc) error
+}
+
+// recordScope narrows the rows a write may touch. The tenant column and value
+// go into the same query that loads the row, so another tenant's key is a
+// not-found, never a row to check afterwards.
+type recordScope struct {
+	tenantColumn string
+	tenantValue  any
+	// liveOnly skips soft-deleted rows.
+	liveOnly bool
+}
+
+// fieldChange is one column that a write changed, with its value before and after.
+type fieldChange struct {
+	Column string
+	Old    any
+	New    any
+}
+
+// auditFunc runs inside the write's transaction after the model write.
+type auditFunc func(ctx context.Context, changes []fieldChange) error
+
+// createAuditFunc runs inside the create's transaction with the new key.
+type createAuditFunc func(ctx context.Context, key any) error
+
+// bulkAuditFunc runs inside the bulk write's transaction after the last row.
+type bulkAuditFunc func(ctx context.Context, deleted int) error
+
+// Model binds a Resource to the model T. The table, the key and the timestamp
+// columns come from T, and every write the panel makes for the Resource goes
+// through model.Create, model.Update and model.Delete.
+func Model[T any]() ModelBinding {
+	t := reflect.TypeFor[T]()
+	key, err := model.KeyField(t)
+	if err != nil {
+		panic(fmt.Sprintf("asaka: Model[%s]: %v", t, err))
+	}
+
+	b := &binding[T]{
+		tableName: db.TableName(t.Name()),
+		keyIndex:  key.Index,
+		keyType:   key.Type,
+		columns:   map[string][]int{},
+	}
+	if named, ok := reflect.New(t).Interface().(interface{ TableName() string }); ok {
+		b.tableName = named.TableName()
+	}
+	for _, f := range db.Fields(t) {
+		b.columns[f.Column] = f.Index
+		if slices.Equal(f.Index, key.Index) {
+			b.keyCol = f.Column
+		}
+	}
+	switch key.Type.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		b.integer = true
+	}
+	for _, col := range []string{"created_at", "updated_at"} {
+		idx, ok := b.columns[col]
+		if !ok || !isTimeType(t.FieldByIndex(idx).Type) {
+			b.timestamps = false
+			return b
+		}
+		b.timestamps = true
+	}
+	return b
+}
+
+func isTimeType(t reflect.Type) bool {
+	return t == reflect.TypeFor[time.Time]() || t == reflect.TypeFor[*time.Time]()
+}
+
+type binding[T any] struct {
+	tableName  string
+	keyCol     string
+	keyIndex   []int
+	keyType    reflect.Type
+	integer    bool
+	timestamps bool
+	columns    map[string][]int
+}
+
+func (b *binding[T]) table() string           { return b.tableName }
+func (b *binding[T]) keyColumn() string       { return b.keyCol }
+func (b *binding[T]) integerKey() bool        { return b.integer }
+func (b *binding[T]) hasTimestamps() bool     { return b.timestamps }
+func (b *binding[T]) hasColumn(c string) bool { _, ok := b.columns[c]; return ok }
+
+// parseKey converts the {id} of a URL into the type of the model's key. An
+// integer key becomes an int64; any other key is parsed into the key's own
+// type, so that an invalid uuid is a not-found rather than a database error.
+func (b *binding[T]) parseKey(raw string) (any, bool) {
+	if b.integer {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		return n, err == nil
+	}
+	if raw == "" {
+		return nil, false
+	}
+	v := reflect.New(b.keyType)
+	if u, ok := v.Interface().(encoding.TextUnmarshaler); ok {
+		if u.UnmarshalText([]byte(raw)) != nil {
+			return nil, false
+		}
+		return v.Elem().Interface(), true
+	}
+	if b.keyType.Kind() == reflect.String {
+		v.Elem().SetString(raw)
+		return v.Elem().Interface(), true
+	}
+	return nil, false
+}
+
+// sqlKey turns a key from parseKey into a value that a query can bind.
+func sqlKey(key any) any {
+	switch k := key.(type) {
+	case nil, int64, string:
+		return key
+	case int:
+		return int64(k)
+	case fmt.Stringer:
+		return k.String()
+	}
+	if v := reflect.ValueOf(key); v.Kind() == reflect.String {
+		return v.String()
+	}
+	return key
+}
+
+func (b *binding[T]) query(scope recordScope) *model.Builder[T] {
+	q := model.Query[T]()
+	if scope.tenantColumn != "" {
+		q = q.WhereEq(scope.tenantColumn, scope.tenantValue)
+	}
+	if scope.liveOnly {
+		q = q.WhereNull("deleted_at")
+	}
+	return q
+}
+
+func (b *binding[T]) find(ctx context.Context, key any, scope recordScope) (T, error) {
+	return b.query(scope).Find(ctx, sqlKey(key))
+}
+
+func (b *binding[T]) keyOf(m *T) any {
+	f := reflect.ValueOf(m).Elem().FieldByIndex(b.keyIndex)
+	switch f.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return f.Int()
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return int64(f.Uint())
+	}
+	return f.Interface()
+}
+
+func (b *binding[T]) create(ctx context.Context, values map[string]any, audit createAuditFunc) (any, map[string]string, error) {
+	var m T
+	root := reflect.ValueOf(&m).Elem()
+	errs := map[string]string{}
+	for col, raw := range values {
+		idx, ok := b.columns[col]
+		if !ok {
+			errs[col] = "is not a column of the model"
+			continue
+		}
+		field, err := fieldByIndexAlloc(root, idx)
+		if err == nil {
+			err = fill(field, raw)
+		}
+		if err != nil {
+			errs[col] = err.Error()
+		}
+	}
+	if len(errs) > 0 {
+		return nil, errs, nil
+	}
+	// A transaction makes the Created listeners run after the commit, so an
+	// error of a listener is not reported for a row that is already stored.
+	err := db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Create(ctx, &m); err != nil {
+			return err
+		}
+		if audit == nil {
+			return nil
+		}
+		return audit(ctx, b.keyOf(&m))
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return b.keyOf(&m), nil, nil
+}
+
+// typedValues converts form values into values of the model's field types.
+func (b *binding[T]) typedValues(values map[string]any) (db.Values, map[string]string) {
+	out := make(db.Values, len(values))
+	errs := map[string]string{}
+	t := reflect.TypeFor[T]()
+	for col, raw := range values {
+		if col == b.keyCol {
+			continue
+		}
+		idx, ok := b.columns[col]
+		if !ok {
+			errs[col] = "is not a column of the model"
+			continue
+		}
+		v := reflect.New(t.FieldByIndex(idx).Type).Elem()
+		if err := fill(v, raw); err != nil {
+			errs[col] = err.Error()
+			continue
+		}
+		out[col] = v.Interface()
+	}
+	return out, errs
+}
+
+func (b *binding[T]) update(ctx context.Context, key any, values map[string]any, scope recordScope, audit auditFunc) (map[string]string, error) {
+	vals, errs := b.typedValues(values)
+	if len(errs) > 0 {
+		return errs, nil
+	}
+	return nil, db.Transaction(ctx, func(ctx context.Context) error {
+		m, err := b.find(ctx, key, scope)
+		if err != nil {
+			return err
+		}
+		return b.write(ctx, &m, vals, audit)
+	})
+}
+
+// write runs model.Update and hands the columns that really changed to audit.
+func (b *binding[T]) write(ctx context.Context, m *T, vals db.Values, audit auditFunc) error {
+	before := b.snapshot(m)
+	if err := model.Update(ctx, m, vals); err != nil {
+		return err
+	}
+	if audit == nil {
+		return nil
+	}
+	return audit(ctx, b.changes(before, b.snapshot(m)))
+}
+
+func (b *binding[T]) softDeleteValues(deleted bool) (db.Values, error) {
+	var raw any
+	if deleted {
+		raw = time.Now()
+	}
+	vals, errs := b.typedValues(map[string]any{"deleted_at": raw})
+	if len(errs) > 0 {
+		return nil, fmt.Errorf("asaka: deleted_at: %s", errs["deleted_at"])
+	}
+	return vals, nil
+}
+
+func (b *binding[T]) delete(ctx context.Context, key any, scope recordScope, soft bool, audit auditFunc) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if soft {
+			scope.liveOnly = true
+		}
+		m, err := b.find(ctx, key, scope)
+		if err != nil {
+			return err
+		}
+		if soft {
+			vals, err := b.softDeleteValues(true)
+			if err != nil {
+				return err
+			}
+			return b.write(ctx, &m, vals, audit)
+		}
+		if err := model.Delete(ctx, &m); err != nil {
+			return err
+		}
+		if audit == nil {
+			return nil
+		}
+		return audit(ctx, nil)
+	})
+}
+
+func (b *binding[T]) restore(ctx context.Context, key any, scope recordScope, audit auditFunc) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		m, err := b.find(ctx, key, scope)
+		if err != nil {
+			return err
+		}
+		vals, err := b.softDeleteValues(false)
+		if err != nil {
+			return err
+		}
+		return b.write(ctx, &m, vals, audit)
+	})
+}
+
+func (b *binding[T]) forceDelete(ctx context.Context, key any, scope recordScope, audit auditFunc) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		m, err := b.find(ctx, key, scope)
+		if err != nil {
+			return err
+		}
+		if err := model.Delete(ctx, &m); err != nil {
+			return err
+		}
+		if audit == nil {
+			return nil
+		}
+		return audit(ctx, nil)
+	})
+}
+
+func (b *binding[T]) bulkDelete(ctx context.Context, keys []any, scope recordScope, soft bool, audit bulkAuditFunc) (int, error) {
+	if len(keys) == 0 {
+		return 0, nil
+	}
+	args := make([]any, len(keys))
+	for i, k := range keys {
+		args[i] = sqlKey(k)
+	}
+	deleted := 0
+	err := db.Transaction(ctx, func(ctx context.Context) error {
+		deleted = 0
+		if soft {
+			scope.liveOnly = true
+		}
+		models, err := b.query(scope).WhereIn(b.keyCol, args).Get(ctx)
+		if err != nil {
+			return err
+		}
+		for i := range models {
+			if soft {
+				vals, err := b.softDeleteValues(true)
+				if err != nil {
+					return err
+				}
+				err = model.Update(ctx, &models[i], vals)
+				if err != nil {
+					return err
+				}
+			} else if err := model.Delete(ctx, &models[i]); err != nil {
+				return err
+			}
+			deleted++
+		}
+		if audit == nil {
+			return nil
+		}
+		return audit(ctx, deleted)
+	})
+	if err != nil {
+		return 0, err
+	}
+	return deleted, nil
+}
+
+// snapshot copies the value of every column of m.
+func (b *binding[T]) snapshot(m *T) map[string]any {
+	root := reflect.ValueOf(m).Elem()
+	out := make(map[string]any, len(b.columns))
+	for col, idx := range b.columns {
+		f, err := root.FieldByIndexErr(idx)
+		if err != nil {
+			continue
+		}
+		if f.Kind() == reflect.Pointer && !f.IsNil() {
+			p := reflect.New(f.Type().Elem())
+			p.Elem().Set(f.Elem())
+			out[col] = p.Interface()
+			continue
+		}
+		out[col] = f.Interface()
+	}
+	return out
+}
+
+// changes lists the columns whose value differs, without updated_at.
+func (b *binding[T]) changes(before, after map[string]any) []fieldChange {
+	var out []fieldChange
+	for col, old := range before {
+		if col == "updated_at" {
+			continue
+		}
+		if now := after[col]; !sameValue(old, now) {
+			out = append(out, fieldChange{Column: col, Old: old, New: now})
+		}
+	}
+	slices.SortFunc(out, func(a, c fieldChange) int { return strings.Compare(a.Column, c.Column) })
+	return out
+}
+
+func sameValue(a, b any) bool {
+	switch x := a.(type) {
+	case time.Time:
+		y, ok := b.(time.Time)
+		return ok && x.Equal(y)
+	case *time.Time:
+		y, ok := b.(*time.Time)
+		return ok && (x == nil && y == nil || x != nil && y != nil && x.Equal(*y))
+	}
+	return reflect.DeepEqual(a, b)
+}
+
+// fieldByIndexAlloc is FieldByIndex that allocates nil embedded struct pointers.
+func fieldByIndexAlloc(v reflect.Value, index []int) (reflect.Value, error) {
+	for i, x := range index {
+		if i > 0 && v.Kind() == reflect.Pointer {
+			if v.IsNil() {
+				if !v.CanSet() {
+					return reflect.Value{}, fmt.Errorf("cannot set an embedded struct")
+				}
+				v.Set(reflect.New(v.Type().Elem()))
+			}
+			v = v.Elem()
+		}
+		v = v.Field(x)
+	}
+	return v, nil
+}
+
+var encryptedType = reflect.TypeFor[interface {
+	Decrypt(*crypt.Encrypter, string) error
+}]()
+
+var (
+	textUnmarshalerType = reflect.TypeFor[encoding.TextUnmarshaler]()
+	scannerType         = reflect.TypeFor[sql.Scanner]()
+	timeType            = reflect.TypeFor[time.Time]()
+)
+
+var timeLayouts = []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02 15:04:05", "2006-01-02 15:04", "2006-01-02"}
+
+// fill puts a validated form value into field. Asaka holds a form value as a
+// string, an int64, a bool, nil or a JSON string, and the field can be any type
+// a model uses: framework docs say not to validate a form into the model, so
+// the conversion is done here, one column at a time.
+func fill(field reflect.Value, val any) error {
+	t := field.Type()
+	if val == nil {
+		field.SetZero()
+		return nil
+	}
+	if t.Kind() == reflect.Pointer {
+		if s, ok := val.(string); ok && s == "" {
+			field.SetZero()
+			return nil
+		}
+		p := reflect.New(t.Elem())
+		if err := fill(p.Elem(), val); err != nil {
+			return err
+		}
+		field.Set(p)
+		return nil
+	}
+	if v := reflect.ValueOf(val); v.Type().AssignableTo(t) {
+		field.Set(v)
+		return nil
+	}
+	if reflect.PointerTo(t).Implements(encryptedType) {
+		// A crypt.Encrypted[T] holds the plain value in Value; the write encrypts it.
+		return fill(field.FieldByName("Value"), val)
+	}
+	if s, ok := val.(string); ok {
+		return fillString(field, s)
+	}
+	if reflect.PointerTo(t).Implements(scannerType) {
+		return field.Addr().Interface().(sql.Scanner).Scan(val)
+	}
+	raw, err := json.Marshal(val)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(raw, field.Addr().Interface()); err != nil {
+		return fmt.Errorf("%v isn't a valid %s", val, t)
+	}
+	return nil
+}
+
+func fillString(field reflect.Value, s string) error {
+	t := field.Type()
+	if t == timeType {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			field.SetZero()
+			return nil
+		}
+		for _, layout := range timeLayouts {
+			if tm, err := time.ParseInLocation(layout, s, time.UTC); err == nil {
+				field.Set(reflect.ValueOf(tm))
+				return nil
+			}
+		}
+		return fmt.Errorf("%q isn't a date or time", s)
+	}
+	if s == "" && t.Kind() != reflect.String {
+		field.SetZero()
+		return nil
+	}
+	ptr := reflect.PointerTo(t)
+	if ptr.Implements(textUnmarshalerType) {
+		return field.Addr().Interface().(encoding.TextUnmarshaler).UnmarshalText([]byte(s))
+	}
+	if ptr.Implements(scannerType) {
+		return field.Addr().Interface().(sql.Scanner).Scan(s)
+	}
+	switch t.Kind() {
+	case reflect.String:
+		field.SetString(s)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		n, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
+		if err != nil || field.OverflowInt(n) {
+			return fmt.Errorf("%q isn't a whole number", s)
+		}
+		field.SetInt(n)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		n, err := strconv.ParseUint(strings.TrimSpace(s), 10, 64)
+		if err != nil || field.OverflowUint(n) {
+			return fmt.Errorf("%q isn't a positive whole number", s)
+		}
+		field.SetUint(n)
+	case reflect.Float32, reflect.Float64:
+		f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+		if err != nil {
+			return fmt.Errorf("%q isn't a number", s)
+		}
+		field.SetFloat(f)
+	case reflect.Bool:
+		v, err := strconv.ParseBool(strings.TrimSpace(s))
+		if err != nil {
+			return fmt.Errorf("%q isn't true or false", s)
+		}
+		field.SetBool(v)
+	case reflect.Slice, reflect.Map, reflect.Struct, reflect.Interface, reflect.Array:
+		if err := json.Unmarshal([]byte(s), field.Addr().Interface()); err != nil {
+			return fmt.Errorf("%q isn't valid JSON for %s", s, t)
+		}
+	default:
+		return fmt.Errorf("%s can't be filled from a string", t)
+	}
+	return nil
+}

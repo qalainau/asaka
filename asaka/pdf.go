@@ -8,7 +8,6 @@ import (
 	"math"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -1062,8 +1061,8 @@ func (p *Panel) handleRecordPDF(r *web.Request, res *Resource) *web.Response {
 		return web.Abort(http.StatusForbidden)
 	}
 
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
+	id, ok := res.routeKey(r.PathValue("id"))
+	if !ok {
 		return web.Abort(http.StatusNotFound)
 	}
 
@@ -1095,7 +1094,7 @@ func (p *Panel) handleRecordPDF(r *web.Request, res *Resource) *web.Response {
 		pdfBytes = RenderRecordPDF(p.Title, p.PrimaryColor, res, record, time.Now().UTC())
 	}
 
-	filename := fmt.Sprintf("%s-%d.pdf", sanitizeExportSlug(res.Slug), id)
+	filename := fmt.Sprintf("%s-%v.pdf", sanitizeExportSlug(res.Slug), id)
 	return servePDFResponse(r, filename, pdfBytes)
 }
 

@@ -42,7 +42,7 @@ export default function ResourceView({
     notifications?: AsakaNotification[] | null;
 }) {
     const { t } = useI18n();
-    const id = Number(record.id);
+    const id = record.id as string | number;
     const [activeAction, setActiveAction] = useState<ActionDef | null>(null);
     const [activeRelIdx, setActiveRelIdx] = useState(0);
     const relations = resource.relations ?? [];

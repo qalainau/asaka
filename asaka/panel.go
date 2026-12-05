@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"go.laravel.com/db"
@@ -63,6 +64,8 @@ type Panel struct {
 	ServerTiming          bool
 	BackupEnabled         bool
 	dbStatsFn             DBPoolStatsProvider
+	changesOnce           sync.Once
+	changesColumn         bool
 	jobs                  *JobRunner
 }
 
@@ -336,6 +339,9 @@ func (p *Panel) queryCtx(ctx context.Context) (context.Context, context.CancelFu
 
 func (p *Panel) Register(resources ...*Resource) *Panel {
 	for _, res := range resources {
+		if res.Model != nil {
+			res.checkModelBinding()
+		}
 		if res.PerPage <= 0 {
 			res.PerPage = 12
 		}
@@ -402,6 +408,7 @@ func (p *Panel) Mount(route *routing.Router) {
 	if p.Guard == nil && !(p.Auth != nil && p.Auth.Enabled) && !p.anonymous {
 		panic(fmt.Sprintf("asaka: panel %q has no access control; call WithAuthGuard(...) or WithAuth(...), or WithoutAuth() to mount it publicly on purpose", p.Prefix))
 	}
+	p.checkModelTenants()
 	// Built-in Auth routes (unauthenticated login/register)
 	if p.Auth != nil && p.Auth.Enabled {
 		route.Get(p.Prefix+"/login", func(r *web.Request) *web.Response { return p.handleLoginPage(r) })

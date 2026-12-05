@@ -512,13 +512,27 @@ func extractFieldValuesForOp(res *Resource, payload map[string]any, op string) (
 	return cols, placeholders, vals, errs
 }
 
-func (p *Panel) buildCheckUniqueQuery(ctx context.Context, res *Resource, col string, val any, excludeID int64) (string, []any) {
+// hasExcludedKey reports whether a unique check leaves a record out: an
+// integer key above zero, or any other key that is set.
+func hasExcludedKey(key any) bool {
+	switch k := key.(type) {
+	case nil:
+		return false
+	case int:
+		return k > 0
+	case int64:
+		return k > 0
+	}
+	return true
+}
+
+func (p *Panel) buildCheckUniqueQuery(ctx context.Context, res *Resource, col string, val any, excludeID any) (string, []any) {
 	whereParts := []string{fmt.Sprintf(`%s = $1`, quoteIdent(col))}
 	args := []any{val}
 	argIdx := 2
-	if excludeID > 0 {
+	if hasExcludedKey(excludeID) {
 		whereParts = append(whereParts, fmt.Sprintf(`"id" != $%d`, argIdx))
-		args = append(args, excludeID)
+		args = append(args, sqlKey(excludeID))
 		argIdx++
 	}
 	if res.SoftDeletes {
@@ -530,7 +544,7 @@ func (p *Panel) buildCheckUniqueQuery(ctx context.Context, res *Resource, col st
 	return q, args
 }
 
-func (p *Panel) checkUnique(ctx context.Context, conn *db.DB, res *Resource, col string, val any, excludeID int64) (bool, error) {
+func (p *Panel) checkUnique(ctx context.Context, conn *db.DB, res *Resource, col string, val any, excludeID any) (bool, error) {
 	if val == nil || strings.TrimSpace(fmt.Sprint(val)) == "" {
 		return false, nil
 	}
@@ -543,7 +557,7 @@ func (p *Panel) checkUnique(ctx context.Context, conn *db.DB, res *Resource, col
 	return exists, nil
 }
 
-func (p *Panel) checkUniqueFields(ctx context.Context, conn *db.DB, res *Resource, cols []string, vals []any, excludeID int64) (map[string]string, error) {
+func (p *Panel) checkUniqueFields(ctx context.Context, conn *db.DB, res *Resource, cols []string, vals []any, excludeID any) (map[string]string, error) {
 	fields := res.EffectiveFields()
 	fieldByQuotedCol := make(map[string]Field, len(fields))
 	for _, f := range fields {

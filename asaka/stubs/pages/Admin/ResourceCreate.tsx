@@ -131,6 +131,14 @@ export default function ResourceCreate({
 
                 <form onSubmit={handleSubmit} className="space-y-5">
                     <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                        {errors._form && (
+                            <div
+                                role="alert"
+                                className="mb-4 rounded-lg border border-rose-500/30 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
+                            >
+                                {errors._form}
+                            </div>
+                        )}
                         <SchemaRenderer
                             nodes={nodes}
                             formData={formData}
