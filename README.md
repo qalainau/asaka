@@ -289,6 +289,43 @@ p.Mount(route)
 
 `Mount` panics unless the panel has `WithAuthGuard(...)` or an enabled `WithAuth(...)`. For demos and local development only, `WithoutAuth()` mounts the panel publicly (every route, including CRUD, import, bulk delete, uploads and backup, is open to anyone).
 
+## Using your app's policies
+
+If your application already has `auth.Ability` policies for a model (the ones you call with `auth.Can` in handlers), use them as the Policy of the Resource (v0.21+) instead of writing the rule again over a `map[string]any`:
+
+```go
+&asaka.Resource{
+	Slug:  "orders",
+	Model: asaka.Model[models.Order](),
+	Policy: asaka.ModelPolicy(asaka.Abilities[models.Order, models.User]{
+		ViewAny: policies.ViewAnyOrder, // func() auth.Ability[models.User]
+		View:    policies.ViewOrder,    // func(*models.Order) auth.Ability[models.User]
+		Create:  policies.CreateOrder,
+		Update:  policies.UpdateOrder,
+		Delete:  policies.DeleteOrder,
+	}),
+}
+```
+
+| `Abilities` field | `Policy` field | Asked for |
+| --- | --- | --- |
+| `ViewAny` | `CanView` | the list, exports, every page of the Resource |
+| `View` | `CanViewRecord` | the view page and PDF of a record, `can_view` of a row |
+| `Create` | `CanCreate` | the create page, create, CSV import |
+| `Update` | `CanUpdateRecord` | the edit page, update, inline edit, restore, `can_update` of a row |
+| `Delete` | `CanDeleteRecord` | delete, bulk delete, permanent delete, `can_delete` of a row |
+
+- A `nil` field allows the action. `ModelPolicy` returns a plain `Policy`, so you can still set the other fields of it, and the roles of `WithRBAC` and an Action's `Authorize` still have to allow too.
+- **The panel reads every column of the model** for the rows it asks about (list, view, edit, delete, bulk delete, restore), builds the `*models.Order` once per row from the values as the database returned them (JSON, bytes, times with their zone and `""` are exact; an encrypted column is decrypted), without another query, and removes those columns before it sends the row or gives it to an Action's callbacks. So `policies.UpdateOrder` can read `order.UserID` although the table does not show it.
+- **Everything but an allow denies.** A denial, an error from `auth.Can` that is not a denial (it is logged), a panic in an ability (logged), a row that cannot be turned into a model, and a guest (an `auth.Ability` never runs for a visitor who is not logged in, so a `WithoutAuth()` panel with no `auth.Session` denies all).
+- A bulk delete, a row or bulk Action, or a reorder that includes one row the policy refuses is refused as a whole (`403`), and nothing is changed. A relation manager follows its parent: `View` for reading, `Update` for writing. An ability that denies with `auth.DenyAsNotFound()` answers `404` on the record's pages.
+- **`View` does not filter rows.** The list, the CSV and PDF exports and the global search still show every row; use the tenant scope or a query scope to hide rows. `View` guards the view page and the record's PDF.
+- **Use the framework's auth.** `ModelPolicy` runs `auth.Can`, which sees the users of `auth.Session` (or a request guard), not the ones of Asaka's own `WithAuth(...)`: such a panel is refused at startup (`Mount` panics, `asaka.Package` errors). Use `WithAuthGuard` with `auth.Session`.
+- To decide for guests, as a public demo does, write the abilities as `auth.GuestAbility` and use `asaka.GuestAbilities[models.Order, models.User]` (the same fields). A Resource uses one of the two types; to put an `Ability` among them, wrap it in a function that returns `auth.Allow(false)` for a `nil` user and calls it otherwise.
+- The Resource must have `Model: asaka.Model[T]()` of the same `T`. `Mount` panics and `asaka.Package` stops the application for a `ModelPolicy` with no `Model` or with another one.
+- An ability that queries the database runs once per row of the list.
+- Test it as your own handlers: `client.ActingAs(&user).Get("/admin/orders")`.
+
 ## Prerequisites
 
 - **Go 1.27+**

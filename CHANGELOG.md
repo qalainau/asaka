@@ -2,7 +2,38 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
-## [v0.20.0] - Unreleased
+## [v0.21.0] - Unreleased
+
+Use your application's `auth.Ability` policies as the Policy of a Resource, so the rule is written once. A Resource that does not use `ModelPolicy` works as before.
+
+### Added
+- `asaka.ModelPolicy(asaka.Abilities[T, U]{ViewAny, View, Create, Update, Delete})` returns a `Policy`: `ViewAny` becomes `CanView`, `View` `CanViewRecord`, `Create` `CanCreate`, `Update` `CanUpdateRecord`, `Delete` `CanDeleteRecord`. `ViewAny` and `Create` are `func() auth.Ability[U]`, the others `func(*T) auth.Ability[U]` (the names and shapes of Laravel for Go's policies guide); a nil field allows, as a nil function of `Policy` does. Nothing is added to `Resource`, so every place that asks the `Policy` (list rows, show, edit, update, inline update, delete, bulk delete, restore, permanent delete, the PDF of a record) asks the abilities.
+- `asaka.GuestAbilities[T, U]`: the same fields with `auth.GuestAbility[U]`, which also run for a visitor who is not logged in (a nil user). Go has no field type that holds both kinds of function, so a Resource uses `Abilities` or `GuestAbilities`; convert an `Ability` with `auth.GuestAbility[U](ability)` to put it among the guest ones (it then runs for a guest with a nil user).
+- A record ability gets a `*T` built once for the row from the values the panel has read, with no new query. **The panel reads every column of the model** for the list, show, edit, delete, bulk delete and restore of such a Resource (each is selected under a short alias `__ap<N>`, as the database returns it, so a JSON column, bytes, a time with its zone and an empty string reach the policy exactly as stored; an encrypted column is decrypted with the application's encrypter), so a policy that reads `order.UserID` sees it although the list does not show it. Those extra columns are removed from every row before it is sent to the browser (list, show, edit, PDF of a record).
+- `Mount` panics, and `asaka.Package` returns an error that stops the application, for a `ModelPolicy` on a Resource with no `Model`, with a `Model` of another type, with a model column that starts with `__ap` (the panel's alias), or on a panel that uses Asaka's own `WithAuth(...)` (`auth.Can` does not see its users, so everything would be denied: use `WithAuthGuard` with the framework's `auth.Session`).
+- An ability that returns `auth.DenyAsNotFound()` makes the pages of that record answer `404` instead of `403` (the list only shows `can_*` false).
+
+### Security
+- **Row and bulk actions check `CanUpdateRecord`.** `POST {prefix}/{resource}/actions/{name}` asked only `CanUpdate` (the Resource's) and the Action's `Authorize`, so a user could run an action on a record that the record's policy refuses to update. It now loads every selected record and answers `403` without running anything when one is refused (header actions are unchanged). This applies to every Resource that sets `CanUpdateRecord`, not only `ModelPolicy`.
+- **Relation managers check the parent's record policy.** Listing a relation needs `CanViewRecord` of the parent; creating, updating and deleting a child, attaching and detaching need `CanUpdateRecord`. Before, only the Resource-level `CanView` / `CanUpdate` and the tenant were asked.
+- **Reordering checks `CanUpdateRecord` of every record in the list** (the cap of 500 stays); one refusal answers `403` and nothing is reordered.
+- **Restore and permanent delete check the record's Policy** (see Changed).
+
+### Changed
+- The notification bell is translated (en, ja, ar: title, unread count, mark read, delete, close, empty state), and a notification's title and body take `dir="auto"`, so an English message in the Arabic panel keeps its period at the end.
+- **Restore and permanent delete check the record's Policy.** With a `Model`, restoring and permanently deleting a soft-deleted record asked only `CanUpdate` and `CanDelete` (the Resource's), never `CanUpdateRecord` and `CanDeleteRecord`, so a rule on the record did not apply to them. They now check them as update and delete do (403 for a refused record). A Resource that sets `CanUpdateRecord` or `CanDeleteRecord` and a `Model` and relied on restoring any record must allow them there.
+
+### Notes
+- **Closed by default.** Anything but an allow denies: a denial, an error from `auth.Can` that is not a denial (logged with `slog`), a panic in an ability (logged; `auth.Can` panics for a request with no authentication, so a `WithoutAuth()` panel that has no `auth.Session` denies everything), a row that cannot be turned into a `*T` (logged), and a guest for an `Ability`. The panel's own `Policy` functions are not touched.
+- A column that the row lacks is an error that denies, never a zero `T` field: the policy would read it as a fact. Encrypted columns (`crypt.Encrypted`) reach the policy decrypted with the application's encrypter; if the key is missing or wrong, the row is denied.
+- Roles (`WithRBAC`) and an `Action`'s `Authorize` still apply: all of them have to allow. A bulk delete with a refused row is refused as a whole (403), as it is for a `Policy` of functions, and nothing is deleted.
+- `ViewAny` refuses the list, the export and the record pages. As before, `CanView` does not hide the Resource from the navigation. **`View` is not a row filter**: the list, the CSV and PDF exports and the global search still show every row of the Resource; it only decides the view page, the record's PDF and `can_view`. To hide rows, use the tenant scope (`WithTenantScope`) or a query scope.
+- Restore uses the `Update` ability and permanent delete uses `Delete`.
+- The edit page's `record_meta` (and so the buttons) comes from the record as stored, not from what `BeforeFill` returned.
+- A request's record ability runs for each row of the list (`can_update`, `can_delete`, `can_view`): an ability that queries the database runs one query per row. Prefer abilities that read the model.
+- Upgrading: nothing to run.
+
+## [v0.20.0] - 2026-12-06
 
 Send to Asaka's notification bell from the notifications of your own application (Laravel for Go `notification`), next to mail and SMS. Nothing changes for a panel or an application that does not use it.
 
