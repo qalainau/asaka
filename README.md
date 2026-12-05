@@ -180,18 +180,37 @@ npm install lucide-react
 @custom-variant dark (&:where(.dark, .dark *));
 ```
 
-2. Register your resources and mount the panel in `routes/web.go`:
+2. Build the panel and list it in `Packages` in `bootstrap/app.go`:
 
 ```go
 import "github.com/qalainau/asaka/asaka"
 
-asaka.New("Admin", "/admin").
-	WithAuthGuard(requireAuth). // or .WithAuth(asaka.AuthConfig{...})
-	Register(OrdersResource()).
-	Mount(route)
+func Options() laravel.Options {
+	return laravel.Options{
+		Packages: []laravel.Package{
+			asaka.Package(admin.NewPanel()), // several panels: asaka.Package(admin.NewPanel(), ops.NewPanel())
+		},
+		// ...
+	}
+}
+
+// admin/panel.go
+func NewPanel() *asaka.Panel {
+	return asaka.New("Admin", "/admin").
+		WithAuthGuard(requireAuth). // or .WithAuth(asaka.AuthConfig{...})
+		Register(OrdersResource())
+}
 ```
 
-3. Build your frontend assets (`npm run build` or `npm run dev`) and open `/admin`.
+The package mounts the panel's routes, adds the migrations of Asaka's own tables (`asaka_notifications`, `asaka_roles`, `asaka_user_roles`) and the `asaka:doctor` command. If there is no panel, two panels share a prefix, a panel has no access control, or a public (`WithoutAuth()`) panel is listed before a guarded one, the application refuses to start with an error naming the problem. A resource whose `Model` the panel cannot serve still panics in `Panel.Register`, when the panel is built.
+
+`activity_logs` stays your application's table: create it in your own migration (columns `id`, `resource_slug`, `record_id`, `action`, `summary`, `created_at`, and optionally `changes`).
+
+If you mounted the panel inside a route group with extra middleware (an IP allowlist, your own auth) and used `WithoutAuth()` because the group protected it, the package path does not have that group: give the panel its own guard (`WithAuthGuard`) before you switch.
+
+3. Run `laravel migrate` (the migrations skip Asaka tables that already exist), build your frontend assets (`npm run build` or `npm run dev`) and open `/admin`.
+
+The older way still works: call `panel.Mount(route)` in `routes/web.go` instead of listing the package (`asaka install --mount` prints those steps). `Mount` panics where the package returns an error, and creates its tables at runtime.
 
 Pass `--force` to `asaka install` to overwrite existing UI files when upgrading.
 

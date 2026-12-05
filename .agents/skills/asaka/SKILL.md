@@ -11,6 +11,8 @@ Import package `github.com/qalainau/asaka/asaka` (and `github.com/qalainau/asaka
 
 ## 1. Quick Setup & Mounting
 
+**v0.15+: install as a package (preferred).** In `bootstrap/app.go`: `Packages: []laravel.Package{asaka.Package(admin.NewPanel())}`, then `laravel migrate`. Do not also call `Mount` for the same panel. The package returns startup errors (no access control, duplicate prefix, a `WithoutAuth()` panel before a guarded one) instead of panicking, adds migrations for the `asaka_*` tables and `asaka:doctor`. `activity_logs` stays the app's own migration. `panel.Mount(route)` in `routes/web.go` remains the older way.
+
 Build and mount a `*asaka.Panel` in `routes/web.go` (or a dedicated `admin` package):
 
 ```go

@@ -2,6 +2,21 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.15.0] - Unreleased
+
+Install Asaka as a Laravel for Go package. `Mount` keeps working.
+
+### Added
+- `asaka.Package(panels ...*Panel)`: list it in `laravel.Options.Packages`. It mounts each panel, adds migrations for Asaka's own tables (`asaka_notifications`, `asaka_roles`, `asaka_user_roles`; `IF NOT EXISTS`, so they run over tables the runtime already created) and registers the `asaka:doctor` command. `activity_logs` remains the application's table.
+- Startup checks return an error from the package (the application does not start) instead of panicking: no panel, a nil panel, two panels with the same prefix, a panel with no access control, and a `WithoutAuth()` panel listed before a guarded one (the shared uploads route uses the first panel's guard). Model-binding problems still panic in `Panel.Register`.
+- `asaka install` prints the package steps; `asaka install --mount` prints the older `Mount` steps.
+
+### Fixed
+- MySQL: sending a database notification or checking an RBAC permission no longer runs `CREATE TABLE IF NOT EXISTS` when the table exists. MySQL commits the open transaction on any DDL, so a notification sent inside `db.Transaction` used to commit the earlier writes.
+
+### Not changed
+- RBAC role storage and `asaka:doctor` are still PostgreSQL-only. The package's RBAC migration creates the tables on MySQL and SQLite too, but the runtime path does not.
+
 ## [v0.14.0] - Unreleased
 
 Bind a resource to a Laravel for Go model, so that edits made in the panel run the app's model hooks and events. Resources without a model keep working exactly as before.
