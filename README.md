@@ -348,6 +348,46 @@ It needs the same things as `search.Query[models.Order](q)` in your own handlers
 - Only Cmd+K changes. The search box of a list, the exports and `SearchColumns` Resources work as before. Rows that your app writes outside the model (raw SQL, a muted import) are not in a dedicated engine's index until you `search:import`; the `database` engine always sees the table.
 - Test it with the `database` engine, as the framework's testing guide says.
 
+## Serving Asaka's own UI (no Node)
+
+By default (`asaka install`) the pages are copied into `resources/js/` and built by your Vite. From v0.23 a panel can serve its screens from the bundle that ships inside Asaka (`/vendor/asaka/asaka.js` and `asaka.css`, built from the same `asaka/stubs`), so an upgrade is `go get` and the application needs no Node for Asaka's screens:
+
+```go
+asaka.Package(admin.NewPanel().WithBundledUI())
+```
+
+Nothing is copied, `npm run build` is not needed for the panel, and the panel does not load your `/build/` assets. A panel without `WithBundledUI` works as before.
+
+**Your own fields, widgets and pages.** `asaka install --extensions` writes `vite.asaka.ts` and `resources/js/asaka-extensions.ts` (and copies no UI files). Add the plugin and the entry to `vite.config.ts` (`plugins: [asaka(), ...]`, and `resources/js/asaka-extensions.ts` in the `input` of the laravel plugin), then:
+
+```go
+admin.NewPanel().WithBundledUI(asaka.UIExtensions("resources/js/asaka-extensions.ts"))
+```
+
+The page loads Asaka's bundle first (it sets `window.Asaka`), then your entry, then a small script that starts Asaka, so every registration is done before the first render (the bundle never starts by itself when you declare extensions). In the entry call `Asaka.registerAsakaField`, `registerAsakaWidget` and `registerAsakaPage(name, component)`. `react`, `react-dom`, `react/jsx-runtime` and `@inertiajs/react` come from `window.Asaka` (the plugin redirects them for the entry and for every file it imports, also lazily or from `node_modules`), so there is one React on the page and hooks work in any file of your extension. If you register after an `await`, pass the promise to `Asaka.ready(...)`. The entry is looked up in your Vite manifest at startup: outside debug mode an entry that a manifest lacks stops the application with an error naming it; with no build at all it only logs a warning, and the panel loads no extension until you build.
+
+**Your Inertia settings.** The panel runs an `inertia.Middleware` of its own: it removes the one of your application from the panel's routes (a middleware in `m.Global` cannot be removed, and the panel's then runs inside it). The framework offers no way to read your middleware's state, so hand it over:
+
+```go
+admin.NewPanel().WithBundledUI(asaka.UIInertia(inertia.Middleware{
+	Share:          share,   // your shared props reach Asaka's pages
+	Version:        version, // optional: your own version function
+	EncryptHistory: true,
+}))
+```
+
+Asaka copies your value (`Share`, `EncryptHistory`, `PreserveBigIntegers`, `AllErrors`, `RootID`, ...) and sets its own `RootView`, `ErrorPage` (Asaka's error page, in English, Japanese and Arabic) and `Version`: your `Version` function, or the hash of your Vite manifest, followed by the hash of Asaka's bundle, so a `go get` that brings a new bundle makes open pages reload (no 409 loop, and no stale bundle). Without `UIInertia` the defaults apply and your `Share` props do not reach Asaka's pages. The pages are not server-side rendered. The scripts and styles carry your CSP nonce (`cspNonce`).
+
+
+**What you lose.**
+- **Editing Asaka's page files.** They are inside the module. To change one, keep the `asaka install` way (copy the files, build them with your Vite).
+- **Tailwind classes of your own in extensions.** Asaka's CSS holds only the classes its pages use, so a new class in your extension has no style. Style extensions with a CSS file of your own (imported from the extension entry).
+- **Colors.** Asaka's CSS reads the Tailwind palette through CSS variables, so you can override them from your own CSS (imported by your extension entry): `--color-slate-50`..`950`, `--color-cyan-50`..`950` (the default accent), `--color-emerald-*`, `--color-rose-*`, `--color-amber-*`, `--color-sky-*` (all `50`..`950`), `--color-indigo-` and `--color-violet-` (`300`, `500`, `600`, `700`), `--color-gray-` (`50`, `200`, `300`, `400`, `700`, `900`), `--color-white`, `--color-black`, and `--font-sans`. A color that the bundle does not use is not in its CSS: a new color you add to your own `@theme` does not reach Asaka's pages.
+- **Hot reload of Asaka's pages.** Only your extension entry reloads in development.
+- **Your own root view and `ErrorPage`.** The panel uses Asaka's (`resources/views/vendor/asaka/root.html` overrides the root view).
+
+The bundle is 662 kB of JavaScript (178 kB gzip) and 81 kB of CSS (12.5 kB gzip), about 0.73 MB embedded in every binary that lists `WithBundledUI` (the files are embedded in the module either way). To replace a file of the bundle, put your copy in `public/vendor/asaka/`: it overrides the embedded file and survives `go get` upgrades (so check it after one: it also hides the new bundle's file). To change the root view, `resources/views/vendor/asaka/root.html`. Maintainers: `cd asaka/ui && npm ci && npm run build:asaka-ui` (or `npm --prefix asaka/ui run build:asaka-ui`), then commit `asaka/ui/dist` (a Go test fails when it is older than `asaka/stubs`).
+
 ## Prerequisites
 
 - **Go 1.27+**
@@ -448,7 +488,8 @@ Use `github.com/qalainau/asaka/asaka/asakatest` to assert panel registration, ro
 
 - `asaka/` — Core server-driven panel package (schema, CRUD/JOIN/inline handlers, global search, dashboard metrics, policy/guard, RBAC, multi-tenant scoping, native PDF/CSV exports, SSE notifications, unit tests).
 - `asaka/asakatest/` — Testing helpers for asserting panel registration, routes, and policies.
-- `asaka/stubs/` — Embedded React/TypeScript UI stubs installed by `cmd/asaka install`.
+- `asaka/stubs/` — Embedded React/TypeScript UI stubs installed by `cmd/asaka install` (the single source of the pages).
+- `asaka/ui/` — Vite config and entry that build the stubs into `asaka/ui/dist`, the bundle served at `/vendor/asaka/` by `WithBundledUI` (`cd asaka/ui && npm ci && npm run build:asaka-ui`).
 - `cmd/asaka/` — CLI installer & code generators (`install`, `make:resource`, `make:page`, `make:widget`, `make:relation-manager`).
 - `.agents/skills/asaka/` — Official Agent Skill for AI coding assistants.
 

@@ -2,7 +2,25 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
-## [v0.22.0] - Unreleased
+## [v0.23.0] - Unreleased
+
+Asaka can serve its own screens from `/vendor/asaka/`, so an application needs neither a copy of the page files (`asaka install`) nor Node to run them. A panel without `WithBundledUI` works as before, and `asaka install` is unchanged.
+
+### Added
+- `Panel.WithBundledUI(opts...)`. The panel's pages use Asaka's own root view and load `/vendor/asaka/asaka.js` and `asaka.css` (embedded in the module, built from `asaka/stubs`, the files `asaka install` copies), not the application's `/build/` assets. It needs `asaka.Package` (`Mount` panics).
+- `asaka.UIExtensions(entry)`: the application's own Vite entry (your `registerAsakaField` fields, widgets and pages). The page loads it after Asaka's bundle, and Asaka renders only after it ran (`window.Asaka.ready(task)` holds the first render for an extension that registers after an `await`). The entry is resolved through the application's Vite manifest; outside debug mode an entry that an existing manifest lacks stops the application at startup (`asaka.Package` returns an error naming it); with no manifest at all it logs a warning and the panel loads no extension.
+- `asaka.UIInertia(inertia.Middleware)`. The panel removes the application's `inertia.Middleware` from its routes (`Router.Without`; one in the global middleware stays and the panel's runs inside it) and runs its own, in a type of its own, built from your value: `Share`, `EncryptHistory`, `PreserveBigIntegers`, `AllErrors`, `RootID` and the rest are copied; `RootView` is Asaka's, `ErrorPage` is the new `Admin/Error` page (stubs; English, Japanese, Arabic, `dir`), and `Version` is yours (or the hash of your Vite manifest) followed by the hash of the embedded bundle, so a `go get` that brings a new bundle reloads open pages. Without `UIInertia` the defaults apply. The pages are not server-side rendered (`inertia.WithoutSSR`), and every script and stylesheet carries the request's `cspNonce` (the root view also sets it as `<meta name="csp-nonce">` for the Inertia client).
+- `window.Asaka = { React, ReactDOM, ReactDOMClient, JsxRuntime, Inertia (the whole @inertiajs/react), AdminLayout, registerAsakaField, registerAsakaWidget, registerAsakaPage, ready, __start }` from the bundle. `registerAsakaPage(name, component)` adds a page of your own (the component a Go handler renders with `inertia.Render`). With `UIExtensions` the bundle never starts by itself: the root view puts a module script that calls `window.Asaka.__start()` after the extension scripts (document order), and the first render waits for the promises given to `ready()`. Without extensions it starts at once.
+- `asaka install --extensions` writes `vite.asaka.ts` (a small Vite plugin that points `react`, `react-dom`, `react-dom/client`, `react/jsx-runtime` and `@inertiajs/react` at `window.Asaka` for the extension entry and every module it reaches, so the page runs one React) and a `resources/js/asaka-extensions.ts` stub. It copies no UI files. `--force` overwrites. `asaka install` without it is unchanged; it now also copies the new `pages/Admin/Error.tsx`.
+- `npm run build:asaka-ui` in `asaka/ui/` (its own `package.json`, for maintainers; `cd asaka/ui && npm ci && npm run build:asaka-ui`) builds `asaka/ui/dist` (`asaka.js`, `asaka.css`, `asaka-ui.json`) with Vite 8 from `asaka/stubs`. `asaka-ui.json` records a hash of the stubs, `asaka/ui/src`, the Vite config and `asaka/ui/package-lock.json`; a Go test (`TestUIBundleMatchesTheStubs`) fails when `dist` is older than its inputs. Release step: `cd asaka/ui && npm ci && npm run build:asaka-ui`, then commit `asaka/ui/dist`.
+
+### Notes
+- **What you lose with `WithBundledUI`:** editing Asaka's page files (they are in the module; copy them with `asaka install` and keep the older way if you need to change one), Tailwind classes of your own inside extensions that Asaka's CSS does not contain (the bundle's CSS holds only the classes Asaka's pages use; style an extension with your own CSS file, or with the CSS variables `--color-*` of Tailwind's palette that Asaka's CSS reads, see the README), the application's `Share` props on Asaka's pages unless you pass `UIInertia`, and hot reload of Asaka's pages (an extension reloads the page in development).
+- Error pages of the panel are Asaka's own (`Admin/Error`), not the application's `ErrorPage`. An error that no panel route answers (an unknown URL) is still the framework's.
+- Size: `asaka.js` 662 kB (178 kB gzip), `asaka.css` 81 kB (12.5 kB gzip), 0.73 MB committed in `asaka/ui/dist` and embedded in every binary of an application that uses the package; every release that changes the pages adds about that much to the module. A file in `public/vendor/asaka/` overrides the embedded one and survives upgrades.
+- The hash that checks `dist` skips dotfiles and reads CRLF as LF; `.gitattributes` keeps `asaka/stubs` and `asaka/ui` on LF. The bundle's Tailwind scans only `asaka/stubs/{pages,components,lib}` and `asaka/ui/src`.
+
+## [v0.22.0] - 2026-12-06
 
 Cmd+K can find rows through your application's search engine (the framework's `search` package) instead of `ILIKE`. A Resource that does not set `GlobalSearch` works as before.
 
@@ -20,7 +38,7 @@ Cmd+K can find rows through your application's search engine (the framework's `s
 - The tenant is given to the engine in the Go type of the model's field (the tenancy mode's tenant is a string). A model with a `SearchDocument` takes its tags, and the `filterable` tenant field, from the document struct.
 - The search box of a list, the exports and the CSV are unchanged. The `database` engine of the framework runs on PostgreSQL, MySQL and SQLite (this release's tests pass on all three), but it scans with `LIKE` unless a field is `fulltext`, and ignores `weight=N`; relevance order comes from the `fulltext` fields (not on SQLite), Meilisearch, Typesense or Turbopuffer.
 
-## [v0.21.0] - Unreleased
+## [v0.21.0] - 2026-12-06
 
 Use your application's `auth.Ability` policies as the Policy of a Resource, so the rule is written once. A Resource that does not use `ModelPolicy` works as before.
 
