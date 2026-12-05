@@ -2,7 +2,7 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
-## [v0.25.0] - Unreleased
+## [v0.25.0] - 2026-12-06
 
 A save that was written for an older version of a record is refused, so that opening a record, waiting, and saving no longer overwrites what someone else saved in between. A client that sends no version (your own forms, scripts, the old API) works as before.
 
