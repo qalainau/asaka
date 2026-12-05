@@ -50,7 +50,7 @@ func TestValidateExportFilename(t *testing.T) {
 func TestGenerateExportFilename(t *testing.T) {
 	fixed := time.Date(2026, 12, 3, 13, 21, 36, 0, time.UTC)
 	got := generateExportFilename("Sales Orders!!", fixed)
-	re := regexp.MustCompile(`^salesorders-20261203-132136-[0-9a-f]{8}\.csv$`)
+	re := regexp.MustCompile(`^salesorders-20261203-132136-[0-9a-f]{32}\.csv$`)
 	if !re.MatchString(got) {
 		t.Fatalf("generateExportFilename() = %q, want match %s", got, re.String())
 	}

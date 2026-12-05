@@ -1189,6 +1189,9 @@ func TestNotificationsRBACUploadAndAsyncHelpers(t *testing.T) {
 	p.AsyncRunner = func(ctx context.Context, fn func(context.Context)) {
 		ranAsync = true
 	}
+	prevExportRoot := exportStorageRoot
+	exportStorageRoot = filepath.Join(t.TempDir(), "exports")
+	t.Cleanup(func() { exportStorageRoot = prevExportRoot })
 	p.Register(&Resource{
 		Slug:          "orders",
 		Table:         "orders",

@@ -89,6 +89,9 @@ func randomHex(nBytes int) string {
 	return hex.EncodeToString(buf)
 }
 
+// handleUpload stores the file under public/uploads/asaka with an unguessable name.
+// The name is the only secret: anyone holding the URL can fetch the file, and a
+// front web server that serves public/ directly bypasses the panel guard.
 func (p *Panel) handleUpload(r *web.Request) *web.Response {
 	if err := r.ParseMultipartForm(int64(hardCapMaxUploadKB) * 1024); err != nil {
 		return web.JSON(map[string]any{"error": "Unable to parse multipart upload."}).WithStatus(http.StatusBadRequest)
@@ -137,7 +140,7 @@ func (p *Panel) handleUpload(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	storedName := fmt.Sprintf("%d_%s_%s", time.Now().UnixMilli(), randomHex(4), safeName)
+	storedName := fmt.Sprintf("%d_%s_%s", time.Now().UnixMilli(), randomHex(16), safeName)
 	destPath := filepath.Join(uploadBaseDir, storedName)
 
 	if err := os.WriteFile(destPath, data, 0o644); err != nil {

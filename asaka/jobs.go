@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"sort"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"go.laravel.com/web"
@@ -38,6 +37,12 @@ type JobSnapshot struct {
 }
 
 type jobEntry struct {
+	// owner, tenant and hasTenant are set once at creation and never change.
+	// A job with no owner and no tenant is a system job.
+	owner     string
+	tenant    string
+	hasTenant bool
+
 	mu     sync.RWMutex
 	snap   JobSnapshot
 	cancel context.CancelFunc
@@ -50,7 +55,6 @@ type jobEntry struct {
 type JobRunner struct {
 	mu      sync.RWMutex
 	jobs    map[string]*jobEntry
-	seq     atomic.Uint64
 	maxKeep int
 }
 
@@ -71,18 +75,58 @@ func (p *Panel) Jobs() *JobRunner {
 }
 
 // Start launches fn in a goroutine with a cancellable context and progress reporter.
+// The job is a system job: it has no owner, so every panel user can see, stream
+// and cancel it. Use Panel.StartJob for jobs that belong to one user.
 func (jr *JobRunner) Start(
 	parent context.Context,
 	name string,
 	fn func(ctx context.Context, report func(done, total int, msg string)) error,
 ) JobSnapshot {
+	return jr.start(parent, name, "", "", false, fn)
+}
+
+// StartJob launches fn like JobRunner.Start but records the requesting user and
+// tenant as the job's owner. Only that user (in that tenant) can see, stream and
+// cancel it; system jobs started with Jobs().Start stay visible to everyone.
+// The job outlives the request: r supplies context values only, not cancellation.
+func (p *Panel) StartJob(
+	r *web.Request,
+	name string,
+	fn func(ctx context.Context, report func(done, total int, msg string)) error,
+) JobSnapshot {
+	parent := context.Background()
+	var (
+		owner, tenant string
+		hasTenant     bool
+	)
+	if r != nil {
+		parent = context.WithoutCancel(r)
+		owner = p.requestOwner(r)
+		_, val, ok := p.tenantScope(r, nil)
+		if ok {
+			hasTenant = true
+			tenant = fmt.Sprintf("%v", val)
+		}
+	}
+	return p.Jobs().start(parent, name, owner, tenant, hasTenant, fn)
+}
+
+func (jr *JobRunner) start(
+	parent context.Context,
+	name, owner, tenant string,
+	hasTenant bool,
+	fn func(ctx context.Context, report func(done, total int, msg string)) error,
+) JobSnapshot {
 	if parent == nil {
 		parent = context.Background()
 	}
-	id := fmt.Sprintf("job-%d-%d", time.Now().Unix(), jr.seq.Add(1))
+	id := "job-" + randomHex(16)
 	ctx, cancel := context.WithCancel(parent)
 
 	entry := &jobEntry{
+		owner:     owner,
+		tenant:    tenant,
+		hasTenant: hasTenant,
 		snap: JobSnapshot{
 			ID:        id,
 			Name:      name,
@@ -110,6 +154,7 @@ func (jr *JobRunner) Start(
 		entry.mu.Unlock()
 	}
 
+	initial := entry.snap
 	go func() {
 		defer cancel()
 		err := fn(ctx, report)
@@ -137,7 +182,7 @@ func (jr *JobRunner) Start(
 		entry.mu.Unlock()
 	}()
 
-	return entry.snap
+	return initial
 }
 
 // Cancel immediately cancels a running job's context.Context.
@@ -206,6 +251,57 @@ func (jr *JobRunner) Stats() (running, completed, failed, cancelled int) {
 		case JobStatusCancelled:
 			cancelled++
 		}
+	}
+	return
+}
+
+// visibleTo reports whether a viewer may see and cancel the job: system jobs are
+// visible to everyone, owned jobs only to the same owner within the same tenant.
+func (e *jobEntry) visibleTo(owner, tenant string, hasTenant bool) bool {
+	if e.owner == "" && !e.hasTenant {
+		return true
+	}
+	return e.owner == owner && e.hasTenant == hasTenant && e.tenant == tenant
+}
+
+func (jr *JobRunner) visibleEntry(id, owner, tenant string, hasTenant bool) (*jobEntry, bool) {
+	jr.mu.RLock()
+	entry, ok := jr.jobs[id]
+	jr.mu.RUnlock()
+	if !ok || !entry.visibleTo(owner, tenant, hasTenant) {
+		return nil, false
+	}
+	return entry, true
+}
+
+func (jr *JobRunner) listVisible(owner, tenant string, hasTenant bool) []JobSnapshot {
+	jr.mu.RLock()
+	entries := make([]*jobEntry, 0, len(jr.jobs))
+	for _, e := range jr.jobs {
+		if e.visibleTo(owner, tenant, hasTenant) {
+			entries = append(entries, e)
+		}
+	}
+	jr.mu.RUnlock()
+
+	out := make([]JobSnapshot, 0, len(entries))
+	for _, e := range entries {
+		e.mu.RLock()
+		out = append(out, e.snap)
+		e.mu.RUnlock()
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].StartedAt.After(out[j].StartedAt)
+	})
+	return out
+}
+
+// jobViewer returns the identity used to filter jobs for this request.
+func (p *Panel) jobViewer(r *web.Request) (owner, tenant string, hasTenant bool) {
+	owner = p.requestOwner(r)
+	if _, val, ok := p.tenantScope(r, nil); ok {
+		hasTenant = true
+		tenant = fmt.Sprintf("%v", val)
 	}
 	return
 }
@@ -308,12 +404,14 @@ func (p *Panel) JobsWidget() Widget {
 }
 
 func (p *Panel) handleJobsIndex(r *web.Request) *web.Response {
-	return web.JSON(map[string]any{"jobs": p.Jobs().List()})
+	owner, tenant, hasTenant := p.jobViewer(r)
+	return web.JSON(map[string]any{"jobs": p.Jobs().listVisible(owner, tenant, hasTenant)})
 }
 
 func (p *Panel) handleJobCancel(r *web.Request) *web.Response {
 	id := r.PathValue("id")
-	if !p.Jobs().Cancel(id) {
+	owner, tenant, hasTenant := p.jobViewer(r)
+	if _, ok := p.Jobs().visibleEntry(id, owner, tenant, hasTenant); !ok || !p.Jobs().Cancel(id) {
 		return web.JSON(map[string]any{"ok": false, "error": "job not running or not found"}).WithStatus(http.StatusNotFound)
 	}
 	return web.JSON(map[string]any{"ok": true, "id": id})
@@ -321,6 +419,10 @@ func (p *Panel) handleJobCancel(r *web.Request) *web.Response {
 
 func (p *Panel) handleJobStream(r *web.Request) *web.Response {
 	id := r.PathValue("id")
+	owner, tenant, hasTenant := p.jobViewer(r)
+	if _, visible := p.Jobs().visibleEntry(id, owner, tenant, hasTenant); !visible {
+		return web.Abort(http.StatusNotFound)
+	}
 	initial, ch, unsub, ok := p.Jobs().subscribe(id)
 	if !ok {
 		return web.Abort(http.StatusNotFound)
