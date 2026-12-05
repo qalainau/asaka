@@ -4,7 +4,7 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/qalainau/asaka.svg)](https://pkg.go.dev/github.com/qalainau/asaka)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-**The Go-native Server-Driven Admin for [Laravel Go](https://github.com/laravel/go) + PostgreSQL / MySQL / SQLite + Inertia v3 + React.**
+**The Go-native Server-Driven Admin for [Laravel Go](https://github.com/laravel/go) + PostgreSQL (MySQL and SQLite are experimental) + Inertia v3 + React.**
 
 Built for Go from day one — not ported from PHP abstractions. Declare a resource once as a plain Go struct and ship a single ~55 MB binary with goroutine-parallel dashboard widgets, O(1) constant-memory streaming CSV, zero-dependency native PDF export, real-time SSE notifications, and drop-in React extensibility.
 
@@ -17,16 +17,47 @@ Built for Go from day one — not ported from PHP abstractions. Declare a resour
 ## Why Asaka?
 
 - **Built for Go, not ported from PHP**: No trait hierarchies, magic containers, or Livewire compatibility layers — just plain, type-safe Go structs you can read in minutes.
-- **Runs comfortably on a $5 VPS (512 MB RAM)**: Single static binary (`go build`), ~30–55 MB idle RAM, zero PHP-FPM / Node runtime / headless Chromium / Redis required for core features.
-- **Ready in production today**: Ships with PostgreSQL, MySQL, and SQLite dialects, live demos on 10,000 rows, `asaka:doctor` schema checks, and `asakatest` + Playwright E2E coverage.
-- **Built for AI-assisted development**: Flat Go struct schemas + 0.36 s Go rebuilds + bundled Agent Skill (`.agents/skills/asaka`) let coding agents scaffold complete resources accurately.
+- **Single static binary**: `go build` produces one binary with no PHP-FPM, Node runtime, headless Chromium, or Redis required for core features. The author runs it on a small VPS and has seen roughly 30–55 MB of idle RAM there; this is an observation, not something CI measures.
+- **Young, PostgreSQL-first**: First public release 2026-12-03. PostgreSQL is the primary target; MySQL and SQLite are **experimental** (see [Status](#status-and-tested-databases)). Includes `asaka:doctor` schema checks and the `asakatest` helpers. The Playwright E2E suite lives in the separate [asaka-demo](https://github.com/qalainau/asaka-demo) repository and is not run by this repository's CI.
+- **Built for AI-assisted development**: Flat Go struct schemas, fast Go rebuilds, and a bundled Agent Skill (`.agents/skills/asaka`) let coding agents scaffold complete resources accurately.
 - **Drop-in React ecosystem**: Declare 90% of your admin in Go, and plug any React component (shadcn/ui, TanStack, Recharts, WarpUI) into fields, widgets, or custom pages in 10 lines via `registerAsakaField` / `registerAsakaWidget`.
+
+## Status and tested databases
+
+Asaka is young: the first public release was on 2026-12-03, so expect rough edges and API changes between minor versions.
+
+**What CI runs** on every push to `main` and every pull request:
+
+- `go vet ./...` and `go test -race ./...` (unit tests; no database is involved).
+- Real-database smoke tests (`TestRealDB` in `asaka/realdb_test.go`) against **PostgreSQL 16**, **MySQL 8.4**, and **SQLite**, each in its own job. They mount a panel on a real database and drive it over HTTP: list, search, sort, create, update, delete, soft delete, bulk delete, CSV export, CSV import, and database notifications. They are skipped unless `ASAKA_TEST_DRIVER` and `ASAKA_TEST_DSN` are set.
+
+**Measured coverage**: as of 2026-12-05, `go test -cover ./asaka/...` reports 57.1% of statements for `asaka` and 97.7% for `asaka/asakatest`, without a database (the real-database tests are skipped). Treat these as a snapshot, not a guarantee.
+
+**Databases**
+
+| Database | Status | Notes |
+| --- | --- | --- |
+| PostgreSQL | Primary target | Smoke tests in CI (PostgreSQL 16). The author's demo and benchmarks run on PostgreSQL 14. |
+| MySQL | **Experimental** | Smoke tests in CI (MySQL 8.4) cover only the features listed above. |
+| SQLite | **Experimental** | Smoke tests in CI cover only the features listed above. |
+
+**Known unsupported or untested on MySQL and SQLite.** These features are not covered by the smoke tests, and their SQL is still written for PostgreSQL (`RETURNING`, `unnest`, `to_regclass`, `ILIKE`, `NULLS LAST`), so expect failures until they are ported and tested:
+
+- Built-in Auth and Profile pages, and opt-in RBAC tables
+- Relation managers
+- Async CSV export and import jobs
+- Query builder
+- Dashboard widgets that query your tables and global search (`Cmd+K`)
+- Live-form option creation, drag-and-drop reorder, and restoring soft-deleted rows
+- PDF export with search
+
+Running anything beyond the smoke-tested features on MySQL or SQLite is at your own risk. Bug reports with the failing SQL are welcome.
 
 ## Highlights
 
 - **Go-Native Superpowers**: Built-in `asaka.RuntimeWidget()` (live heap RAM, goroutines, GC pause, uptime at 0 ms SQL cost), **concurrent goroutine widget resolution**, **O(1) constant-memory streaming CSV export** (up to 50k rows via `web.Stream`), and single-binary deployment (`go build`).
-- **Built for Real Data Volume (PostgreSQL / MySQL / SQLite)**: Tested with **10,000 PostgreSQL rows** and up to **1,000 rows per page** (~9 ms LEFT JOIN query, ~11 ms full Dashboard aggregation, ~3.9 ms `Cmd+K` global search on a standard VPS). Supports **O(log N) Cursor / Keyset Pagination** (`asaka.PaginationCursor`) and `COUNT(*)`-free `PaginationSimple`, plus `DialectMySQL` and `DialectSQLite` (zero-dependency single-binary + SQLite admin).
-- **Zero-External-Daemon Production Stack**: Real-time **SSE Notifications** (`EventSource`, no polling/Redis required), **Native PDF 1.4 Export** (table reports & single-record sheets with optional TrueType CJK/UTF-8 embedding, no Chromium/wkhtmltopdf), column-mapped async CSV imports (`SAVEPOINT`s), built-in Auth/Profile, opt-in RBAC, per-record Policy, Multi-Panel, and Multi-Tenancy UI.
+- **Built for Real Data Volume**: Measured once by the author on a VPS running **PostgreSQL 14 with 10,000 rows**, at up to **1,000 rows per page**: ~9 ms LEFT JOIN query, ~11 ms full Dashboard aggregation, ~3.9 ms `Cmd+K` global search. These numbers are not produced by CI and are not guaranteed on other hardware or databases. Supports **O(log N) Cursor / Keyset Pagination** (`asaka.PaginationCursor`) and `COUNT(*)`-free `PaginationSimple`, plus experimental `DialectMySQL` and `DialectSQLite` dialects.
+- **Zero-External-Daemon Stack**: Real-time **SSE Notifications** (`EventSource`, no polling/Redis required), **Native PDF 1.4 Export** (table reports & single-record sheets with optional TrueType CJK/UTF-8 embedding, no Chromium/wkhtmltopdf), column-mapped async CSV imports (`SAVEPOINT`s), built-in Auth/Profile, opt-in RBAC, per-record Policy, Multi-Panel, and Multi-Tenancy UI.
 - **Declarative Schema & All 20 Form Fields**: Familiar declarative model if you know Filament — CRUD tables, dedicated Create/View (Infolists)/Edit pages, Action Modals & Slide-Overs, Soft Deletes, Relation Managers, Clusters, all 20 form fields (`Builder`, `Repeater`, `FileUpload`, `RichEditor`, `MarkdownEditor`, `CodeEditor`, `CustomField`, etc.), and server-driven `live()` reactivity.
 - **Global-Ready RTL & Custom i18n**: First-class RTL layout (`Panel.WithRTL(true)` + header LTR/RTL toggle), built-in `en` / `ja` / `ar` dictionaries, and server-side translation overrides.
 - **Drop-in React Extensibility**: Register any custom React field (`registerAsakaField`) or dashboard widget (`registerAsakaWidget`) in 10 lines without touching Asaka core.
@@ -98,7 +129,7 @@ p.Mount(route)
 
 - **Go 1.27+**
 - **Node.js 22+**
-- **PostgreSQL**
+- **PostgreSQL** (MySQL and SQLite are experimental, see [Status](#status-and-tested-databases))
 
 ## Quick Start
 
