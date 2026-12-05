@@ -963,4 +963,9 @@ type Resource struct {
 	// By default an import mutes them (the model's hooks still run), so that
 	// importing thousands of rows does not send thousands of emails.
 	ImportDispatchesEvents bool
+	// LastWriteWins turns off the stale-data check: a save never compares the
+	// version of the record that the form opened with, so the last save wins.
+	// By default the edit page hands out a version, and a save that carries an
+	// older one is refused with a 409 (see stale.go).
+	LastWriteWins bool
 }

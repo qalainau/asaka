@@ -1,16 +1,34 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { ArrowLeft, Eye, Loader2, Save, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import ActionModal, { type ActionDef } from '@/components/ActionModal';
 import AdminLayout, { type NavItemDef, type PanelMeta } from '@/components/AdminLayout';
-import type { AsakaNotification } from '@/components/NotificationCenter';
+import { type AsakaNotification, RECORD_SAVED_EVENT, type RecordSaved, watchRecord } from '@/components/NotificationCenter';
 import RelationManagerPanel, { type RelationTabDef } from '@/components/RelationManagerPanel';
 import SchemaRenderer, { type SchemaField, type SchemaNode, type SchemaOption } from '@/components/SchemaRenderer';
 import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer';
 import { asakaHeaders } from '@/lib/csrf';
+import { useI18n } from '@/lib/i18n';
+import { useUnsavedChanges } from '@/lib/unsaved';
 
 type RecordActionMeta = Record<string, { visible?: boolean; disabled?: boolean; url?: string }>;
+
+type StaleChange = { field: string; label: string; current: unknown };
+
+type StaleState = { version: string; changed: StaleChange[] };
+
+// A tab's own id, sent with a save so that the tab ignores the "someone saved" event of its own save.
+function newClientId(): string {
+    return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+function showValue(value: unknown, empty: string): string {
+    if (value === null || value === undefined || value === '') return empty;
+    return typeof value === 'object' ? JSON.stringify(value) : String(value);
+}
 
 type ResourceSchemaProp = {
     slug: string;
@@ -30,6 +48,7 @@ export default function ResourceEdit({
     nav,
     resource,
     record,
+    recordVersion,
     record_meta,
     relation_options = {},
     header_widgets,
@@ -41,6 +60,7 @@ export default function ResourceEdit({
     nav: NavItemDef[];
     resource: ResourceSchemaProp;
     record: Record<string, unknown>;
+    recordVersion?: string;
     record_meta?: { can_delete?: boolean; actions?: RecordActionMeta };
     relation_options?: Record<string, SchemaOption[]>;
     header_widgets?: WidgetPayload[];
@@ -48,8 +68,41 @@ export default function ResourceEdit({
     flash?: string | null;
     notifications?: AsakaNotification[] | null;
 }) {
+    const { t, tLabel } = useI18n();
     const id = record.id as string | number;
     const [formData, setFormData] = useState<Record<string, unknown>>({ ...record });
+    // The form's values when it opened, and the version that went with them: the
+    // baseline of the unsaved warning, and what a 409 compares to name the fields
+    // that someone else changed. They move only when the form adopts new data (see
+    // below); the recordVersion prop may be newer than the values in the inputs.
+    const [original, setOriginal] = useState<Record<string, unknown>>({ ...record });
+    const [version, setVersion] = useState<string | undefined>(recordVersion);
+    const dirty = useMemo(() => JSON.stringify(formData) !== JSON.stringify(original), [formData, original]);
+    const leave = useUnsavedChanges(dirty, t('unsavedConfirm'));
+    const clientId = useRef(newClientId()).current;
+    const [stale, setStale] = useState<StaleState | null>(null);
+    const [remoteSaved, setRemoteSaved] = useState(false);
+
+    // Inertia keeps this component's state when the page reloads its props (a record
+    // action does, and so does a tenant switch). A newer recordVersion with the
+    // inputs untouched is adopted with its record; with the inputs edited it must
+    // not be sent as if the form had seen it: the banner offers to reload instead,
+    // and a save is refused until then.
+    const latest = useRef({ dirty, record });
+    latest.current = { dirty, record };
+    useEffect(() => {
+        if (!recordVersion || recordVersion === version) return;
+        if (latest.current.dirty) {
+            setRemoteSaved(true);
+            return;
+        }
+        setFormData({ ...latest.current.record });
+        setOriginal({ ...latest.current.record });
+        setVersion(recordVersion);
+        setStale(null);
+        setRemoteSaved(false);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [recordVersion]);
     const [dynamicOptions, setDynamicOptions] = useState<Record<string, SchemaOption[]>>(relation_options);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
@@ -88,26 +141,74 @@ export default function ResourceEdit({
         }
     };
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
+    // Another page saved this record while this one is open (the server tells the
+    // notifications stream, which the layout holds, and it tells this page).
+    useEffect(() => {
+        if (!recordVersion) return;
+        const onSaved = (event: Event) => {
+            const saved = (event as CustomEvent<RecordSaved>).detail;
+            if (saved.resource === resource.slug && String(saved.key) === String(id) && saved.client !== clientId) {
+                setRemoteSaved(true);
+            }
+        };
+        window.addEventListener(RECORD_SAVED_EVENT, onSaved);
+        const unwatch = watchRecord(resource.slug, id);
+        return () => {
+            window.removeEventListener(RECORD_SAVED_EVENT, onSaved);
+            unwatch();
+        };
+    }, [resource.slug, id, recordVersion, clientId]);
+
+    const save = async (version: string | undefined) => {
         setSaving(true);
         setErrors({});
         try {
+            const payload: Record<string, unknown> = { ...formData, _client: clientId };
+            if (version) {
+                payload._version = version;
+                payload._original = original;
+            }
             const res = await fetch(`${panel.prefix}/${resource.slug}/${id}`, {
                 method: 'PUT',
                 headers: asakaHeaders(true),
-                body: JSON.stringify(formData),
+                body: JSON.stringify(payload),
             });
+            if (res.status === 409) {
+                const body = await res.json().catch(() => null);
+                if (body?.code === 'stale') {
+                    setStale({ version: body.version, changed: body.changed ?? [] });
+                    setRemoteSaved(false);
+                    return;
+                }
+            }
             if (res.status === 422) {
                 const body = await res.json();
                 setErrors(body.errors ?? {});
-                setSaving(false);
                 return;
             }
+            leave();
             router.visit(`${panel.prefix}/${resource.slug}`);
         } finally {
             setSaving(false);
         }
+    };
+
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setStale(null);
+        await save(version);
+    };
+
+    // Throw the changes away and open the record again, as it is now.
+    const reload = () => {
+        leave();
+        router.visit(window.location.href, { preserveState: false, replace: true });
+    };
+
+    const saveMine = async () => {
+        const version = stale?.version;
+        setStale(null);
+        await save(version);
     };
 
     const handleDelete = () => {
@@ -215,6 +316,70 @@ export default function ResourceEdit({
 
                 <WidgetRenderer widgets={header_widgets} />
 
+                {stale && (
+                    <div
+                        role="alert"
+                        className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                    >
+                        <p className="font-semibold">{t('staleTitle')}</p>
+                        {stale.changed.length > 0 && (
+                            <div className="mt-2">
+                                <p className="text-xs font-semibold">{t('staleChangedHeading')}</p>
+                                <ul className="mt-1 list-disc space-y-0.5 ps-5">
+                                    {stale.changed.map((c) => (
+                                        <li key={c.field}>
+                                            <span className="font-medium">{tLabel(c.label)}:</span>{' '}
+                                            <bdi>{showValue(c.current, t('emptyValue'))}</bdi>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        )}
+                        <div className="mt-3 flex flex-wrap gap-2">
+                            <button
+                                type="button"
+                                onClick={reload}
+                                className="rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-200"
+                            >
+                                {t('staleReload')}
+                            </button>
+                            <button
+                                type="button"
+                                disabled={saving}
+                                onClick={saveMine}
+                                className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                            >
+                                {t('staleSaveMine')}
+                            </button>
+                        </div>
+                    </div>
+                )}
+
+                {remoteSaved && !stale && (
+                    <div
+                        role="status"
+                        className="rounded-xl border border-sky-300 bg-sky-50 p-4 text-sm text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200"
+                    >
+                        <p className="font-semibold">{t('remoteSavedTitle')}</p>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                            <button
+                                type="button"
+                                onClick={reload}
+                                className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+                            >
+                                {t('remoteReload')}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setRemoteSaved(false)}
+                                className="rounded-lg border border-sky-400 bg-white px-3 py-1.5 text-xs font-semibold text-sky-900 hover:bg-sky-100 dark:border-sky-700 dark:bg-slate-900 dark:text-sky-200"
+                            >
+                                {t('remoteKeepEditing')}
+                            </button>
+                        </div>
+                    </div>
+                )}
+
                 <form onSubmit={handleSubmit} className="space-y-5">
                     <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
                         {errors._form && (
@@ -239,6 +404,7 @@ export default function ResourceEdit({
                     <div className="flex items-center justify-end gap-3">
                         <Link
                             href={`${panel.prefix}/${resource.slug}`}
+                            onClick={leave}
                             className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                         >
                             Cancel

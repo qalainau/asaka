@@ -35,7 +35,8 @@ type ModelBinding interface {
 	searchKeys(ctx context.Context, terms, tenantColumn string, tenantValue any, tenantScoped bool, limit int) ([]any, error)
 	searchFilterable(column string) bool
 	create(ctx context.Context, values map[string]any, audit createAuditFunc) (key any, fieldErrs map[string]string, err error)
-	update(ctx context.Context, key any, values map[string]any, scope recordScope, audit auditFunc) (fieldErrs map[string]string, err error)
+	update(ctx context.Context, key any, values map[string]any, scope recordScope, audit auditFunc, guard versionGuard) (fieldErrs map[string]string, err error)
+	version(ctx context.Context, key any, scope recordScope) (string, error)
 	delete(ctx context.Context, key any, scope recordScope, soft bool, audit auditFunc) error
 	bulkDelete(ctx context.Context, keys []any, scope recordScope, soft bool, audit bulkAuditFunc) (deleted int, err error)
 	restore(ctx context.Context, key any, scope recordScope, audit auditFunc) error
@@ -447,18 +448,47 @@ func (b *binding[T]) typedValues(values map[string]any) (db.Values, map[string]s
 	return out, errs
 }
 
-func (b *binding[T]) update(ctx context.Context, key any, values map[string]any, scope recordScope, audit auditFunc) (map[string]string, error) {
+// update writes values to the record. With a guard, the row is locked first
+// and the guard sees its version before anything is written.
+func (b *binding[T]) update(ctx context.Context, key any, values map[string]any, scope recordScope, audit auditFunc, guard versionGuard) (map[string]string, error) {
 	vals, errs := b.typedValues(values)
 	if len(errs) > 0 {
 		return errs, nil
 	}
 	return nil, db.Transaction(ctx, func(ctx context.Context) error {
-		m, err := b.find(ctx, key, scope)
+		if guard == nil {
+			m, err := b.find(ctx, key, scope)
+			if err != nil {
+				return err
+			}
+			return b.write(ctx, &m, vals, audit)
+		}
+		m, err := b.findLocked(ctx, key, scope)
 		if err != nil {
+			return err
+		}
+		if err := guard(ctx, b.versionOf(ctx, &m)); err != nil {
 			return err
 		}
 		return b.write(ctx, &m, vals, audit)
 	})
+}
+
+// findLocked is find with the row locked until the transaction ends (FOR
+// UPDATE; a no-op on SQLite, whose transactions already hold the write lock).
+func (b *binding[T]) findLocked(ctx context.Context, key any, scope recordScope) (T, error) {
+	return b.query(scope).LockForUpdate().Find(ctx, sqlKey(key))
+}
+
+// versionOf is the version of a record: a hash of every column of the model.
+func (b *binding[T]) versionOf(ctx context.Context, m *T) string { return hashRow(ctx, b.snapshot(m)) }
+
+func (b *binding[T]) version(ctx context.Context, key any, scope recordScope) (string, error) {
+	m, err := b.find(ctx, key, scope)
+	if err != nil {
+		return "", err
+	}
+	return b.versionOf(ctx, &m), nil
 }
 
 // write runs model.Update and hands the columns that really changed to audit.

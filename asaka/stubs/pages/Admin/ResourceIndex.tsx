@@ -515,7 +515,10 @@ export default function ResourceIndex({
         colType: Column['type'];
         value: string;
         originalValue: string;
+        // The value the cell showed, as the server sent it: an inline edit is refused if it is not what is stored.
+        expected: unknown;
     } | null>(null);
+    const [inlineConflict, setInlineConflict] = useState<string | null>(null);
     const cancelInlineRef = useRef(false);
     const [formValues, setFormValues] = useState<Record<string, unknown>>({});
     const [formErrors, setFormErrors] = useState<Record<string, string>>({});
@@ -747,15 +750,35 @@ export default function ResourceIndex({
                     'Content-Type': 'application/json',
                     'X-XSRF-TOKEN': getXsrfToken(),
                 },
-                body: JSON.stringify({ field: col.name, value: nextVal }),
+                body: JSON.stringify({ field: col.name, value: nextVal, expected: currentVal }),
             });
             if (resp.ok) {
                 const json = (await resp.json()) as { server_ms?: number };
                 setLastMetric({ label: 'Inline PATCH', ms: json.server_ms ?? 0 });
+            } else if (resp.status === 409) {
+                await showInlineConflict(resp, rowId, col.name, currentVal);
             }
         } catch {
             // ignore network error in demo
         }
+    }
+
+    // Someone else changed the value that the cell showed: put their value back and say so.
+    async function showInlineConflict(resp: Response, rowId: RecordKey, colName: string, fallback: unknown) {
+        const body = (await resp.json().catch(() => null)) as {
+            changed?: { field: string; label: string; current: unknown }[];
+        } | null;
+        const change = body?.changed?.find((c) => c.field === colName);
+        const current = change ? change.current : fallback;
+        setRows((prev) => prev.map((r) => (recordKey(r.id) === rowId ? { ...r, [colName]: current } : r)));
+        const label = tLabel(change?.label ?? colName);
+        if (!change) {
+            // The server did not say what the value is now (it is not one the page may show).
+            setInlineConflict(t('inlineStaleNoValue', { label }));
+            return;
+        }
+        const shown = current === null || current === undefined || current === '' ? t('emptyValue') : String(current);
+        setInlineConflict(t('inlineStale', { label, value: shown }));
     }
 
     async function commitInlineEdit() {
@@ -765,7 +788,7 @@ export default function ResourceIndex({
             return;
         }
         if (!editingCell) return;
-        const { rowId, colName, colType, value, originalValue } = editingCell;
+        const { rowId, colName, colType, value, originalValue, expected } = editingCell;
         setEditingCell(null);
 
         const trimmed = value.trim();
@@ -788,11 +811,13 @@ export default function ResourceIndex({
                     'Content-Type': 'application/json',
                     'X-XSRF-TOKEN': getXsrfToken(),
                 },
-                body: JSON.stringify({ field: colName, value: payloadValue }),
+                body: JSON.stringify({ field: colName, value: payloadValue, expected }),
             });
             if (resp.ok) {
                 const json = (await resp.json()) as { server_ms?: number };
                 setLastMetric({ label: 'Inline PATCH', ms: json.server_ms ?? 0 });
+            } else if (resp.status === 409) {
+                await showInlineConflict(resp, rowId, colName, expected);
             } else {
                 // Revert on validation error
                 const revertVal: string | number = colType === 'money' ? Number(originalValue) : originalValue;
@@ -1853,6 +1878,18 @@ export default function ResourceIndex({
                             </div>
                         )}
 
+                        {inlineConflict && (
+                            <div
+                                role="alert"
+                                className="flex items-center justify-between rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                            >
+                                <span>{inlineConflict}</span>
+                                <button type="button" aria-label={t('bulkDismiss')} onClick={() => setInlineConflict(null)}>
+                                    <X className="h-4 w-4 opacity-60 hover:opacity-100" />
+                                </button>
+                            </div>
+                        )}
+
                         {/* Flash Toast */}
                         {toast && (
                             <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300">
@@ -2533,7 +2570,7 @@ export default function ResourceIndex({
                                                                                             : r,
                                                                                     ),
                                                                                 );
-                                                                                await fetch(`${baseUrl}/${id}/inline`, {
+                                                                                const resp = await fetch(`${baseUrl}/${id}/inline`, {
                                                                                     method: 'PATCH',
                                                                                     headers: {
                                                                                         'Content-Type': 'application/json',
@@ -2542,8 +2579,12 @@ export default function ResourceIndex({
                                                                                     body: JSON.stringify({
                                                                                         field: col.name,
                                                                                         value: next,
+                                                                                        expected: val,
                                                                                     }),
                                                                                 });
+                                                                                if (resp.status === 409) {
+                                                                                    await showInlineConflict(resp, id, col.name, val);
+                                                                                }
                                                                             }}
                                                                             className="h-4 w-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
                                                                         />
@@ -2568,6 +2609,7 @@ export default function ResourceIndex({
                                                                                           colType: col.type,
                                                                                           value: s,
                                                                                           originalValue: s,
+                                                                                          expected: val,
                                                                                       });
                                                                                   }
                                                                                 : undefined
@@ -2643,6 +2685,7 @@ export default function ResourceIndex({
                                                                                       colType: col.type,
                                                                                       value: s,
                                                                                       originalValue: s,
+                                                                                      expected: val,
                                                                                   });
                                                                               }
                                                                             : undefined

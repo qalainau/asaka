@@ -1,7 +1,9 @@
 package asaka
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -122,6 +124,11 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	meta := takeSaveMeta(payload)
+	tc := p.tenantCondOf(r, res)
+	if resp := p.precheckVersion(r, res, id, meta); resp != nil {
+		return resp
+	}
 
 	if res.Hooks.BeforeUpdate != nil {
 		payload, err = res.Hooks.BeforeUpdate(r, id, payload)
@@ -157,7 +164,27 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 		res.Table, strings.Join(setParts, ", "), strings.Join(whereParts, " AND "),
 	)
 	sqlStr, vals = p.Dialect.RewriteSQLWithArgs(sqlStr, vals...)
-	if _, err := conn.ExecContext(r, sqlStr, vals...); err != nil {
+	if meta.checks(res) {
+		// The row is locked and compared again, because another save may have
+		// come in since the early check.
+		err = db.Transaction(r, func(ctx context.Context) error {
+			row, err := p.readRecordRow(ctx, tc, res, id, true)
+			if err != nil {
+				return err
+			}
+			if row == nil {
+				return errRecordGone
+			}
+			if version := hashRow(ctx, row); version != meta.version {
+				return p.newStale(res, version, row, meta.original)
+			}
+			_, err = db.From(ctx).ExecContext(ctx, sqlStr, vals...)
+			return err
+		})
+		if resp := writeFailure(err); resp != nil {
+			return resp
+		}
+	} else if _, err := conn.ExecContext(r, sqlStr, vals...); err != nil {
 		return web.Fail(err)
 	}
 
@@ -166,6 +193,8 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 	}
 
 	p.recordActivity(r, res.Slug, &id, "updated", fmt.Sprintf("Updated %s #%d", res.SingularLabel, id))
+
+	p.publishSaved(r, res, id, meta.client)
 
 	msg := fmt.Sprintf("Updated %s #%d.", res.SingularLabel, id)
 	Notify(msg).Success().Send(r)
@@ -200,10 +229,7 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 		}
 	}
 
-	var body struct {
-		Field string `json:"field"`
-		Value any    `json:"value"`
-	}
+	var body inlineBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		return web.Abort(http.StatusBadRequest)
 	}
@@ -219,6 +245,21 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 	}
 	if targetField == nil {
 		return web.Abort(http.StatusUnprocessableEntity)
+	}
+
+	tc := p.tenantCondOf(r, res)
+	expected, hasExpected := body.expectation(res)
+	if hasExpected {
+		row, err := p.readRecordRow(r, tc, res, id, false)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if row == nil {
+			return web.Abort(http.StatusNotFound)
+		}
+		if se := p.cellStale(res, body.Field, expected, hashRow(r, row), row); se != nil {
+			return staleResponse(se)
+		}
 	}
 
 	payload := map[string]any{body.Field: body.Value}
@@ -253,7 +294,25 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 
 	sqlStr := fmt.Sprintf(`UPDATE %s SET %s = $1, "updated_at" = $2 WHERE %s`, quoteIdent(res.Table), quoteIdent(body.Field), strings.Join(whereParts, " AND "))
 	sqlStr, args = p.Dialect.RewriteSQLWithArgs(sqlStr, args...)
-	if _, err := conn.ExecContext(r, sqlStr, args...); err != nil {
+	if hasExpected {
+		err = db.Transaction(r, func(ctx context.Context) error {
+			row, err := p.readRecordRow(ctx, tc, res, id, true)
+			if err != nil {
+				return err
+			}
+			if row == nil {
+				return errRecordGone
+			}
+			if se := p.cellStale(res, body.Field, expected, hashRow(ctx, row), row); se != nil {
+				return se
+			}
+			_, err = db.From(ctx).ExecContext(ctx, sqlStr, args...)
+			return err
+		})
+		if resp := writeFailure(err); resp != nil {
+			return resp
+		}
+	} else if _, err := conn.ExecContext(r, sqlStr, args...); err != nil {
 		return web.Fail(err)
 	}
 
@@ -263,8 +322,55 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 
 	p.recordActivity(r, res.Slug, &id, "inline_updated", fmt.Sprintf("Inline updated %s #%d (%s)", res.SingularLabel, id, body.Field))
 
+	p.publishSaved(r, res, id, body.Client)
+
 	ms := float64(time.Since(started).Microseconds()) / 1000.0
 	return web.JSON(map[string]any{"ok": true, "server_ms": ms})
+}
+
+// inlineBody is the body of an inline edit. Expected is the value that the
+// cell showed; with it, the edit is refused when the stored value is another.
+type inlineBody struct {
+	Field    string          `json:"field"`
+	Value    any             `json:"value"`
+	Expected json.RawMessage `json:"expected"`
+	// Client is the per-tab id of the page, so that it ignores its own save.
+	Client string `json:"client"`
+}
+
+// expectation decodes Expected. It says no when the body has none or the
+// Resource turns the check off.
+func (b inlineBody) expectation(res *Resource) (any, bool) {
+	if b.Expected == nil || res.LastWriteWins {
+		return nil, false
+	}
+	// The edit form never shows a password or a hidden field, so a 409 about
+	// one would tell its value to anyone who can guess: its expected is ignored.
+	for _, f := range res.EffectiveFields() {
+		if f.Name == b.Field && !f.showsOnEdit() {
+			return nil, false
+		}
+	}
+	var v any
+	if err := json.Unmarshal(b.Expected, &v); err != nil {
+		return nil, false
+	}
+	return v, true
+}
+
+// writeFailure turns the error of a save's transaction into a response: a 409
+// for a stale save, a 404 for a record that vanished, nil for no error.
+func writeFailure(err error) *web.Response {
+	var se *staleError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &se):
+		return staleResponse(se)
+	case errors.Is(err, errRecordGone):
+		return web.Abort(http.StatusNotFound)
+	}
+	return web.Fail(err)
 }
 
 func (p *Panel) handleDestroy(r *web.Request, res *Resource) *web.Response {

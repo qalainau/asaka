@@ -311,6 +311,11 @@ func (p *Panel) handleUpdateModel(r *web.Request, res *Resource) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	meta := takeSaveMeta(payload)
+	tc := p.tenantCondOf(r, res)
+	if resp := p.precheckVersion(r, res, key, meta); resp != nil {
+		return resp
+	}
 	if res.Hooks.BeforeUpdate != nil {
 		payload, err = res.Hooks.BeforeUpdate(r, hookID(key), payload)
 		if err != nil {
@@ -330,9 +335,22 @@ func (p *Panel) handleUpdateModel(r *web.Request, res *Resource) *web.Response {
 
 	p.primeActivity(r)
 	summary := fmt.Sprintf("Updated %s #%v", res.SingularLabel, key)
-	fieldErrs, err = res.Model.update(r, key, valuesByColumn(cols, vals), p.modelScope(r, res), p.modelAudit(res, key, "updated", summary))
+	var guard versionGuard
+	if meta.checks(res) {
+		guard = func(ctx context.Context, version string) error {
+			if version == meta.version {
+				return nil
+			}
+			row, err := p.readRecordRow(ctx, tc, res, key, false)
+			if err != nil {
+				return err
+			}
+			return p.newStale(res, version, row, meta.original)
+		}
+	}
+	fieldErrs, err = res.Model.update(r, key, valuesByColumn(cols, vals), p.modelScope(r, res), p.modelAudit(res, key, "updated", summary), guard)
 	if err != nil {
-		return modelFailure(err, false)
+		return modelWriteFailure(err, false)
 	}
 	if len(fieldErrs) > 0 {
 		return fieldErrorsResponse(fieldErrs, false)
@@ -341,6 +359,8 @@ func (p *Panel) handleUpdateModel(r *web.Request, res *Resource) *web.Response {
 	if res.Hooks.AfterUpdate != nil {
 		_ = res.Hooks.AfterUpdate(r, hookID(key), payload)
 	}
+
+	p.publishSaved(r, res, key, meta.client)
 
 	msg := fmt.Sprintf("Updated %s #%v.", res.SingularLabel, key)
 	Notify(msg).Success().Send(r)
@@ -364,10 +384,7 @@ func (p *Panel) handleInlineUpdateModel(r *web.Request, res *Resource) *web.Resp
 		}
 	}
 
-	var body struct {
-		Field string `json:"field"`
-		Value any    `json:"value"`
-	}
+	var body inlineBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		return web.Abort(http.StatusBadRequest)
 	}
@@ -382,6 +399,25 @@ func (p *Panel) handleInlineUpdateModel(r *web.Request, res *Resource) *web.Resp
 	}
 	if targetField == nil {
 		return web.Abort(http.StatusUnprocessableEntity)
+	}
+
+	tc := p.tenantCondOf(r, res)
+	expected, hasExpected := body.expectation(res)
+	if hasExpected {
+		row, err := p.readRecordRow(r, tc, res, key, false)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if row == nil {
+			return web.Abort(http.StatusNotFound)
+		}
+		version, err := res.Model.version(r, key, p.modelScope(r, res))
+		if err != nil {
+			return modelWriteFailure(err, true)
+		}
+		if se := p.cellStale(res, body.Field, expected, version, row); se != nil {
+			return staleResponse(se)
+		}
 	}
 
 	payload := map[string]any{body.Field: body.Value}
@@ -411,9 +447,22 @@ func (p *Panel) handleInlineUpdateModel(r *web.Request, res *Resource) *web.Resp
 
 	p.primeActivity(r)
 	summary := fmt.Sprintf("Inline updated %s #%v (%s)", res.SingularLabel, key, body.Field)
-	fieldErrs, err := res.Model.update(r, key, map[string]any{body.Field: dbVal}, p.modelScope(r, res), p.modelAudit(res, key, "inline_updated", summary))
+	var guard versionGuard
+	if hasExpected {
+		guard = func(ctx context.Context, version string) error {
+			row, err := p.readRecordRow(ctx, tc, res, key, false)
+			if err != nil {
+				return err
+			}
+			if se := p.cellStale(res, body.Field, expected, version, row); se != nil {
+				return se
+			}
+			return nil
+		}
+	}
+	fieldErrs, err := res.Model.update(r, key, map[string]any{body.Field: dbVal}, p.modelScope(r, res), p.modelAudit(res, key, "inline_updated", summary), guard)
 	if err != nil {
-		return modelFailure(err, true)
+		return modelWriteFailure(err, true)
 	}
 	if len(fieldErrs) > 0 {
 		return fieldErrorsResponse(fieldErrs, true)
@@ -423,8 +472,19 @@ func (p *Panel) handleInlineUpdateModel(r *web.Request, res *Resource) *web.Resp
 		_ = res.Hooks.AfterUpdate(r, hookID(key), payload)
 	}
 
+	p.publishSaved(r, res, key, body.Client)
+
 	ms := float64(time.Since(started).Microseconds()) / 1000.0
 	return web.JSON(map[string]any{"ok": true, "server_ms": ms})
+}
+
+// modelWriteFailure is modelFailure for a write that may also be a stale save.
+func modelWriteFailure(err error, inline bool) *web.Response {
+	var se *staleError
+	if errors.As(err, &se) {
+		return staleResponse(se)
+	}
+	return modelFailure(err, inline)
 }
 
 func (p *Panel) handleDestroyModel(r *web.Request, res *Resource) *web.Response {

@@ -161,6 +161,28 @@ export function ToastStack({
     );
 }
 
+// The notifications stream is the page's one long-lived connection, so a page that
+// wants to hear about the saves of a record asks that stream for them (?watch=)
+// instead of opening a second one. A browser keeps only a few connections to one
+// host over HTTP/1.1, and a held stream per tab would leave a save without one.
+let watched = '';
+const WATCH_EVENT = 'asaka:watch-record';
+
+export const RECORD_SAVED_EVENT = 'asaka:record-saved';
+
+export type RecordSaved = { resource: string; key: string; version: string; client?: string };
+
+// watchRecord asks for the saves of one record until the returned function is called.
+// Each save arrives as a window event named RECORD_SAVED_EVENT, whose detail is a RecordSaved.
+export function watchRecord(resource: string, key: string | number): () => void {
+    watched = `${resource}/${key}`;
+    window.dispatchEvent(new Event(WATCH_EVENT));
+    return () => {
+        watched = '';
+        window.dispatchEvent(new Event(WATCH_EVENT));
+    };
+}
+
 export function NotificationBell({ prefix }: { prefix: string }) {
     const { t } = useI18n();
     const [open, setOpen] = useState(false);
@@ -170,6 +192,14 @@ export function NotificationBell({ prefix }: { prefix: string }) {
     const [liveToasts, setLiveToasts] = useState<(AsakaNotification & { _key: string })[]>([]);
     const toastTimersRef = useRef<number[]>([]);
     const seenIdsRef = useRef<Set<number>>(new Set());
+    const [watch, setWatch] = useState(watched);
+
+    useEffect(() => {
+        const sync = () => setWatch(watched);
+        window.addEventListener(WATCH_EVENT, sync);
+        sync();
+        return () => window.removeEventListener(WATCH_EVENT, sync);
+    }, []);
 
     const fetchNotifications = useCallback(async () => {
         setLoading(true);
@@ -200,7 +230,14 @@ export function NotificationBell({ prefix }: { prefix: string }) {
     useEffect(() => {
         if (typeof EventSource === 'undefined') return;
 
-        const es = new EventSource(`${prefix}/notifications/stream`);
+        const es = new EventSource(`${prefix}/notifications/stream${watch ? `?watch=${encodeURIComponent(watch)}` : ''}`);
+        const onRecordSaved = (event: MessageEvent) => {
+            try {
+                window.dispatchEvent(new CustomEvent<RecordSaved>(RECORD_SAVED_EVENT, { detail: JSON.parse(event.data) as RecordSaved }));
+            } catch {
+                // an event that cannot be read says nothing
+            }
+        };
         const onNotification = (event: MessageEvent) => {
             let incoming: AsakaNotification;
             try {
@@ -231,14 +268,16 @@ export function NotificationBell({ prefix }: { prefix: string }) {
         };
 
         es.addEventListener('notification', onNotification as EventListener);
+        es.addEventListener('record-saved', onRecordSaved as EventListener);
 
         return () => {
             es.removeEventListener('notification', onNotification as EventListener);
+            es.removeEventListener('record-saved', onRecordSaved as EventListener);
             es.close();
             toastTimersRef.current.forEach((t) => window.clearTimeout(t));
             toastTimersRef.current = [];
         };
-    }, [prefix]);
+    }, [prefix, watch]);
 
     const markRead = async (id: number) => {
         await fetch(`${prefix}/notifications/${id}/read`, { method: 'POST', headers: asakaHeaders(false) });

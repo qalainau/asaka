@@ -1,12 +1,14 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { ArrowLeft, Loader2, Save } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import AdminLayout, { type NavItemDef, type PanelMeta } from '@/components/AdminLayout';
 import type { AsakaNotification } from '@/components/NotificationCenter';
 import SchemaRenderer, { type SchemaField, type SchemaNode, type SchemaOption } from '@/components/SchemaRenderer';
 import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer';
 import { asakaHeaders } from '@/lib/csrf';
+import { useI18n } from '@/lib/i18n';
+import { useUnsavedChanges } from '@/lib/unsaved';
 
 type ResourceSchemaProp = {
     slug: string;
@@ -43,6 +45,11 @@ export default function ResourceCreate({
         }
         return init;
     });
+    const { t } = useI18n();
+    // The baseline of the unsaved warning: the form as it opened.
+    const [initial] = useState(() => JSON.stringify(formData));
+    const dirty = useMemo(() => JSON.stringify(formData) !== initial, [formData, initial]);
+    const leave = useUnsavedChanges(dirty, t('unsavedConfirm'));
     const [dynamicOptions, setDynamicOptions] = useState<Record<string, SchemaOption[]>>(relation_options);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
@@ -94,6 +101,7 @@ export default function ResourceCreate({
                 setSaving(false);
                 return;
             }
+            leave();
             router.visit(`${panel.prefix}/${resource.slug}`);
         } finally {
             setSaving(false);
@@ -153,6 +161,7 @@ export default function ResourceCreate({
                     <div className="flex items-center justify-end gap-3">
                         <Link
                             href={`${panel.prefix}/${resource.slug}`}
+                            onClick={leave}
                             className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                         >
                             Cancel

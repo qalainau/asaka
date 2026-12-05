@@ -62,12 +62,24 @@ func (h *notificationHub) publish(recipient string, n Notification) {
 	}
 }
 
+// handleNotificationsStream streams the user's notifications. With
+// ?watch=<resource>/<id> it also streams a "record-saved" event whenever that
+// record is saved, so that an edit page needs no second connection (a browser
+// keeps only a few connections open to one host over HTTP/1.1).
 func (p *Panel) handleNotificationsStream(r *web.Request) *web.Response {
 	recipient := p.notificationRecipient(r)
+	watch := p.watchFromRequest(r)
 
 	return web.Stream(func(w io.Writer) error {
 		ch, unsubscribe := defaultNotificationHub.subscribe(recipient)
 		defer unsubscribe()
+		// A nil channel is never ready, so a stream that watches nothing skips this case.
+		var saved <-chan recordEvent
+		if watch != nil {
+			var unwatch func()
+			saved, unwatch = defaultRecordHub.subscribe(watch.resource, watch.key, watch.tenant, watch.scoped)
+			defer unwatch()
+		}
 
 		if _, err := io.WriteString(w, ": connected\n\n"); err != nil {
 			return err
@@ -90,6 +102,17 @@ func (p *Panel) handleNotificationsStream(r *web.Request) *web.Response {
 					continue
 				}
 				if _, err := fmt.Fprintf(w, "event: notification\ndata: %s\n\n", payload); err != nil {
+					return err
+				}
+			case ev, ok := <-saved:
+				if !ok {
+					return nil
+				}
+				payload, err := json.Marshal(ev)
+				if err != nil {
+					continue
+				}
+				if _, err := fmt.Fprintf(w, "event: record-saved\ndata: %s\n\n", payload); err != nil {
 					return err
 				}
 			case <-ticker.C:

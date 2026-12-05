@@ -232,6 +232,12 @@ func (p *Panel) handleEditPage(r *web.Request, res *Resource) *web.Response {
 	if !ok {
 		return web.Abort(http.StatusNotFound)
 	}
+	// The version is read before the record: if a save comes in between, the
+	// form shows newer values than its version, and its save is refused, not lost.
+	version, err := p.recordVersion(r, res, id)
+	if err != nil {
+		return web.Fail(err)
+	}
 	record, err := p.fetchRecordByID(r, res, id, res.SoftDeletes)
 	if err != nil {
 		return web.Fail(err)
@@ -257,6 +263,9 @@ func (p *Panel) handleEditPage(r *web.Request, res *Resource) *web.Response {
 	props["resource"] = res.toSchema()
 	props["record_meta"] = meta
 	props["record"] = record
+	if version != "" {
+		props["recordVersion"] = version
+	}
 	props["relation_options"] = relationOptions
 	props["header_widgets"] = resolveWidgets(r, res.HeaderWidgets, nil)
 	props["footer_widgets"] = resolveWidgets(r, res.FooterWidgets, nil)
