@@ -1075,11 +1075,11 @@ export default function ResourceIndex({
 
     function renderRowActionControls(row: Record<string, unknown>, id: number) {
         return (
-            <div className="inline-flex items-center gap-1">
+            <div className="inline-flex items-center gap-0.5">
                 {schema.has_view_page && (
                     <Link
                         href={`${baseUrl}/${id}`}
-                        className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
+                        className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
                         title="View"
                     >
                         <Eye className="h-4 w-4" />
@@ -1089,7 +1089,7 @@ export default function ResourceIndex({
                     href={`${baseUrl}/${id}/pdf`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
+                    className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
                     title={t('recordPdf')}
                 >
                     <FileText className="h-4 w-4" />
@@ -1165,7 +1165,7 @@ export default function ResourceIndex({
                     <button
                         type="button"
                         onClick={() => router.post(`${baseUrl}/_api/restore/${id}`)}
-                        className="rounded-md p-1.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950"
+                        className="rounded-md p-1 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950"
                         title="Restore"
                     >
                         <RotateCcw className="h-4 w-4" />
@@ -1176,7 +1176,7 @@ export default function ResourceIndex({
                     (schema.page_mode === 'page' ? (
                         <Link
                             href={`${baseUrl}/${id}/edit`}
-                            className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
+                            className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
                             title={t('edit')}
                         >
                             <Pencil className="h-4 w-4" />
@@ -1185,7 +1185,7 @@ export default function ResourceIndex({
                         <button
                             type="button"
                             onClick={() => openEdit(row)}
-                            className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
+                            className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
                             title={t('edit')}
                         >
                             <Pencil className="h-4 w-4" />
@@ -1200,7 +1200,7 @@ export default function ResourceIndex({
                                     ? router.delete(`${baseUrl}/_api/force-delete/${id}`)
                                     : handleDelete(id)
                             }
-                            className="rounded-md p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950"
+                            className="rounded-md p-1 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950"
                             title={
                                 schema.soft_deletes && Boolean(row.deleted_at) ? 'Force Delete' : t('delete')
                             }
@@ -1402,7 +1402,7 @@ export default function ResourceIndex({
                                 newTab: true,
                             },
                             ...(meta.total > 1000
-                                ? [{ key: 'async', label: 'Async CSV', onSelect: () => void handleExportAsync() }]
+                                ? [{ key: 'async', label: t('exportAsync'), onSelect: () => void handleExportAsync() }]
                                 : []),
                         ])}
                         {permissions.create && (
@@ -1909,7 +1909,7 @@ export default function ResourceIndex({
                                 )
                             ) : (
                             <div className="overflow-x-auto">
-                                <table className="w-full border-collapse text-start text-sm [&_th]:px-3">
+                                <table className="w-full border-collapse text-start text-sm [&_th]:px-2 min-[1400px]:[&_th]:px-3">
                                     <thead>
                                         <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-800/50">
                                             {canReorder && <th className="w-8 px-2 py-3" />}
@@ -1957,7 +1957,7 @@ export default function ResourceIndex({
                                             )}
                                         </tr>
                                     </thead>
-                                    <tbody className="[&_td]:px-3 [&_td]:py-2 [&_td]:whitespace-nowrap divide-y divide-slate-100 dark:divide-slate-800">
+                                    <tbody className="[&_td]:px-2 min-[1400px]:[&_td]:px-3 [&_td]:py-2 [&_td]:whitespace-nowrap divide-y divide-slate-100 dark:divide-slate-800">
                                         {rows.length === 0 ? (
                                             <tr>
                                                 <td
@@ -2091,7 +2091,7 @@ export default function ResourceIndex({
                                                                     <td
                                                                         key={col.name}
                                                                         title={relLabel || undefined}
-                                                                        className="max-w-[11.5rem] truncate px-4 py-3 font-medium text-slate-800 dark:text-slate-200"
+                                                                        className="max-w-[8.5rem] min-[1400px]:max-w-[11.5rem] truncate px-4 py-3 font-medium text-slate-800 dark:text-slate-200"
                                                                     >
                                                                         {relLabel}
                                                                     </td>
@@ -2292,7 +2292,7 @@ export default function ResourceIndex({
                                                                         col.type === 'date' ||
                                                                         col.name === 'order_number'
                                                                             ? 'whitespace-nowrap font-mono text-xs'
-                                                                            : 'max-w-[11.5rem] truncate'
+                                                                            : 'max-w-[8.5rem] min-[1400px]:max-w-[11.5rem] truncate'
                                                                     } ${
                                                                         canInlineEditText
                                                                             ? 'cursor-text hover:bg-cyan-50/70 dark:hover:bg-slate-800'
