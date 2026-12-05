@@ -348,6 +348,36 @@ It needs the same things as `search.Query[models.Order](q)` in your own handlers
 - Only Cmd+K changes. The search box of a list, the exports and `SearchColumns` Resources work as before. Rows that your app writes outside the model (raw SQL, a muted import) are not in a dedicated engine's index until you `search:import`; the `database` engine always sees the table.
 - Test it with the `database` engine, as the framework's testing guide says.
 
+## Bulk actions: selecting everything and per-record results
+
+Since v0.24 a list can select every row that it matches, and a bulk delete or action says what happened to each row.
+
+- **Select all N matching.** Select the rows of the page and a link offers "Select all N matching" (N is the server's count). The request then does not carry ids: it carries `{"selection":{"mode":"all","query":{...},"except":[...]}}`, and the server reads the rows again with the list's own filters (tenant, soft deletes, filters, tab, search). A row unchecked after that goes into `except`. The picked-rows form is `{"selection":{"mode":"ids","ids":[...]}}`; the older `{"ids":[...]}` still works. The body cannot widen the selection: the tenant and the soft delete rule are not read from it. Ids may be numbers or strings (a uuid key).
+- **A limit.** At most 10,000 rows per run; `panel.WithBulkLimit(n)` or `Resource.BulkLimit` changes it. More is a 422 and nothing runs.
+- **What happened to each row.** Each row is `done`, `rejected` (the policy, `Action.Authorize` or `asaka.Reject` refused it), `failed` or `skipped` (not found, or not run). After the run the list shows a banner with the counts and the first 100 refused or failed rows with their reason. A reason is the text of `auth.Deny("...")` from your `ModelPolicy` ability, or "You do not have permission."
+- **`Run` and bulk delete stay all-or-nothing.** If one selected row is refused, nothing is changed; the banner names the row and offers "Continue without the refused rows", which sends the request again with those rows in `except`. The response is a redirect with the result (it used to be 403).
+- **`WithEach` goes row by row.** A refused row is skipped and the rest go on:
+
+```go
+asaka.NewAction("confirm_sla", "Check SLA").WithEach(
+	func(ctx context.Context, rec map[string]any, data map[string]any) error {
+		if rec["status"] == "shipped" {
+			return asaka.Reject("Already shipped") // rejected: shown with this reason
+		}
+		return db.Transaction(ctx, func(ctx context.Context) error { // the transaction is yours
+			_, err := db.Table("orders").WhereEq("id", rec["id"]).Update(ctx, db.Values{"sla_checked": true})
+			return err // any other error: failed ("failed" on screen, the error in the log)
+		})
+	},
+).StopOnFailure() // optional: skip the rows after the first failure
+```
+
+- The rows of the result are kept in your application's cache (`go.laravel.com/cache`, `CACHE_STORE`) for 15 minutes, tied to the session (the session cookie cannot hold them). With the `discard` store, or a `memory` store that another instance does not share, the banner shows the counts only and says that the list of rows is gone, and "Continue without the refused rows" is not offered. The button is also not offered after a full reload (the request it resends is kept in memory, never in storage) or when more than 1,000 rows were refused.
+- `Action.WithBulkLimit(n)` gives one action its own limit (a read-only action may take 10,000 while bulk delete keeps the Resource's smaller one).
+- If more rows match than the list showed when you selected them, the server answers 409 ("The list changed since you selected it; review and try again") and runs nothing.
+- A row of another tenant, a missing row and a row that an ability hides with `auth.DenyAsNotFound()` are "skipped: not found" and the other rows still run, so the result does not say that they exist; a row that is soft deleted already is "skipped: already deleted". A header action takes no selection.
+- A bulk run reads and checks the rows 500 at a time (10,000 rows are about 21 `SELECT`s).
+
 ## Serving Asaka's own UI (no Node)
 
 By default (`asaka install`) the pages are copied into `resources/js/` and built by your Vite. From v0.23 a panel can serve its screens from the bundle that ships inside Asaka (`/vendor/asaka/asaka.js` and `asaka.css`, built from the same `asaka/stubs`), so an upgrade is `go get` and the application needs no Node for Asaka's screens:
