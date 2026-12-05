@@ -5,7 +5,7 @@ import "embed"
 // Files holds the embedded Asaka Core React/TypeScript frontend stubs
 // matching the target Laravel Go project's resources/js/ directory layout.
 //
-//go:embed pages/Admin/Dashboard.tsx pages/Admin/ResourceIndex.tsx pages/Admin/ResourceCreate.tsx pages/Admin/ResourceView.tsx pages/Admin/ResourceEdit.tsx pages/Admin/CustomPage.tsx pages/Admin/Auth/Login.tsx pages/Admin/Auth/Register.tsx pages/Admin/Auth/Profile.tsx components/AdminLayout.tsx components/ActionModal.tsx components/GlobalSearchModal.tsx components/InfolistRenderer.tsx components/NotificationCenter.tsx components/QueryBuilderBar.tsx components/RelationManagerPanel.tsx components/SchemaRenderer.tsx components/WidgetRenderer.tsx lib/i18n.ts lib/csrf.ts
+//go:embed pages/Admin/Dashboard.tsx pages/Admin/ResourceIndex.tsx pages/Admin/ResourceCreate.tsx pages/Admin/ResourceView.tsx pages/Admin/ResourceEdit.tsx pages/Admin/CustomPage.tsx pages/Admin/SystemPage.tsx pages/Admin/Auth/Login.tsx pages/Admin/Auth/Register.tsx pages/Admin/Auth/Profile.tsx components/AdminLayout.tsx components/ActionModal.tsx components/GlobalSearchModal.tsx components/InfolistRenderer.tsx components/NotificationCenter.tsx components/QueryBuilderBar.tsx components/RelationManagerPanel.tsx components/SchemaRenderer.tsx components/WidgetRenderer.tsx lib/i18n.ts lib/csrf.ts
 var Files embed.FS
 
 // Paths lists every embedded stub relative to resources/js/.
@@ -16,6 +16,7 @@ var Paths = []string{
 	"pages/Admin/ResourceView.tsx",
 	"pages/Admin/ResourceEdit.tsx",
 	"pages/Admin/CustomPage.tsx",
+	"pages/Admin/SystemPage.tsx",
 	"pages/Admin/Auth/Login.tsx",
 	"pages/Admin/Auth/Register.tsx",
 	"pages/Admin/Auth/Profile.tsx",

@@ -67,6 +67,7 @@ type Panel struct {
 	changesOnce           sync.Once
 	changesColumn         bool
 	jobs                  *JobRunner
+	systemPages           *SystemPages
 }
 
 const defaultQueryTimeout = 10 * time.Second
@@ -419,6 +420,9 @@ func (p *Panel) Mount(route *routing.Router) {
 		panic(err.Error())
 	}
 	p.checkModelTenants()
+	if err := p.systemPagesError(); err != nil {
+		panic(err.Error())
+	}
 	// Built-in Auth routes (unauthenticated login/register)
 	if p.Auth != nil && p.Auth.Enabled {
 		route.Get(p.Prefix+"/login", func(r *web.Request) *web.Response { return p.handleLoginPage(r) })
@@ -479,6 +483,8 @@ func (p *Panel) Mount(route *routing.Router) {
 		route.Post(base, p.withGuard(func(r *web.Request) *web.Response { return p.handleCustomPageSubmit(r, page) }))
 		route.Post(base+"/actions/{action}", p.withGuard(func(r *web.Request) *web.Response { return p.handleCustomPageAction(r, page) }))
 	}
+
+	p.mountSystemPages(route)
 
 	// Resource routes
 	for _, res := range p.Resources {
@@ -705,6 +711,7 @@ func (p *Panel) navigation(ctx context.Context) []NavItem {
 			Kind:    "page",
 		})
 	}
+	items = append(items, p.systemNav(ctx)...)
 	sort.SliceStable(items, func(i, j int) bool {
 		if items[i].Sort != items[j].Sort {
 			return items[i].Sort < items[j].Sort

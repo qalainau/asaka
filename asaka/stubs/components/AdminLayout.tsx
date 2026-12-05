@@ -433,7 +433,7 @@ export default function AdminLayout({
                             <div className="space-y-0.5">
                                 {items.map((item) => {
                                     const active = activeSlug === item.slug;
-                                    const badgeText = item.badge || (item.kind !== 'page' && item.count !== undefined ? String(item.count) : '');
+                                    const badgeText = item.badge || ((!item.kind || item.kind === 'resource') && item.count !== undefined ? String(item.count) : '');
                                     return (
                                         <Link
                                             key={`${item.kind || 'res'}-${item.slug}`}
