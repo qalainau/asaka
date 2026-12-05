@@ -2,9 +2,13 @@ package asaka
 
 import (
 	"compress/gzip"
+	"context"
+	"database/sql"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,83 +16,233 @@ import (
 	"go.laravel.com/web"
 )
 
-// WithBackupEnabled enables the O(1) streaming gzip SQL backup endpoint (GET {prefix}/backup.sql.gz).
+// WithBackupEnabled enables the experimental backup endpoint
+// (GET {prefix}/backup.sql.gz).
+//
+// The endpoint streams a gzipped, data-only INSERT dump of the tables of the
+// registered resources. It does not include schema, sequences, indexes or any
+// table that is not a registered resource, so it is not a replacement for
+// pg_dump or mysqldump. When tenancy is configured the dump is scoped to the
+// requesting tenant and resources marked SkipTenant are left out. When RBAC is
+// enabled only users holding the RBAC super-admin role may download it.
 func (p *Panel) WithBackupEnabled(enabled bool) *Panel {
 	p.BackupEnabled = enabled
 	return p
 }
 
-// handleStreamingBackup streams a gzipped SQL dump of all registered resource tables
-// directly to the HTTP response in constant O(1) memory without temp files or external pg_dump.
+// rbacRolesLoader loads a user's RBAC roles. It is a variable so tests can run
+// without the PostgreSQL-only RBAC tables.
+var rbacRolesLoader = loadUserRBACRoles
+
+type backupTable struct {
+	table     string
+	tenantCol string
+	tenantVal any
+}
+
+type backupPlan struct {
+	tables   []backupTable
+	excluded []string
+}
+
+// handleStreamingBackup streams a gzipped, data-only INSERT dump of the
+// registered resource tables to the response, one row at a time, without temp
+// files or external tools. It is experimental and not a replacement for
+// pg_dump or mysqldump: schema, sequences, indexes and non-resource tables are
+// not included.
+//
+// Authorization and tenant resolution happen before streaming starts so a
+// refusal is a real 403. Under RBAC only the super-admin role may download.
+// With tenancy configured the dump is limited to the resolved tenant and
+// SkipTenant (shared) resources are excluded. All reads run in one read-only
+// transaction for a consistent snapshot. Any failure aborts the stream without
+// the gzip trailer and without the "backup complete" line, so a partial dump
+// is detectable.
 func (p *Panel) handleStreamingBackup(r *web.Request) *web.Response {
 	if !p.BackupEnabled {
 		return web.Abort(http.StatusNotFound)
+	}
+	plan, resp := p.planBackup(r)
+	if resp != nil {
+		return resp
 	}
 
 	filename := fmt.Sprintf("asaka-backup-%s.sql.gz", time.Now().UTC().Format("20060102-150405"))
 	conn := db.From(r.Context())
 
 	return web.Stream(func(w io.Writer) error {
-		gz := gzip.NewWriter(w)
-		defer gz.Close()
-
-		fmt.Fprintf(gz, "-- Asaka Streaming SQL Backup (%s)\n", time.Now().UTC().Format(time.RFC3339))
-		fmt.Fprintf(gz, "-- Panel: %s (%d resources)\n\n", p.Title, len(p.Resources))
-
-		seen := make(map[string]bool)
-		for _, res := range p.Resources {
-			if res.Table == "" || seen[res.Table] {
-				continue
-			}
-			seen[res.Table] = true
-
-			fmt.Fprintf(gz, "-- Table: %s\n", res.Table)
-			rows, err := conn.QueryContext(r.Context(), fmt.Sprintf(`SELECT * FROM "%s"`, res.Table))
-			if err != nil {
-				fmt.Fprintf(gz, "-- skipped (%v)\n\n", err)
-				continue
-			}
-			cols, err := rows.Columns()
-			if err != nil {
-				rows.Close()
-				continue
-			}
-
-			quotedCols := make([]string, len(cols))
-			for i, c := range cols {
-				quotedCols[i] = fmt.Sprintf(`"%s"`, c)
-			}
-			colList := strings.Join(quotedCols, ", ")
-
-			vals := make([]any, len(cols))
-			ptrs := make([]any, len(cols))
-			for i := range vals {
-				ptrs[i] = &vals[i]
-			}
-
-			for rows.Next() {
-				if err := rows.Scan(ptrs...); err != nil {
-					break
-				}
-				lit := make([]string, len(cols))
-				for i, v := range vals {
-					lit[i] = formatSQLLiteral(v)
-				}
-				if _, err := fmt.Fprintf(gz, `INSERT INTO "%s" (%s) VALUES (%s);`+"\n", res.Table, colList, strings.Join(lit, ", ")); err != nil {
-					rows.Close()
-					return err
-				}
-			}
-			rows.Close()
-			_, _ = io.WriteString(gz, "\n")
-		}
-		return gz.Flush()
+		return p.writeBackup(r.Context(), conn, w, plan)
 	}).
 		WithHeader("Content-Type", "application/gzip").
 		WithHeader("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
 }
 
-func formatSQLLiteral(v any) string {
+// planBackup runs every check that can refuse the download and decides which
+// tables are dumped. It returns a non-nil response when the request is refused.
+func (p *Panel) planBackup(r *web.Request) (*backupPlan, *web.Response) {
+	if !p.backupAuthorized(r) {
+		return nil, web.Abort(http.StatusForbidden)
+	}
+
+	plan := &backupPlan{}
+	seen := make(map[string]bool)
+	for _, res := range p.Resources {
+		if res.Table == "" || seen[res.Table] {
+			continue
+		}
+		seen[res.Table] = true
+
+		if p.TenantColumn == "" {
+			plan.tables = append(plan.tables, backupTable{table: res.Table})
+			continue
+		}
+		if res.SkipTenant {
+			plan.excluded = append(plan.excluded, res.Table)
+			continue
+		}
+		col, val, ok := p.tenantScope(r, res)
+		if !ok {
+			return nil, web.Abort(http.StatusForbidden)
+		}
+		plan.tables = append(plan.tables, backupTable{table: res.Table, tenantCol: col, tenantVal: val})
+	}
+	return plan, nil
+}
+
+func (p *Panel) backupAuthorized(r *web.Request) bool {
+	cfg := p.RBAC
+	if cfg == nil || !cfg.Enabled {
+		return true
+	}
+	userID := resolveRBACUserID(p, cfg, r)
+	if userID == "" {
+		return false
+	}
+	ctx, cancel := p.queryCtx(r.Context())
+	defer cancel()
+	roles, _, err := rbacRolesLoader(ctx, db.From(r.Context()), userID)
+	if err != nil {
+		return false
+	}
+	return slices.Contains(roles, cfg.superAdminRole())
+}
+
+// writeBackup writes the dump of plan to w. On any error it returns without
+// closing the gzip stream, so the output is a truncated, unreadable archive.
+func (p *Panel) writeBackup(ctx context.Context, conn *db.DB, w io.Writer, plan *backupPlan) error {
+	d := p.Dialect.Normalized()
+
+	var opts *sql.TxOptions
+	if d != DialectSQLite {
+		opts = &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}
+	}
+	tx, err := conn.Pool().BeginTx(ctx, opts)
+	if err != nil {
+		return fmt.Errorf("asaka backup: begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	gz := gzip.NewWriter(w)
+	put := func(s string) error {
+		_, err := io.WriteString(gz, s)
+		return err
+	}
+
+	header := fmt.Sprintf("-- Asaka Streaming SQL Backup (%s)\n-- Panel: %s (%d tables)\n-- Data-only INSERT dump of resource tables: no schema, sequences or indexes.\n",
+		time.Now().UTC().Format(time.RFC3339), p.Title, len(plan.tables))
+	if len(plan.excluded) > 0 {
+		header += "-- Excluded (shared, not tenant-scoped): " + strings.Join(plan.excluded, ", ") + "\n"
+	}
+	if err := put(header + "\n"); err != nil {
+		return err
+	}
+
+	var totalRows int64
+	for _, t := range plan.tables {
+		n, err := dumpBackupTable(ctx, tx, d, put, t)
+		if err != nil {
+			return fmt.Errorf("asaka backup: table %q: %w", t.table, err)
+		}
+		totalRows += n
+	}
+
+	if err := put(fmt.Sprintf("-- Asaka backup complete: %d tables, %d rows\n", len(plan.tables), totalRows)); err != nil {
+		return err
+	}
+	return gz.Close()
+}
+
+func dumpBackupTable(ctx context.Context, tx *sql.Tx, d Dialect, put func(string) error, t backupTable) (int64, error) {
+	if err := put("-- Table: " + t.table + "\n"); err != nil {
+		return 0, err
+	}
+	var args []any
+	if t.tenantCol != "" {
+		args = append(args, t.tenantVal)
+	}
+	rows, err := tx.QueryContext(ctx, backupSelectSQL(d, t.table, t.tenantCol), args...)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+
+	cols, err := rows.Columns()
+	if err != nil {
+		return 0, err
+	}
+	types, err := rows.ColumnTypes()
+	if err != nil {
+		return 0, err
+	}
+	binary := make([]bool, len(cols))
+	quoted := make([]string, len(cols))
+	for i, c := range cols {
+		binary[i] = isBinaryColumnType(types[i].DatabaseTypeName())
+		quoted[i] = d.QuoteIdent(c)
+	}
+	prefix := fmt.Sprintf("INSERT INTO %s (%s) VALUES (", d.QuoteIdent(t.table), strings.Join(quoted, ", "))
+
+	vals := make([]any, len(cols))
+	ptrs := make([]any, len(cols))
+	for i := range vals {
+		ptrs[i] = &vals[i]
+	}
+	lit := make([]string, len(cols))
+
+	var n int64
+	for rows.Next() {
+		if err := rows.Scan(ptrs...); err != nil {
+			return n, err
+		}
+		for i, v := range vals {
+			lit[i] = formatSQLLiteral(d, v, binary[i])
+		}
+		if err := put(prefix + strings.Join(lit, ", ") + ");\n"); err != nil {
+			return n, err
+		}
+		n++
+	}
+	if err := rows.Err(); err != nil {
+		return n, err
+	}
+	return n, put("\n")
+}
+
+// backupSelectSQL builds the per-table read, tenant-scoped when tenantCol is set.
+func backupSelectSQL(d Dialect, table, tenantCol string) string {
+	q := "SELECT * FROM " + d.QuoteIdent(table)
+	if tenantCol != "" {
+		q += " WHERE " + d.QuoteIdent(tenantCol) + " = " + d.Placeholder(1)
+	}
+	return q
+}
+
+func isBinaryColumnType(name string) bool {
+	n := strings.ToUpper(name)
+	return n == "BYTEA" || strings.Contains(n, "BLOB") || strings.Contains(n, "BINARY")
+}
+
+func formatSQLLiteral(d Dialect, v any, binary bool) string {
 	if v == nil {
 		return "NULL"
 	}
@@ -96,15 +250,34 @@ func formatSQLLiteral(v any) string {
 	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
 		return fmt.Sprintf("%v", x)
 	case bool:
+		if d.IsSQLite() {
+			if x {
+				return "1"
+			}
+			return "0"
+		}
 		if x {
 			return "TRUE"
 		}
 		return "FALSE"
 	case []byte:
-		return "'" + strings.ReplaceAll(string(x), "'", "''") + "'"
+		if binary {
+			if d.Normalized() == DialectPostgres {
+				return `'\x` + hex.EncodeToString(x) + `'::bytea`
+			}
+			return "X'" + hex.EncodeToString(x) + "'"
+		}
+		return quoteSQLString(d, string(x))
 	case time.Time:
 		return "'" + x.UTC().Format(time.RFC3339) + "'"
 	default:
-		return "'" + strings.ReplaceAll(fmt.Sprintf("%v", x), "'", "''") + "'"
+		return quoteSQLString(d, fmt.Sprintf("%v", x))
 	}
+}
+
+func quoteSQLString(d Dialect, s string) string {
+	if d.IsMySQL() {
+		s = strings.ReplaceAll(s, `\`, `\\`)
+	}
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
