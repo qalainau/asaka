@@ -65,7 +65,8 @@ Usage:
   asaka <command> [arguments] [flags]
 
 Commands:
-  install                                      Copy Asaka Core React/TypeScript UI files into resources/js/
+  install [--mount]                            Copy Asaka Core React/TypeScript UI files into resources/js/
+                                               (--mount: print the older routes/web.go Mount setup, not the package setup)
   make:resource <Name> [--from-db] [--table=...] [--dsn=...] [--dir=admin]
                                                Generate a new asaka.Resource Go file (optionally from PostgreSQL)
   make:page <Name>                             Generate a new custom asaka.Page Go file
@@ -84,6 +85,8 @@ func runInstall(args []string) error {
 	var force bool
 	fsFlags.BoolVar(&force, "force", false, "overwrite existing files")
 	fsFlags.BoolVar(&force, "f", false, "overwrite existing files (shorthand)")
+	var mount bool
+	fsFlags.BoolVar(&mount, "mount", false, "print the older Mount setup (routes/web.go) instead of the package setup")
 
 	if err := fsFlags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -151,10 +154,22 @@ func runInstall(args []string) error {
 		fmt.Printf("  %d. Enable class-based dark mode in resources/css/app.css:\n       @custom-variant dark (&:where(.dark, .dark *));\n\n", step)
 		step++
 	}
-	fmt.Printf("  %d. Register and mount your panel in routes/web.go:\n       asaka.New(\"Admin\", \"/admin\").WithAuthGuard(requireAuth).Register(...).Mount(route)\n       (or .WithAuth(asaka.AuthConfig{...}); .WithoutAuth() mounts publicly, for demos only)\n\n", step)
+	fmt.Print(panelStep(step, mount))
 	step++
+	if !mount {
+		step++
+	}
 	fmt.Printf("  %d. Build assets and start your app:\n       npm run build\n", step)
 	return nil
+}
+
+// panelStep is the install step that wires the panel into the app: the package
+// form, or the older Mount form with --mount.
+func panelStep(step int, mount bool) string {
+	if mount {
+		return fmt.Sprintf("  %d. Register and mount your panel in routes/web.go:\n       asaka.New(\"Admin\", \"/admin\").WithAuthGuard(requireAuth).Register(...).Mount(route)\n       (or .WithAuth(asaka.AuthConfig{...}); .WithoutAuth() mounts publicly, for demos only)\n\n", step)
+	}
+	return fmt.Sprintf("  %d. Install Asaka as a package in bootstrap/app.go (no routes/web.go change):\n       Packages: []laravel.Package{asaka.Package(admin.NewPanel())},\n       where admin.NewPanel() is asaka.New(\"Admin\", \"/admin\").WithAuthGuard(requireAuth).Register(...)\n       (or .WithAuth(asaka.AuthConfig{...}); .WithoutAuth() serves publicly, for demos only)\n\n  %d. Create Asaka's tables:\n       laravel migrate\n\n", step, step+1)
 }
 
 const darkVariantDirective = "@custom-variant dark (&:where(.dark, .dark *));"

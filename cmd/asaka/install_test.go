@@ -53,3 +53,27 @@ func TestHasPackageDependency(t *testing.T) {
 		t.Fatal("unexpected dependency match")
 	}
 }
+
+func TestPanelStepIsThePackageForm(t *testing.T) {
+	got := panelStep(2, false)
+	for _, want := range []string{"2. Install Asaka as a package", "asaka.Package(admin.NewPanel())", "3. Create Asaka's tables", "laravel migrate"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("package step lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, ".Mount(route)") {
+		t.Errorf("package step still tells to Mount:\n%s", got)
+	}
+}
+
+func TestPanelStepWithMountKeepsTheOlderForm(t *testing.T) {
+	got := panelStep(2, true)
+	for _, want := range []string{"2. Register and mount your panel in routes/web.go", ".Mount(route)"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("--mount step lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "asaka.Package") {
+		t.Errorf("--mount step mentions the package:\n%s", got)
+	}
+}
