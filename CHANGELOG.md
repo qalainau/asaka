@@ -2,6 +2,34 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.25.0] - Unreleased
+
+A save that was written for an older version of a record is refused, so that opening a record, waiting, and saving no longer overwrites what someone else saved in between. A client that sends no version (your own forms, scripts, the old API) works as before.
+
+### Added
+- **A version for every record you edit.** The edit page's props carry `recordVersion`: an HMAC-SHA256 of the whole row, keyed with the application's key (`APP_KEY`; the first 16 bytes in hex; plain SHA-256 where no key is available), so that a column the page hides (`BeforeFill`) cannot be guessed from the version. Bytes are hashed as bytes. It is, read the way a save reads it (the table path: `SELECT base.*` with the panel's tenant; the Model path: the binding's `find` and a snapshot of every column). It is not `updated_at` (a MySQL `DATETIME` has whole seconds, and not every table has the column). The edit page reads the version before the record, so a save that lands in between makes the form's save refused, never lost.
+- **`_version` and `_original` in a save body.** With `_version`, `PUT {prefix}/{resource}/{id}` opens a transaction, locks the row (`FOR UPDATE` on PostgreSQL and MySQL; SQLite has no row locks, but the framework's driver opens every transaction with `BEGIN IMMEDIATE`, so two saves run one after the other), reads it again, compares the version and only then writes. A different version is **`409`** with nothing written and no hook, event or activity entry: `{"code":"stale","message":"Someone else changed this record after you opened it.","version":"<the current version>","changed":[{"field":"title","label":"Title","current":"A"}]}`. `_original` (the form's values when it opened) is used only to name the changed fields; `changed` lists only fields the edit form shows, never a password or a hidden field (`current` is the value the list would show). The tenant (404) and the policy (403) answer before the version does. A record that the tenant does not have is a 404 for a save with `_version`.
+- **Inline edits.** `PATCH {prefix}/{resource}/{id}/inline` takes an optional `expected` (the value the cell showed). It is compared with the locked row's value of that field (numbers, numeric text, an empty value against null, `true`/`"true"`/`1`/`"1"` and a JSON column as text or decoded are treated as equal; `expected` of a password or hidden field is ignored). Toggle cells send it too; a different value is the same 409, with that field in `changed`, and the cell goes back to the current value with a message. `changed[].current` of a select is the option's label.
+- **"Someone else saved this record."** A save that went through is published on an in-process hub. The edit page asks the notifications stream for its record (`GET {prefix}/notifications/stream?watch={resource}/{id}`, one connection per tab as before: a browser keeps only a few connections to one host over HTTP/1.1) and shows a banner with "Reload their changes" and "Keep editing". A watch the user may not have (malformed, another tenant's record, no permission, not there) is ignored and the stream goes on with notifications alone, the same way for every cause, so only people who can edit the record, in its tenant, receive the event and the answer leaks nothing. A page's own save is skipped through a per-tab `_client` id in the save body (`client` in an inline body). The hub lives in the process: with several servers a page hears only the saves of its own server; the 409 of a save works across servers.
+- **The 409 screen.** On a conflict the edit page keeps the inputs and shows a banner with the changed fields and their current values, with "Reload (discard my changes)" and "Save mine anyway" (it sends the save again with the new version). English, Japanese and Arabic, with `role="alert"` and `role="status"`, and logical (RTL-safe) spacing.
+- **An unsaved-changes warning** on the create and edit forms (`lib/unsaved.ts`, a new stub file): Inertia visits and links ask for confirmation, and reloading or closing the tab raises the browser's own prompt. A save that went through, and Cancel, do not ask.
+- `Resource.LastWriteWins`: turns the check off for that Resource (no `recordVersion` on its edit page, and a `_version` or `expected` in a body is ignored).
+
+### Changed
+- `asaka/stubs` has a new file, `lib/unsaved.ts` (`asaka install` copies it; if you update the page files by hand, copy it too, because `ResourceEdit` and `ResourceCreate` import it). `ResourceEdit` and `NotificationCenter` changed; `ResourceIndex` sends `expected` with inline edits.
+- A save with `_version` reads the row before the hooks run (`BeforeUpdate` does not run for a save that is already stale).
+
+### Notes
+- **`BeforeUpdate` can run for a save that a concurrent save refuses at the last moment** (the early check passed, then the locked compare failed). Keep side effects out of `BeforeUpdate`; `AfterUpdate`, the activity log and the model's events run only after the write.
+- Changing `APP_KEY` changes every version, so an edit page opened before the change is refused once.
+- The edit form keeps the version it opened with. If the page's props reload under a form (a record action, a tenant switch) the form adopts the new record when its inputs are untouched; with unsaved input it shows the "Someone else saved this record." banner and the save is refused until the user reloads or overwrites.
+- The unsaved warning ignores prefetches, partial reloads and a reload of the same page that keeps its state.
+- A `belongs_to` field shows its id in `changed` (its label would cost a query).
+- Bulk actions, row actions and header actions carry no version, on purpose: the server reads the rows again and decides with the current state (policy, `Authorize`, `WithEach`; v0.24), so no stale screen value is written. Only a form and an inline edit write what the screen showed.
+- The Back button of a page that Inertia opened is not covered by the unsaved warning (Inertia renders the earlier page before any listener can stop it); links, visits, reloading and closing the tab are.
+- The version covers the row, not the relations: a relation manager's changes (v0.26) are not part of it.
+- The version of the table path is made from the same text as the list (`queryRowsAsMaps`: a timestamp to the second, so a change below the second that nothing else changes is not seen); the version of the Model path has the model's precision. Both are read the same way at the edit page and at the save, so an unchanged row has the same version every time.
+
 ## [v0.24.0] - 2026-12-06
 
 A bulk delete or bulk action can take every row that the list matches, not only the rows on the page, and it reports what happened to each row. What you wrote before (`Run`, `RunWithForm`, `ids` in the body) works as it did, with the change under Changed.

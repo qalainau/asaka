@@ -378,6 +378,24 @@ asaka.NewAction("confirm_sla", "Check SLA").WithEach(
 - A row of another tenant, a missing row and a row that an ability hides with `auth.DenyAsNotFound()` are "skipped: not found" and the other rows still run, so the result does not say that they exist; a row that is soft deleted already is "skipped: already deleted". A header action takes no selection.
 - A bulk run reads and checks the rows 500 at a time (10,000 rows are about 21 `SELECT`s).
 
+## Do not overwrite with stale data
+
+Since v0.25 the edit page hands out the version of the record (`recordVersion`, a hash of the whole row) and the form sends it back with the save. If someone else saved the record in between, the save is refused with `409`, nothing is written (no hook, no event, no activity entry), and the screen keeps your input:
+
+- The banner says what changed (the fields and their current values, never a password or a hidden field) and offers "Reload (discard my changes)" and "Save mine anyway" (it saves again with the new version).
+- An inline edit of a cell sends the value that the cell showed (`expected`); if the stored value is another, the cell goes back to the current value with a message.
+- The edit page of a record that another person saves while you have it open shows "Someone else saved this record." with "Reload their changes" and "Keep editing". It rides the notifications stream (`?watch=<resource>/<id>`, one connection per tab); a watch that is not allowed is ignored, and only people who can edit the record, in its tenant, receive the event. It works inside one server process; the 409 works across servers.
+- The compare and the write are one transaction with the row locked (`FOR UPDATE`; SQLite's driver already opens every transaction with `BEGIN IMMEDIATE`), so two saves at the same moment never both succeed: one is a 409.
+- A body without `_version` (your own forms, scripts, the old API) saves as before. `Resource.LastWriteWins: true` turns the check off for a Resource.
+- `BeforeUpdate` can run for a save that a concurrent save refuses at the last moment: keep side effects out of it (`AfterUpdate` runs only after the write).
+- The version is an HMAC of the row with `APP_KEY` (changing the key refuses the forms that are open once). On the table path it is made from the list's own read, so a timestamp counts to the second; a Model Resource has the model's precision.
+- Bulk, row and header actions carry no version: the server reads the rows again and decides on the current state.
+- The create and edit forms ask before you leave with unsaved changes (links, visits, reloading and closing the tab).
+
+```go
+&asaka.Resource{Slug: "notes", Table: "notes", LastWriteWins: true /* the last save wins, as before v0.25 */}
+```
+
 ## Serving Asaka's own UI (no Node)
 
 By default (`asaka install`) the pages are copied into `resources/js/` and built by your Vite. From v0.23 a panel can serve its screens from the bundle that ships inside Asaka (`/vendor/asaka/asaka.js` and `asaka.css`, built from the same `asaka/stubs`), so an upgrade is `go get` and the application needs no Node for Asaka's screens:
