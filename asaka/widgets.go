@@ -38,6 +38,7 @@ type WidgetPayload struct {
 	Heading         string           `json:"heading,omitempty"`
 	Description     string           `json:"description,omitempty"`
 	ColumnSpan      int              `json:"column_span,omitempty"` // 1 or 2 (full)
+	Footer          bool             `json:"footer,omitempty"`      // dashboard: render below the built-in cards and charts
 	PollIntervalSec int              `json:"poll_interval_sec,omitempty"`
 	ChartType       string           `json:"chart_type,omitempty"` // line, bar, doughnut, pie, area
 	Stats           []WidgetStat     `json:"stats,omitempty"`
@@ -56,6 +57,7 @@ type Widget struct {
 	Description     string
 	ColumnSpan      int
 	Sort            int
+	Footer          bool
 	PollIntervalSec int
 	ChartType       string // line, bar, doughnut, pie, area
 	Columns         []Column
@@ -111,6 +113,9 @@ func (w Widget) WithAction(label, u string) Widget {
 	return w
 }
 
+// AtBottom places a dashboard widget below the built-in KPI cards, charts and recent orders.
+func (w Widget) AtBottom() Widget { w.Footer = true; return w }
+
 // resolveWidgets executes all widget resolvers concurrently using goroutines
 // while preserving the original widget order.
 func resolveWidgets(ctx context.Context, widgets []Widget, filters map[string]string) []WidgetPayload {
@@ -146,6 +151,7 @@ func resolveSingleWidget(ctx context.Context, w Widget, filters map[string]strin
 		Heading:         w.Heading,
 		Description:     w.Description,
 		ColumnSpan:      w.ColumnSpan,
+		Footer:          w.Footer,
 		PollIntervalSec: w.PollIntervalSec,
 		ChartType:       w.ChartType,
 		Columns:         w.Columns,

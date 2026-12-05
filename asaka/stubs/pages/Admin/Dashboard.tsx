@@ -153,6 +153,9 @@ export default function Dashboard({
         [statusBreakdown],
     );
 
+    const topWidgets = useMemo(() => (widgets ?? []).filter((w) => !w.footer), [widgets]);
+    const bottomWidgets = useMemo(() => (widgets ?? []).filter((w) => w.footer), [widgets]);
+
     const maxCustomerRevenue = useMemo(
         () => Math.max(1, ...topCustomers.map((c) => c.revenue)),
         [topCustomers],
@@ -177,7 +180,7 @@ export default function Dashboard({
             <Head title={`${t('dashboard')} — ${panelTitle}`} />
 
             <div className="space-y-6">
-                {widgets && widgets.length > 0 && <WidgetRenderer widgets={widgets} />}
+                {topWidgets.length > 0 && <WidgetRenderer widgets={topWidgets} />}
                         {/* 4 KPI Cards */}
                         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                             {kpis.map((st) => (
@@ -419,6 +422,8 @@ export default function Dashboard({
                             </div>
                         </div>
                         )}
+
+                {bottomWidgets.length > 0 && <WidgetRenderer widgets={bottomWidgets} />}
             </div>
         </AdminLayout>
     );

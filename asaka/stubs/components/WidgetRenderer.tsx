@@ -38,6 +38,7 @@ export type WidgetPayload = {
     heading?: string;
     description?: string;
     column_span?: number;
+    footer?: boolean;
     poll_interval_sec?: number;
     chart_type?: 'line' | 'bar' | 'doughnut' | 'pie' | 'area' | string;
     stats?: WidgetStat[];
@@ -74,6 +75,14 @@ function Sparkline({ data, color = '#06b6d4' }: { data: number[]; color?: string
     );
 }
 
+// Size the grid to the card count so a 2- or 3-card widget fills the row.
+const STATS_COLS: Record<number, string> = {
+    1: 'lg:grid-cols-1',
+    2: 'lg:grid-cols-2',
+    3: 'lg:grid-cols-3',
+    4: 'lg:grid-cols-4',
+};
+
 function StatsWidgetView({ widget }: { widget: WidgetPayload }) {
     const stats = widget.stats ?? [];
     if (stats.length === 0) return null;
@@ -85,7 +94,7 @@ function StatsWidgetView({ widget }: { widget: WidgetPayload }) {
                     <bdi>{widget.heading}</bdi>
                 </h3>
             )}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${STATS_COLS[Math.min(stats.length, 4)] ?? STATS_COLS[4]}`}>
                 {stats.map((s, idx) => {
                     const sparkColor =
                         s.tone === 'emerald'
