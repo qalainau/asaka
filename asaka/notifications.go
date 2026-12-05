@@ -114,43 +114,63 @@ func (n *Notification) Send(r *web.Request) {
 
 var notificationsTableMu sync.Mutex
 
-func ensureNotificationsTable(ctx context.Context, conn *db.DB) error {
-	d := dialectOf(conn)
+// notificationsTableExists keeps ensureNotificationsTable from running DDL when
+// the table is there: on MySQL, DDL commits the caller's transaction.
+func notificationsTableExists(ctx context.Context, conn *db.DB, d Dialect) bool {
 	if d == DialectPostgres {
 		var reg *string
-		if err := conn.QueryRowContext(ctx, `SELECT to_regclass('asaka_notifications')`).Scan(&reg); err == nil && reg != nil && *reg != "" {
-			return nil
-		}
+		return conn.QueryRowContext(ctx, `SELECT to_regclass('asaka_notifications')`).Scan(&reg) == nil && reg != nil && *reg != ""
+	}
+	rows, err := conn.QueryContext(ctx, `SELECT 1 FROM `+d.QuoteIdent("asaka_notifications")+` WHERE 1=0`)
+	if err != nil {
+		return false
+	}
+	_ = rows.Close()
+	return true
+}
+
+func ensureNotificationsTable(ctx context.Context, conn *db.DB) error {
+	d := dialectOf(conn)
+	if notificationsTableExists(ctx, conn, d) {
+		return nil
 	}
 
 	notificationsTableMu.Lock()
 	defer notificationsTableMu.Unlock()
-	if d == DialectPostgres {
-		var reg *string
-		if err := conn.QueryRowContext(ctx, `SELECT to_regclass('asaka_notifications')`).Scan(&reg); err == nil && reg != nil && *reg != "" {
-			return nil
+	if notificationsTableExists(ctx, conn, d) {
+		return nil
+	}
+	for _, stmt := range notificationsDDL(d) {
+		if _, err := conn.ExecContext(ctx, stmt); err != nil {
+			return err
 		}
 	}
+	return nil
+}
+
+// notificationsDDL is the DDL of asaka_notifications for d, one statement per
+// element. The runtime (ensureNotificationsTable) and the package's migration
+// run the same statements.
+func notificationsDDL(d Dialect) []string {
 	if d == DialectMySQL {
 		// MySQL cannot default TEXT/JSON columns to a literal and has no
 		// CREATE INDEX IF NOT EXISTS, so it gets its own DDL.
-		_, err := conn.ExecContext(ctx, `
-			CREATE TABLE IF NOT EXISTS `+"`asaka_notifications`"+` (
-				`+"`id`"+` BIGINT AUTO_INCREMENT PRIMARY KEY,
-				`+"`recipient_id`"+` VARCHAR(191) NOT NULL DEFAULT '',
-				`+"`title`"+` VARCHAR(255) NOT NULL,
-				`+"`body`"+` TEXT NOT NULL,
-				`+"`tone`"+` VARCHAR(32) NOT NULL DEFAULT 'info',
-				`+"`icon`"+` VARCHAR(64) NOT NULL DEFAULT '',
-				`+"`actions_json`"+` JSON NOT NULL,
-				`+"`read_at`"+` DATETIME(6) NULL,
-				`+"`created_at`"+` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-				INDEX `+"`idx_asaka_notifications_recipient_read`"+` (`+"`recipient_id`, `read_at`, `id`"+`)
+		return []string{`
+			CREATE TABLE IF NOT EXISTS ` + "`asaka_notifications`" + ` (
+				` + "`id`" + ` BIGINT AUTO_INCREMENT PRIMARY KEY,
+				` + "`recipient_id`" + ` VARCHAR(191) NOT NULL DEFAULT '',
+				` + "`title`" + ` VARCHAR(255) NOT NULL,
+				` + "`body`" + ` TEXT NOT NULL,
+				` + "`tone`" + ` VARCHAR(32) NOT NULL DEFAULT 'info',
+				` + "`icon`" + ` VARCHAR(64) NOT NULL DEFAULT '',
+				` + "`actions_json`" + ` JSON NOT NULL,
+				` + "`read_at`" + ` DATETIME(6) NULL,
+				` + "`created_at`" + ` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+				INDEX ` + "`idx_asaka_notifications_recipient_read`" + ` (` + "`recipient_id`, `read_at`, `id`" + `)
 			)
-		`)
-		return err
+		`}
 	}
-	if _, err := conn.ExecContext(ctx, d.RewriteSQL(`
+	return []string{d.RewriteSQL(`
 		CREATE TABLE IF NOT EXISTS "asaka_notifications" (
 			"id" BIGSERIAL PRIMARY KEY,
 			"recipient_id" TEXT NOT NULL DEFAULT '',
@@ -162,16 +182,10 @@ func ensureNotificationsTable(ctx context.Context, conn *db.DB) error {
 			"read_at" TIMESTAMPTZ NULL,
 			"created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)
-	`)); err != nil {
-		return err
-	}
-	if _, err := conn.ExecContext(ctx, `
+	`), `
 		CREATE INDEX IF NOT EXISTS "idx_asaka_notifications_recipient_read"
 		ON "asaka_notifications" ("recipient_id", "read_at", "id" DESC)
-	`); err != nil {
-		return err
-	}
-	return nil
+	`}
 }
 
 // SendToDatabase persists this notification to the asaka_notifications table.

@@ -401,12 +401,21 @@ func (p *Panel) WithGuard(next func(*web.Request) *web.Response) func(*web.Reque
 	return p.withGuard(next)
 }
 
+// accessControlError reports a panel that has no Guard, no enabled Auth and no
+// WithoutAuth, which Mount refuses to serve.
+func (p *Panel) accessControlError() error {
+	if p.Guard == nil && !(p.Auth != nil && p.Auth.Enabled) && !p.anonymous {
+		return fmt.Errorf("asaka: panel %q has no access control; call WithAuthGuard(...) or WithAuth(...), or WithoutAuth() to mount it publicly on purpose", p.Prefix)
+	}
+	return nil
+}
+
 // Mount wires dashboard, auth, notifications, tenancy, global search, custom pages,
 // and full CRUD + action + relation + reactivity routes for every resource.
 // It panics if the panel has no Guard, no enabled Auth and WithoutAuth was not called.
 func (p *Panel) Mount(route *routing.Router) {
-	if p.Guard == nil && !(p.Auth != nil && p.Auth.Enabled) && !p.anonymous {
-		panic(fmt.Sprintf("asaka: panel %q has no access control; call WithAuthGuard(...) or WithAuth(...), or WithoutAuth() to mount it publicly on purpose", p.Prefix))
+	if err := p.accessControlError(); err != nil {
+		panic(err.Error())
 	}
 	p.checkModelTenants()
 	// Built-in Auth routes (unauthenticated login/register)

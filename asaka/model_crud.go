@@ -22,20 +22,29 @@ import (
 // checkModelBinding runs when a Resource with a Model is registered. It fills
 // in Table and panics, as Mount does, for a binding the panel cannot serve.
 func (res *Resource) checkModelBinding() {
-	m := res.Model
 	if res.Table == "" {
-		res.Table = m.table()
-	} else if res.Table != m.table() {
-		panic(fmt.Sprintf("asaka: resource %q: Table %q does not match table %q of its Model; remove Table or correct it", res.Slug, res.Table, m.table()))
+		res.Table = res.Model.table()
+	}
+	if err := res.modelBindingError(); err != nil {
+		panic(err.Error())
+	}
+}
+
+// modelBindingError reports why the panel cannot serve the Resource's Model,
+// or nil. It changes nothing, so Package can ask it of a panel again.
+func (res *Resource) modelBindingError() error {
+	m := res.Model
+	if res.Table != "" && res.Table != m.table() {
+		return fmt.Errorf("asaka: resource %q: Table %q does not match table %q of its Model; remove Table or correct it", res.Slug, res.Table, m.table())
 	}
 	if m.keyColumn() != "id" {
-		panic(fmt.Sprintf("asaka: resource %q: the Model's key column is %q, but the panel needs it to be \"id\"; remove the db tag from the ID field", res.Slug, m.keyColumn()))
+		return fmt.Errorf("asaka: resource %q: the Model's key column is %q, but the panel needs it to be \"id\"; remove the db tag from the ID field", res.Slug, m.keyColumn())
 	}
 	if res.SoftDeletes && !m.hasColumn("deleted_at") {
-		panic(fmt.Sprintf("asaka: resource %q: SoftDeletes is set, but the Model has no deleted_at field", res.Slug))
+		return fmt.Errorf("asaka: resource %q: SoftDeletes is set, but the Model has no deleted_at field", res.Slug)
 	}
 	if m.integerKey() {
-		return
+		return nil
 	}
 	var unsupported []string
 	h := res.Hooks
@@ -56,8 +65,9 @@ func (res *Resource) checkModelBinding() {
 	}
 	if len(unsupported) > 0 {
 		slices.Sort(unsupported)
-		panic(fmt.Sprintf("asaka: resource %q: %s cannot be used with a Model whose key is not an integer (its ids are int64); use the model's hooks and events instead", res.Slug, strings.Join(unsupported, ", ")))
+		return fmt.Errorf("asaka: resource %q: %s cannot be used with a Model whose key is not an integer (its ids are int64); use the model's hooks and events instead", res.Slug, strings.Join(unsupported, ", "))
 	}
+	return nil
 }
 
 // checkModelTenants panics when the panel scopes by a tenant column that the
@@ -65,14 +75,23 @@ func (res *Resource) checkModelBinding() {
 // column that no form field can show. Mount calls it, because TenantColumn may
 // be set after Register.
 func (p *Panel) checkModelTenants() {
-	if p.TenantColumn == "" {
-		return
+	if errs := p.modelTenantErrors(); len(errs) > 0 {
+		panic(errs[0].Error())
 	}
+}
+
+// modelTenantErrors lists every Resource that checkModelTenants would refuse.
+func (p *Panel) modelTenantErrors() []error {
+	if p.TenantColumn == "" {
+		return nil
+	}
+	var errs []error
 	for _, res := range p.Resources {
-		if res.Model != nil && !res.SkipTenant && !res.Model.hasColumn(p.TenantColumn) {
-			panic(fmt.Sprintf("asaka: resource %q: the panel scopes by tenant column %q, but its Model has no such column; add the field or set SkipTenant", res.Slug, p.TenantColumn))
+		if res != nil && res.Model != nil && !res.SkipTenant && !res.Model.hasColumn(p.TenantColumn) {
+			errs = append(errs, fmt.Errorf("asaka: resource %q: the panel scopes by tenant column %q, but its Model has no such column; add the field or set SkipTenant", res.Slug, p.TenantColumn))
 		}
 	}
+	return errs
 }
 
 // routeKey parses the {id} of a URL: a model's key type for a Resource with a

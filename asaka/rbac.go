@@ -39,6 +39,18 @@ type RolePermissions map[string]map[string]bool
 var rbacTablesMu sync.Mutex
 
 func rbacTablesExist(ctx context.Context, conn *db.DB) bool {
+	if dialectOf(conn) != DialectPostgres {
+		// to_regclass is PostgreSQL's. A probe on the other databases never runs
+		// DDL, which on MySQL would commit the caller's transaction.
+		for _, table := range []string{"asaka_roles", "asaka_user_roles"} {
+			rows, err := conn.QueryContext(ctx, `SELECT 1 FROM `+dialectOf(conn).QuoteIdent(table)+` WHERE 1=0`)
+			if err != nil {
+				return false
+			}
+			_ = rows.Close()
+		}
+		return true
+	}
 	var rolesReg, userRolesReg *string
 	err := conn.QueryRowContext(ctx, `SELECT to_regclass('asaka_roles'), to_regclass('asaka_user_roles')`).Scan(&rolesReg, &userRolesReg)
 	return err == nil && rolesReg != nil && *rolesReg != "" && userRolesReg != nil && *userRolesReg != ""
@@ -58,7 +70,45 @@ func ensureRBACTables(ctx context.Context, conn *db.DB) error {
 		return nil
 	}
 
-	if _, err := conn.ExecContext(ctx, `
+	// The runtime makes the tables with the PostgreSQL DDL only, as it always did;
+	// the other dialects' DDL belongs to the package's migration.
+	labels := []string{"create asaka_roles table", "create asaka_user_roles table", "create asaka_user_roles index"}
+	for i, stmt := range rbacDDL(DialectPostgres) {
+		if _, err := conn.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("asaka rbac: %s: %w", labels[i], err)
+		}
+	}
+	return nil
+}
+
+// rbacDDL is the DDL of asaka_roles and asaka_user_roles for d: the roles
+// table, the user-roles table and its index. The runtime (ensureRBACTables) runs only the PostgreSQL
+// statements; the package's migration runs every dialect's. The roles are read
+// with PostgreSQL SQL, so the other dialects only get tables of the same shape.
+func rbacDDL(d Dialect) []string {
+	if d == DialectMySQL {
+		return []string{`
+			CREATE TABLE IF NOT EXISTS ` + "`asaka_roles`" + ` (
+				` + "`id`" + ` BIGINT AUTO_INCREMENT PRIMARY KEY,
+				` + "`name`" + ` VARCHAR(191) NOT NULL UNIQUE,
+				` + "`label`" + ` VARCHAR(255) NOT NULL,
+				` + "`permissions_json`" + ` JSON NOT NULL,
+				` + "`created_at`" + ` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+				` + "`updated_at`" + ` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+			)
+		`, `
+			CREATE TABLE IF NOT EXISTS ` + "`asaka_user_roles`" + ` (
+				` + "`id`" + ` BIGINT AUTO_INCREMENT PRIMARY KEY,
+				` + "`user_id`" + ` VARCHAR(191) NOT NULL,
+				` + "`role_id`" + ` BIGINT NOT NULL,
+				` + "`created_at`" + ` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+				UNIQUE KEY ` + "`asaka_user_roles_user_id_role_id`" + ` (` + "`user_id`, `role_id`" + `),
+				INDEX ` + "`idx_asaka_user_roles_user_id`" + ` (` + "`user_id`" + `),
+				FOREIGN KEY (` + "`role_id`" + `) REFERENCES ` + "`asaka_roles`(`id`)" + ` ON DELETE CASCADE
+			)
+		`}
+	}
+	stmts := []string{`
 		CREATE TABLE IF NOT EXISTS "asaka_roles" (
 			"id" BIGSERIAL PRIMARY KEY,
 			"name" TEXT UNIQUE NOT NULL,
@@ -67,11 +117,7 @@ func ensureRBACTables(ctx context.Context, conn *db.DB) error {
 			"created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			"updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)
-	`); err != nil {
-		return fmt.Errorf("asaka rbac: create asaka_roles table: %w", err)
-	}
-
-	if _, err := conn.ExecContext(ctx, `
+	`, `
 		CREATE TABLE IF NOT EXISTS "asaka_user_roles" (
 			"id" BIGSERIAL PRIMARY KEY,
 			"user_id" TEXT NOT NULL,
@@ -79,18 +125,14 @@ func ensureRBACTables(ctx context.Context, conn *db.DB) error {
 			"created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			UNIQUE("user_id", "role_id")
 		)
-	`); err != nil {
-		return fmt.Errorf("asaka rbac: create asaka_user_roles table: %w", err)
-	}
-
-	if _, err := conn.ExecContext(ctx, `
+	`, `
 		CREATE INDEX IF NOT EXISTS "idx_asaka_user_roles_user_id"
 		ON "asaka_user_roles" ("user_id")
-	`); err != nil {
-		return fmt.Errorf("asaka rbac: create asaka_user_roles index: %w", err)
+	`}
+	for i, stmt := range stmts {
+		stmts[i] = d.RewriteSQL(stmt)
 	}
-
-	return nil
+	return stmts
 }
 
 // evaluateRBACPermissions is a pure permission evaluator.

@@ -1,0 +1,155 @@
+package asaka
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	laravel "go.laravel.com"
+	"go.laravel.com/config"
+	"go.laravel.com/console"
+	"go.laravel.com/db"
+	"go.laravel.com/routing"
+)
+
+// Package installs Asaka's panels in a Laravel application. List it in
+// laravel.Options.Packages:
+//
+//	Packages: []laravel.Package{asaka.Package(admin.NewPanel())},
+//
+// It mounts every panel, adds the migrations of Asaka's tables (notifications,
+// roles, the activity log) and the asaka:doctor command. Register returns an
+// error, and the application does not start, for a panel with no access
+// control, a prefix that two panels share, or a Model the panel cannot serve.
+// Panel.Mount still works for an application that mounts its panels itself.
+func Package(panels ...*Panel) laravel.Package {
+	return &asakaPackage{panels: slices.Clone(panels)}
+}
+
+type asakaPackage struct {
+	panels []*Panel
+}
+
+// Register checks the panels first, then adds their routes, Asaka's migrations
+// and the doctor command. It changes nothing in the panels, so it gives the
+// same result however often it is called.
+func (a *asakaPackage) Register(app *laravel.Registrar) error {
+	if err := a.validate(); err != nil {
+		return err
+	}
+	for _, p := range a.panels {
+		app.Web(func(route *routing.Router, _ *config.Config) { p.Mount(route) })
+	}
+	app.Migrations(packageMigrations()...)
+	app.Commands(&doctorCommand{panels: a.panels})
+	return nil
+}
+
+// validate returns every reason that the panels cannot be served, the ones that
+// Mount and Register panic for on the older path.
+func (a *asakaPackage) validate() error {
+	if len(a.panels) == 0 {
+		return errors.New("asaka: Package has no panel; pass the panels to serve, as in asaka.Package(admin.NewPanel())")
+	}
+	var errs []error
+	prefixes := map[string]bool{}
+	public := ""
+	for i, p := range a.panels {
+		if p == nil {
+			errs = append(errs, fmt.Errorf("asaka: panel %d passed to Package is nil", i+1))
+			continue
+		}
+		if prefixes[p.Prefix] {
+			errs = append(errs, fmt.Errorf("asaka: two panels share the prefix %q; give each panel a Prefix of its own", p.Prefix))
+		}
+		prefixes[p.Prefix] = true
+		if err := p.accessControlError(); err != nil {
+			errs = append(errs, err)
+		} else if p.Guard == nil && !(p.Auth != nil && p.Auth.Enabled) {
+			if public == "" {
+				public = p.Prefix
+			}
+		} else if public != "" {
+			errs = append(errs, fmt.Errorf("asaka: panel %q is public (WithoutAuth) and listed before the guarded panel %q: list guarded panels first: the shared uploads route uses the first panel's guard", public, p.Prefix))
+			public = ""
+		}
+		for _, res := range p.Resources {
+			if res == nil || res.Model == nil {
+				continue
+			}
+			if res.Table == "" {
+				errs = append(errs, fmt.Errorf("asaka: resource %q: it has a Model but no Table, because it did not go through Panel.Register; add it with Register, which fills Table from the Model", res.Slug))
+			}
+			if err := res.modelBindingError(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		errs = append(errs, p.modelTenantErrors()...)
+	}
+	return errors.Join(errs...)
+}
+
+// packageMigrations are the asaka_* tables, and only those: activity_logs is
+// the application's own table (DoctorNotes says when it lacks the changes
+// column). Each migration is safe to run on a database where Asaka's runtime
+// already made the table.
+func packageMigrations() []db.Migration {
+	return []db.Migration{
+		{Name: "2026_12_06_000001_create_asaka_notifications_table", Run: execDDL(notificationsDDL)},
+		{Name: "2026_12_06_000002_create_asaka_roles_tables", Run: execDDL(rbacDDL)},
+	}
+}
+
+func execDDL(ddl func(Dialect) []string) func(context.Context) error {
+	return func(ctx context.Context) error {
+		conn := db.From(ctx)
+		for _, stmt := range ddl(dialectOf(conn)) {
+			if _, err := conn.ExecContext(ctx, stmt); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+// doctorCommand is asaka:doctor: the schema check and the notes of Panel.Doctor
+// and Panel.DoctorNotes for every panel of the package.
+type doctorCommand struct {
+	panels []*Panel
+}
+
+func (*doctorCommand) Name() string { return "asaka:doctor" }
+func (*doctorCommand) Description() string {
+	return "Validate Asaka admin resources against the database schema"
+}
+
+func (d *doctorCommand) Run(ctx context.Context, c *console.Console) error {
+	errCount := 0
+	for i, p := range d.panels {
+		issues, err := p.Doctor(ctx)
+		if err != nil {
+			return err
+		}
+		if len(d.panels) > 1 {
+			if i > 0 {
+				c.Line("")
+			}
+			c.Line("Panel " + p.Prefix)
+		}
+		c.Line(FormatDoctorReport(issues))
+		for _, note := range p.DoctorNotes(ctx) {
+			c.Line("- [NOTE] " + note)
+		}
+		for _, issue := range issues {
+			if strings.EqualFold(issue.Severity, "error") {
+				errCount++
+			}
+		}
+	}
+	if errCount > 0 {
+		return fmt.Errorf("asaka:doctor found %d schema error(s)", errCount)
+	}
+	return nil
+}
