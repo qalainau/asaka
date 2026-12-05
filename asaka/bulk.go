@@ -557,7 +557,10 @@ func (b *bulkRun) finish(msg string) *web.Response {
 		n = n.Success()
 	}
 	n.Send(b.r)
-	b.r.Session().Flash("flash", msg)
+	// The list's flash is a success message; a mixed result is in the banner instead.
+	if clean {
+		b.r.Session().Flash("flash", msg)
+	}
 	b.p.flashBulkResult(b)
 	return web.Redirect(fmt.Sprintf("%s/%s", b.p.Prefix, b.res.Slug))
 }

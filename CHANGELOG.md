@@ -2,7 +2,7 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
-## [v0.24.0] - Unreleased
+## [v0.24.0] - 2026-12-06
 
 A bulk delete or bulk action can take every row that the list matches, not only the rows on the page, and it reports what happened to each row. What you wrote before (`Run`, `RunWithForm`, `ids` in the body) works as it did, with the change under Changed.
 
@@ -21,6 +21,7 @@ A bulk delete or bulk action can take every row that the list matches, not only 
 - **Rows that are hidden or missing no longer stop the run.** In v0.23 a record that an ability hid with `auth.DenyAsNotFound()` made the whole bulk delete or action answer 404 and nothing ran; and a missing row or a row of another tenant was left out silently. Now such rows (hidden, of other tenants, missing) are skipped as "not found" and **the other rows are deleted or run**. `Run` is given only the ids that were found. For a Resource with no record callbacks, no `Authorize` and no tenant, `Run` reads nothing and gets the ids as before.
 - Bulk delete now always reads the selected rows first (500 per `SELECT`), on every path: a row that is soft deleted already is skipped ("Already deleted.") and not touched again (the table path's `UPDATE` also has `deleted_at IS NULL`), and a missing row is skipped, never counted as done. A header action takes no selection: the `ids` and `selection` of its body are ignored, and its `Authorize` is asked before the body is read.
 - A `WithEach` run stops when the request ends (the rest are skipped, "Not run, because the request ended."); a wrapped `asaka.Reject` (`fmt.Errorf("...: %w", asaka.Reject(...))`) is a rejection, and `Reject("")` gets the reason "Refused.". A run that changed nothing writes no activity log entry. "Select all" stays across pages and ends when the search, the tab or a filter changes. A bulk request that fails keeps the action's form open (419 says the page expired).
+- A bulk run whose result is mixed (refused, failed or skipped rows) no longer sets the list's success `flash`: the banner and a warning notification say what happened. A clean run still flashes its message.
 - `handleBulkDeleteModel` is gone; the uuid and the integer Resources share one handler.
 
 ### Removed

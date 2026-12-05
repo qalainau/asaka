@@ -1016,3 +1016,26 @@ func TestRefusedIDsAreCapped(t *testing.T) {
 		t.Fatalf("%d refused ids sent, want none past the cap", len(r.RefusedIDs))
 	}
 }
+
+// The banner shows a mixed result; a success flash next to it would say the opposite.
+func TestMixedBulkResultFlashesNoSuccessMessage(t *testing.T) {
+	e := bkSetup(t)
+	as := e.as("1")
+	ids := e.seed(t, 1, "open", "ok1", "shipped")
+
+	as.PostJSON("/admin/bk-plain/actions/each", bkIDs(ids)).AssertFound()
+	page := as.Get("/admin/bk-plain").AssertOK()
+	if f := page.Prop[string]("flash"); f != "" {
+		t.Fatalf("a mixed result flashed %q next to its banner", f)
+	}
+	if page.Prop[float64]("bulkResult.rejected") < 1 {
+		t.Fatal("the banner lost the refused row")
+	}
+
+	e.run.reset()
+	ok := e.seed(t, 1, "open", "ok2")
+	as.PostJSON("/admin/bk-plain/actions/each", bkIDs(ok)).AssertFound()
+	if f := as.Get("/admin/bk-plain").AssertOK().Prop[string]("flash"); f == "" {
+		t.Fatal("a clean run lost its message")
+	}
+}
