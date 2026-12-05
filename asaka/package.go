@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/console"
 	"go.laravel.com/db"
 	"go.laravel.com/routing"
+	"go.laravel.com/schedule"
 )
 
 // Package installs Asaka's panels in a Laravel application. List it in
@@ -39,8 +41,20 @@ func (a *asakaPackage) Register(app *laravel.Registrar) error {
 	if err := a.validate(); err != nil {
 		return err
 	}
+	queued := false
 	for _, p := range a.panels {
-		app.Web(func(route *routing.Router, _ *config.Config) { p.Mount(route) })
+		app.Web(func(route *routing.Router, _ *config.Config) { p.mount(route) })
+		queued = queued || (p != nil && p.queuedCSV)
+	}
+	if queued {
+		// The queued CSV jobs find their panel and Resource through the package.
+		app.Services(a)
+		app.Jobs(ImportCSV{}, ExportCSV{})
+		app.Schedule(func(_ context.Context, s *schedule.Schedule) {
+			s.Call("asaka-csv-cleanup", func(ctx context.Context) error {
+				return cleanupQueuedCSV(ctx, time.Now().Add(-queuedCSVKeepFor))
+			}).Daily()
+		})
 	}
 	app.Migrations(packageMigrations()...)
 	app.Commands(&doctorCommand{panels: a.panels})

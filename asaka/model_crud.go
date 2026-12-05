@@ -682,7 +682,10 @@ func (c valueContext) Value(key any) any {
 // importModelAsync is the background CSV import of a Resource with a Model.
 func (p *Panel) importModelAsync(bgCtx context.Context, job asyncImportJob, rows []mappedCSVRow) (int, []failedImportRow, error) {
 	var ctx context.Context = valueContext{Context: bgCtx, values: job.values}
-	ctx = importContext(job.conn.Context(ctx), job.res)
+	ctx = job.conn.Context(ctx)
+	if !job.dispatchEvents {
+		ctx = event.Muted(ctx)
+	}
 
 	imported := 0
 	var failed []failedImportRow

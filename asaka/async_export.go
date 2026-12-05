@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -110,6 +111,9 @@ type asyncExportJob struct {
 	conn       *db.DB
 	filename   string
 	storageDir string
+	// stored keeps the CSV in the application's storage disk, for a Panel
+	// with WithQueuedCSV, instead of storageDir.
+	stored bool
 }
 
 func (p *Panel) handleAsyncExportCSV(r *web.Request, res *Resource) *web.Response {
@@ -146,6 +150,9 @@ func (p *Panel) queueAsyncExport(r *web.Request, res *Resource, conn *db.DB) (st
 	if hasTenant {
 		owner.Tenant = fmt.Sprintf("%v", tenantVal)
 	}
+	if p.queuedCSV {
+		return filename, p.queueExportCSV(r, res, queryCopy, tenantCol, tenantVal, owner, filename)
+	}
 	if err := writeExportOwner(exportStorageDir(), filename, owner); err != nil {
 		return "", err
 	}
@@ -164,7 +171,7 @@ func (p *Panel) queueAsyncExport(r *web.Request, res *Resource, conn *db.DB) (st
 	}
 
 	run := func(bgCtx context.Context) {
-		p.runAsyncExport(bgCtx, job)
+		_ = p.runAsyncExport(bgCtx, job)
 	}
 	if p.AsyncRunner != nil {
 		p.AsyncRunner(context.Background(), run)
@@ -179,17 +186,25 @@ func (p *Panel) queueAsyncExport(r *web.Request, res *Resource, conn *db.DB) (st
 	return filename, nil
 }
 
-func (p *Panel) runAsyncExport(ctx context.Context, job asyncExportJob) {
+// runAsyncExport writes the CSV and tells the recipient how it went. It returns
+// the error that stopped the export, so a queued job can fail; a notification
+// that cannot be stored after the file is written is not an error.
+func (p *Panel) runAsyncExport(ctx context.Context, job asyncExportJob) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	destDir := job.storageDir
-	if destDir == "" {
-		destDir = exportStorageDir()
-	}
-	destPath := filepath.Join(destDir, job.filename)
 
-	rowCount, err := streamResourceCSVToFile(ctx, job.conn, job.res, job, destPath)
+	var rowCount int
+	var err error
+	if job.stored {
+		rowCount, err = streamResourceCSVToStorage(ctx, job)
+	} else {
+		destDir := job.storageDir
+		if destDir == "" {
+			destDir = exportStorageDir()
+		}
+		rowCount, err = streamResourceCSVToFile(ctx, job.conn, job.res, job, filepath.Join(destDir, job.filename))
+	}
 
 	notifyCtx := ctx
 	var cancel context.CancelFunc
@@ -197,20 +212,24 @@ func (p *Panel) runAsyncExport(ctx context.Context, job asyncExportJob) {
 		notifyCtx, cancel = context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 	}
-
-	if err != nil {
-		n := Notify(fmt.Sprintf("%s Export Failed", job.res.Label)).
-			Danger().
-			WithBody(fmt.Sprintf("Could not export CSV: %v", err))
-		_ = sendNotificationWithDB(notifyCtx, job.conn, n, job.recipient)
-		return
+	notify := func(n *Notification) {
+		if nerr := sendNotificationWithDB(notifyCtx, job.conn, n, job.recipient); nerr != nil {
+			slog.ErrorContext(notifyCtx, "asaka: could not store the notification of a CSV export", "error", nerr)
+		}
 	}
 
-	n := Notify(fmt.Sprintf("%s Export Ready", job.res.Label)).
+	if err != nil {
+		notify(Notify(fmt.Sprintf("%s Export Failed", job.res.Label)).
+			Danger().
+			WithBody(fmt.Sprintf("Could not export CSV: %v", err)))
+		return fmt.Errorf("asaka: CSV export: %w", err)
+	}
+
+	notify(Notify(fmt.Sprintf("%s Export Ready", job.res.Label)).
 		Success().
 		WithBody(fmt.Sprintf("%d rows exported to CSV.", rowCount)).
-		WithAction("Download CSV", fmt.Sprintf("%s/exports/%s", p.Prefix, job.filename), true)
-	_ = sendNotificationWithDB(notifyCtx, job.conn, n, job.recipient)
+		WithAction("Download CSV", fmt.Sprintf("%s/exports/%s", p.Prefix, job.filename), true))
+	return nil
 }
 
 func buildAsyncExportQuery(res *Resource, job asyncExportJob) (string, []any) {
@@ -363,6 +382,8 @@ func streamResourceCSVToFile(ctx context.Context, conn *db.DB, res *Resource, jo
 	}
 
 	sqlStr, args := buildAsyncExportQuery(res, job)
+	// The query is written for PostgreSQL, as the others of the panel are.
+	sqlStr, args = dialectOf(conn).RewriteSQLWithArgs(sqlStr, args...)
 	sqlRows, err := conn.QueryContext(ctx, sqlStr, args...)
 	if err != nil {
 		return 0, err
@@ -415,12 +436,10 @@ func sendNotificationWithDB(ctx context.Context, conn *db.DB, n *Notification, r
 		actionsJSON = []byte("[]")
 	}
 	now := time.Now()
-	var insertedID int64
-	err := conn.QueryRowContext(ctx, `
+	insertedID, err := insertReturningID(ctx, conn, dialectOf(conn), `
 		INSERT INTO "asaka_notifications" ("recipient_id", "title", "body", "tone", "icon", "actions_json", "created_at")
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		RETURNING "id"
-	`, recipientID, n.Title, n.Body, n.Tone, n.Icon, string(actionsJSON), now).Scan(&insertedID)
+	`, recipientID, n.Title, n.Body, n.Tone, n.Icon, string(actionsJSON), now)
 	if err != nil {
 		return err
 	}
@@ -435,12 +454,34 @@ func sendNotificationWithDB(ctx context.Context, conn *db.DB, n *Notification, r
 	return nil
 }
 
+// exportVisibleTo reports whether the sidecar of a file names the user (and
+// tenant) of the request.
+func (p *Panel) exportVisibleTo(r *web.Request, rec exportOwnerRecord) bool {
+	if rec.Owner != p.requestOwner(r) {
+		return false
+	}
+	if rec.HasTenant {
+		_, val, has := p.tenantScope(r, nil)
+		return has && fmt.Sprintf("%v", val) == rec.Tenant
+	}
+	return true
+}
+
 func (p *Panel) handleServeExport(r *web.Request) *web.Response {
 	filename, ok := validateExportFilename(r.PathValue("filename"))
 	if !ok {
 		return web.Abort(http.StatusNotFound)
 	}
 
+	if p.queuedCSV {
+		return p.serveStoredExport(r, filename)
+	}
+	return p.serveLocalExport(r, filename)
+}
+
+// serveLocalExport serves a file of the local export folder to the user and
+// tenant that its sidecar names.
+func (p *Panel) serveLocalExport(r *web.Request, filename string) *web.Response {
 	fullPath := filepath.Join(exportStorageDir(), filename)
 	absPath, err := filepath.Abs(fullPath)
 	if err != nil {
@@ -453,14 +494,8 @@ func (p *Panel) handleServeExport(r *web.Request) *web.Response {
 
 	// 404 (not 403) for every refusal so a guessed name never confirms a file exists.
 	rec, ok := readExportOwner(exportStorageDir(), filename)
-	if !ok || rec.Owner != p.requestOwner(r) {
+	if !ok || !p.exportVisibleTo(r, rec) {
 		return web.Abort(http.StatusNotFound)
-	}
-	if rec.HasTenant {
-		_, val, has := p.tenantScope(r, nil)
-		if !has || fmt.Sprintf("%v", val) != rec.Tenant {
-			return web.Abort(http.StatusNotFound)
-		}
 	}
 
 	return web.File(absPath).

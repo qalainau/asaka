@@ -45,6 +45,7 @@ type Panel struct {
 	SiblingPanels         []PanelLink
 	Guard                 func(*web.Request) *web.Response
 	anonymous             bool
+	queuedCSV             bool
 	Auth                  *AuthConfig
 	Tenancy               *TenantConfig
 	TenantColumn          string
@@ -254,6 +255,17 @@ func (p *Panel) WithTenantScope(column string, resolver func(context.Context) (a
 	return p
 }
 
+// WithQueuedCSV runs the asynchronous CSV import and export as queued jobs of
+// the framework queue instead of goroutines of the web process, so a restart
+// does not lose them, a worker runs them, and a failure lands in failed_jobs.
+// It needs asaka.Package (Mount alone panics), a queue worker, and a storage
+// disk that the web servers and the workers share: the uploaded CSV, the
+// exports and the error-row CSVs are kept there.
+func (p *Panel) WithQueuedCSV() *Panel {
+	p.queuedCSV = true
+	return p
+}
+
 // WithPDFRenderer overrides the built-in PDF output for table reports (single=false)
 // and single records (single=true).
 func (p *Panel) WithPDFRenderer(fn func(r *web.Request, res *Resource, records []map[string]any, single bool) ([]byte, error)) *Panel {
@@ -414,8 +426,16 @@ func (p *Panel) accessControlError() error {
 
 // Mount wires dashboard, auth, notifications, tenancy, global search, custom pages,
 // and full CRUD + action + relation + reactivity routes for every resource.
-// It panics if the panel has no Guard, no enabled Auth and WithoutAuth was not called.
+// It panics if the panel has no Guard, no enabled Auth and WithoutAuth was not called,
+// and if the panel uses WithQueuedCSV, which needs asaka.Package to register its jobs.
 func (p *Panel) Mount(route *routing.Router) {
+	if p.queuedCSV {
+		panic("asaka: WithQueuedCSV needs asaka.Package: list asaka.Package(panel) in laravel.Options.Packages so that the queued import and export jobs are registered")
+	}
+	p.mount(route)
+}
+
+func (p *Panel) mount(route *routing.Router) {
 	if err := p.accessControlError(); err != nil {
 		panic(err.Error())
 	}
@@ -607,6 +627,10 @@ func (p *Panel) tenantScope(ctx context.Context, res *Resource) (string, any, bo
 	}
 	if res != nil && res.SkipTenant {
 		return "", nil, false
+	}
+	// A queued job has no request: its tenant is in the context (only Asaka sets it).
+	if t, ok := ctx.Value(queuedTenantKey{}).(queuedTenant); ok && t.column == p.TenantColumn {
+		return t.column, t.value, true
 	}
 	if p.TenantResolver != nil {
 		val, ok := p.TenantResolver(ctx)
