@@ -1359,6 +1359,7 @@ function FileUploadField({
     onChange: (val: unknown) => void;
     prefix: string;
 }) {
+    const { t } = useI18n();
     const fileInputRef = useRef<HTMLInputElement | null>(null);
     const [uploading, setUploading] = useState(false);
     const [dragActive, setDragActive] = useState(false);
@@ -1387,10 +1388,20 @@ function FileUploadField({
                 const resp = await fetch(`${prefix}/upload`, {
                     method: 'POST',
                     headers: {
+                        Accept: 'application/json',
                         'X-XSRF-TOKEN': getXsrfToken(),
                     },
                     body: fd,
                 });
+                // A form over the server's limit is refused before Asaka answers, and not always in JSON.
+                if (resp.status === 413) {
+                    setUploadErr(t('uploadTooLarge'));
+                    break;
+                }
+                if (!(resp.headers.get('content-type') ?? '').includes('json')) {
+                    setUploadErr(`Upload failed (HTTP ${resp.status}).`);
+                    break;
+                }
                 const json = (await resp.json()) as { url?: string; error?: string };
                 if (!resp.ok || !json.url) {
                     setUploadErr(json.error || 'Upload failed.');

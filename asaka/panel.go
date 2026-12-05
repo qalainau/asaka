@@ -46,6 +46,7 @@ type Panel struct {
 	Guard                 func(*web.Request) *web.Response
 	anonymous             bool
 	queuedCSV             bool
+	uploadDisk            string
 	Auth                  *AuthConfig
 	Tenancy               *TenantConfig
 	TenantColumn          string
@@ -266,6 +267,19 @@ func (p *Panel) WithQueuedCSV() *Panel {
 	return p
 }
 
+// WithUploadDisk keeps the files that the panel's upload route receives on the
+// named storage disk (asaka/uploads/<name>) instead of public/uploads/asaka.
+// The URL that the upload returns, /uploads/asaka/<name>, does not change, so
+// records made before and after the switch keep working. The route still runs
+// behind the guard of the first panel: images and PDFs are then sent to a
+// temporary URL of the disk, and every other type is streamed by the app with
+// its attachment, sandbox and nosniff headers. A file that is not on the disk
+// is looked for in the old local folder. All panels of an app share one disk.
+func (p *Panel) WithUploadDisk(name string) *Panel {
+	p.uploadDisk = strings.TrimSpace(name)
+	return p
+}
+
 // WithPDFRenderer overrides the built-in PDF output for table reports (single=false)
 // and single records (single=true).
 func (p *Panel) WithPDFRenderer(fn func(r *web.Request, res *Resource, records []map[string]any, single bool) ([]byte, error)) *Panel {
@@ -461,7 +475,9 @@ func (p *Panel) mount(route *routing.Router) {
 	// Core Panel routes
 	route.Get(p.Prefix, p.withGuard(func(r *web.Request) *web.Response { return p.handleDashboard(r) }))
 	route.Get(p.Prefix+"/search", p.withGuard(func(r *web.Request) *web.Response { return p.handleGlobalSearch(r) }))
-	route.Post(p.Prefix+"/upload", p.withGuard(func(r *web.Request) *web.Response { return p.handleUpload(r) }))
+	// The framework refuses a form with uploads over 16 MiB before the handler runs.
+	route.Post(p.Prefix+"/upload", p.withGuard(func(r *web.Request) *web.Response { return p.handleUpload(r) })).
+		Limits(web.Limits{Uploads: int64(hardCapMaxUploadKB)*1024 + 1<<20})
 	hasUploadServe := false
 	for _, rt := range route.Routes() {
 		if rt.URI == "/uploads/asaka/{filename}" {

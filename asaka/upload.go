@@ -3,8 +3,11 @@ package asaka
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,11 +16,15 @@ import (
 	"time"
 	"unicode"
 
+	"go.laravel.com/config"
+	"go.laravel.com/storage"
 	"go.laravel.com/web"
 )
 
 const (
 	uploadBaseDir      = "public/uploads/asaka"
+	uploadDiskDir      = "asaka/uploads" // where WithUploadDisk keeps the files on the disk
+	uploadURLLifetime  = 5 * time.Minute
 	defaultMaxUploadKB = 10240 // 10 MB
 	hardCapMaxUploadKB = 20480 // 20 MB
 )
@@ -89,33 +96,44 @@ func randomHex(nBytes int) string {
 	return hex.EncodeToString(buf)
 }
 
-// handleUpload stores the file under public/uploads/asaka with an unguessable name.
+// uploadForm is what handleUpload reads from the multipart body, which the
+// framework has already read when the handler runs.
+type uploadForm struct {
+	File      *web.Upload `json:"file"`
+	MaxSizeKB string      `json:"max_size_kb"`
+}
+
+// handleUpload stores the file with an unguessable name: on the disk of
+// WithUploadDisk, or else under public/uploads/asaka.
 // The name is the only secret: anyone holding the URL can fetch the file, and a
 // front web server that serves public/ directly bypasses the panel guard.
 func (p *Panel) handleUpload(r *web.Request) *web.Response {
-	if err := r.ParseMultipartForm(int64(hardCapMaxUploadKB) * 1024); err != nil {
+	form, err := r.Bind[uploadForm]()
+	if err != nil {
 		return web.JSON(map[string]any{"error": "Unable to parse multipart upload."}).WithStatus(http.StatusBadRequest)
 	}
-
-	file, header, err := r.FormFile("file")
-	if err != nil {
+	if form.File == nil {
 		return web.JSON(map[string]any{"error": "Missing file field in upload request."}).WithStatus(http.StatusBadRequest)
+	}
+	file, err := form.File.Open()
+	if err != nil {
+		return web.Fail(err)
 	}
 	defer file.Close()
 
 	maxKB := defaultMaxUploadKB
-	if rawMax := strings.TrimSpace(r.FormValue("max_size_kb")); rawMax != "" {
+	if rawMax := strings.TrimSpace(form.MaxSizeKB); rawMax != "" {
 		if parsed, err := strconv.Atoi(rawMax); err == nil && parsed > 0 {
 			maxKB = parsed
 		}
 	}
 
-	ext, safeName, errMsg := validateUploadFile(header.Filename, header.Size, maxKB)
+	ext, safeName, errMsg := validateUploadFile(form.File.Name, form.File.Size, maxKB)
 	if errMsg != "" {
 		return web.JSON(map[string]any{"error": errMsg}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
-	// Read with hard cap to enforce maxKB even when header.Size is spoofed/unknown.
+	// Read with hard cap to enforce maxKB even when form.File.Size is spoofed/unknown.
 	limitBytes := int64(maxKB) * 1024
 	if limitBytes > int64(hardCapMaxUploadKB)*1024 {
 		limitBytes = int64(hardCapMaxUploadKB) * 1024
@@ -136,20 +154,27 @@ func (p *Panel) handleUpload(r *web.Request) *web.Response {
 		return web.JSON(map[string]any{"error": contentErr}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
-	if err := os.MkdirAll(uploadBaseDir, 0o755); err != nil {
-		return web.Fail(err)
-	}
-
 	storedName := fmt.Sprintf("%d_%s_%s", time.Now().UnixMilli(), randomHex(16), safeName)
-	destPath := filepath.Join(uploadBaseDir, storedName)
-
-	if err := os.WriteFile(destPath, data, 0o644); err != nil {
-		return web.Fail(err)
+	if p.uploadDisk != "" {
+		disk, err := p.uploadDiskOf(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if err := disk.Put(r, uploadDiskDir+"/"+storedName, data); err != nil {
+			return web.Fail(err)
+		}
+	} else {
+		if err := os.MkdirAll(uploadBaseDir, 0o755); err != nil {
+			return web.Fail(err)
+		}
+		if err := os.WriteFile(filepath.Join(uploadBaseDir, storedName), data, 0o644); err != nil {
+			return web.Fail(err)
+		}
 	}
 
 	return web.JSON(map[string]any{
 		"url":  "/uploads/asaka/" + storedName,
-		"name": filepath.Base(header.Filename),
+		"name": filepath.Base(form.File.Name),
 		"size": len(data),
 		"mime": mimeType,
 	})
@@ -220,17 +245,124 @@ func applyUploadServeHeaders(resp *web.Response, filename string) *web.Response 
 	return resp
 }
 
+// uploadDiskPolicy says how the files of the disk called name are served. A
+// local disk is streamed by the app: its mount would serve a redirect target
+// with a sandbox that stops a PDF from showing. A bucket may redirect. A
+// public local disk is refused, because its mount serves the files with no
+// guard and no signature, which is what the guarded route is for. A read-through
+// disk redirects only if every disk behind it can.
+func uploadDiskPolicy(cfg *config.Config, name string) (redirect bool, err error) {
+	redirect, err = diskPolicy(cfg.Filesystems.Disks, name, 0)
+	if err != nil {
+		return false, fmt.Errorf("asaka: WithUploadDisk(%q): %w", name, err)
+	}
+	return redirect, nil
+}
+
+func diskPolicy(disks map[string]config.Disk, name string, depth int) (bool, error) {
+	disk, ok := disks[name]
+	if !ok || depth > 8 {
+		return false, fmt.Errorf("config.Filesystems.Disks does not have a disk named %q; add the disk or use the name of one that it has", name)
+	}
+	switch d := disk.(type) {
+	case config.LocalDisk:
+		if d.Public {
+			return false, fmt.Errorf("the disk %q is public, so its mount (%s) would serve the files with no guard and no signature; use a private disk (Public: false)", name, d.Mount)
+		}
+		return false, nil
+	case config.ReadThroughDisk:
+		primary, err := diskPolicy(disks, d.Primary, depth+1)
+		if err != nil {
+			return false, err
+		}
+		fallback, err := diskPolicy(disks, d.Fallback, depth+1)
+		return primary && fallback, err
+	}
+	return true, nil
+}
+
+// uploadDiskOf is the disk of WithUploadDisk. A name that the config lacks is
+// an error here, not a panic: asaka.Package refuses it at startup, but a panel
+// that is mounted by hand has no config to check against.
+func (p *Panel) uploadDiskOf(r *web.Request) (disk *storage.Disk, err error) {
+	if _, err := uploadDiskPolicy(config.From(r), p.uploadDisk); err != nil {
+		return nil, err
+	}
+	defer func() {
+		if rec := recover(); rec != nil {
+			err = fmt.Errorf("asaka: WithUploadDisk(%q): %v", p.uploadDisk, rec)
+		}
+	}()
+	return storage.From(r).Disk(p.uploadDisk), nil
+}
+
 func (p *Panel) handleServeUpload(r *web.Request) *web.Response {
 	filename := strings.TrimSpace(r.PathValue("filename"))
 	if filename == "" || strings.Contains(filename, "..") || strings.ContainsAny(filename, `/\`) || filepath.Base(filename) != filename {
 		return web.Abort(http.StatusNotFound)
 	}
 
-	fullPath := filepath.Join(uploadBaseDir, filename)
-	info, err := os.Stat(fullPath)
-	if err != nil || info.IsDir() {
-		return web.Abort(http.StatusNotFound)
+	var diskErr error
+	if p.uploadDisk != "" {
+		resp, err := p.serveUploadFromDisk(r, filename)
+		if resp != nil {
+			return resp
+		}
+		diskErr = err
 	}
 
-	return applyUploadServeHeaders(web.File(fullPath), filename)
+	// Files that were uploaded before WithUploadDisk are still in the local folder.
+	fullPath, err := filepath.Abs(filepath.Join(uploadBaseDir, filename))
+	if err == nil {
+		if info, err := os.Stat(fullPath); err == nil && !info.IsDir() {
+			return applyUploadServeHeaders(web.File(fullPath), filename)
+		}
+	}
+	// A name that the disk refuses is no file, as it is for the local folder.
+	if diskErr != nil && !errors.Is(diskErr, fs.ErrInvalid) && !errors.Is(diskErr, fs.ErrNotExist) {
+		return web.Fail(diskErr)
+	}
+	return web.Abort(http.StatusNotFound)
+}
+
+// serveUploadFromDisk answers for a file on the disk of WithUploadDisk. It
+// returns no response when the disk does not have the file, and the error when
+// the disk cannot say (S3 answers 403 to a key that may not list the bucket),
+// so the caller can still look in the local folder. Images and PDFs of a
+// bucket go to a temporary URL, so the bytes do not pass through the app.
+// Everything else is streamed with the headers of a local file: the bucket
+// could not send attachment, sandbox and nosniff, and an SVG that it served
+// inline would run its script on the bucket's origin.
+func (p *Panel) serveUploadFromDisk(r *web.Request, filename string) (*web.Response, error) {
+	disk, err := p.uploadDiskOf(r)
+	if err != nil {
+		return nil, err
+	}
+	path := uploadDiskDir + "/" + filename
+	if ok, err := disk.Exists(r, path); err != nil || !ok {
+		return nil, err
+	}
+
+	ext := strings.ToLower(filepath.Ext(filename))
+	if isSafeInlineUploadExt(ext) {
+		if redirect, _ := uploadDiskPolicy(config.From(r), p.uploadDisk); redirect {
+			// A disk that cannot sign a URL is streamed like the rest.
+			if link, err := disk.TemporaryURL(r, path, uploadURLLifetime); err == nil {
+				return web.Redirect(link), nil
+			}
+		}
+	}
+
+	contentType := mime.TypeByExtension(ext)
+	if contentType == "" {
+		contentType = allowedUploadExtensions[ext]
+	}
+	return web.DiskFile(disk, path).
+		WithHeader("Content-Type", contentType).
+		Then(func(_ *web.Request, res *web.Response) error {
+			// DiskFile puts its own sandbox on everything, which would stop a PDF from showing.
+			res.Header.Del("Content-Security-Policy")
+			applyUploadServeHeaders(res, filename)
+			return nil
+		}), nil
 }

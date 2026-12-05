@@ -38,7 +38,7 @@ type asakaPackage struct {
 // and the doctor command. It changes nothing in the panels, so it gives the
 // same result however often it is called.
 func (a *asakaPackage) Register(app *laravel.Registrar) error {
-	if err := a.validate(); err != nil {
+	if err := errors.Join(a.validate(), a.uploadDiskError(app.Config())); err != nil {
 		return err
 	}
 	queued := false
@@ -70,6 +70,10 @@ func (a *asakaPackage) validate() error {
 	var errs []error
 	prefixes := map[string]bool{}
 	public := ""
+	first := a.panels[0]
+	if first == nil {
+		first = &Panel{}
+	}
 	for i, p := range a.panels {
 		if p == nil {
 			errs = append(errs, fmt.Errorf("asaka: panel %d passed to Package is nil", i+1))
@@ -109,6 +113,27 @@ func (a *asakaPackage) validate() error {
 		errs = append(errs, p.modelTenantErrors()...)
 		if err := p.systemPagesError(); err != nil {
 			errs = append(errs, err)
+		}
+		if p.uploadDisk != "" && p.uploadDisk != first.uploadDisk {
+			errs = append(errs, fmt.Errorf("asaka: panel %q has WithUploadDisk(%q) but the first panel %q has %q: the uploads route is shared and the first panel serves it, so give both the same disk", p.Prefix, p.uploadDisk, first.Prefix, first.uploadDisk))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// uploadDiskError reports a WithUploadDisk name that the application's
+// filesystem config does not have. cfg is nil when the registrar has none.
+func (a *asakaPackage) uploadDiskError(cfg *config.Config) error {
+	if cfg == nil {
+		return nil
+	}
+	var errs []error
+	for _, p := range a.panels {
+		if p == nil || p.uploadDisk == "" {
+			continue
+		}
+		if _, err := uploadDiskPolicy(cfg, p.uploadDisk); err != nil {
+			errs = append(errs, fmt.Errorf("panel %q: %w", p.Prefix, err))
 		}
 	}
 	return errors.Join(errs...)
