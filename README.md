@@ -184,6 +184,31 @@ laravel.Options{
 - A job rejects a changed payload (a path that is not `asaka/imports/<32 hex>.csv`, a tenant column that is not the panel's) and fails permanently without touching storage.
 - A notification that cannot be stored after the import committed is logged and is not a job error, so a retry never imports rows twice.
 
+## Uploads on a storage disk
+
+By default the upload route (`POST {prefix}/upload`, used by `FileUploadInput`) writes to `public/uploads/asaka` of the machine that got the request, so a second web server does not have the file. With `WithUploadDisk` (v0.19+) the files go to a Laravel for Go storage disk, such as `s3`:
+
+```go
+asaka.New("Admin", "/admin").WithUploadDisk("s3") // a name from config.Filesystems.Disks
+```
+
+The file is stored at `asaka/uploads/<name>` on that disk. **The URL does not change**: the route still returns `/uploads/asaka/<name>`, so records and front ends made before the switch keep working, and so does a later change of disk. Files are still served by the same route, behind the panel guard, so a visitor who is not logged in gets neither the file nor a redirect.
+
+| What | Served how | Why |
+| --- | --- | --- |
+| Images and PDF (png, jpg, jpeg, gif, webp, pdf) on a bucket (S3, Laravel Cloud) | `302` to `Disk.TemporaryURL`, valid for 5 minutes | The bytes go straight from the bucket, not through your app |
+| Images and PDF on a local disk | Streamed by the app, no CSP | The framework serves a local disk's temporary URL with a `sandbox` policy, which stops a PDF from showing |
+| SVG, CSV, txt, json | Streamed by the app, never redirected, with `attachment`, `Content-Security-Policy: sandbox` and `nosniff` | A bucket cannot send those headers, and an SVG that a browser showed from the bucket would run its script there |
+| A bucket whose `TemporaryURL` fails | Streamed by the app, images and PDF too | There is nothing to redirect to |
+| A file that is not on the disk, or a disk that cannot say (S3 `403` without `ListBucket`) | Looked for in `public/uploads/asaka` | Files uploaded before the switch |
+
+- **One disk per app.** Panels share one uploads route, and the first panel serves it. Every panel that sets `WithUploadDisk` must name the first panel's disk, or `asaka.Package` refuses to start. With `Mount` nothing checks this: use the same upload disk on every panel you mount.
+- **The disk must be private.** A public local disk (`Public: true`, such as the default `public`) serves its files at its mount with no guard and no signature, so `asaka.Package` refuses it. Use `local` or a disk of your own with `Public: false`.
+- `asaka.Package` also refuses a disk name that `config.Filesystems.Disks` does not have. With `Mount` there is no config to check, so the first upload or download fails with an error that names `WithUploadDisk`.
+- The route takes a form of up to 21 MiB (a file is at most 20 MB, so Asaka's own size check answers `422`); a bigger one gets `413` from the framework, and the upload field shows "the file is too large".
+- Old local files are served until you copy `public/uploads/asaka/*` to `asaka/uploads/` on the disk. Nothing is moved for you.
+- A temporary URL of a bucket lets whoever holds it fetch the file for 5 minutes.
+
 ## Models, hooks and events
 
 `Model: asaka.Model[models.Order]()` binds a resource to a [Laravel for Go model](https://github.com/laravel/go). The table name, primary key type and timestamps are read from the struct, so `Table` can be left out (if you set it and it differs, `Register` panics). Without `Model`, a resource keeps writing with plain SQL, exactly as before.

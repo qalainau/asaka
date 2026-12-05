@@ -2,7 +2,33 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
-## [v0.18.0] - Unreleased
+## [v0.19.0] - Unreleased
+
+Keep the files that the panel's upload route receives on a Laravel for Go storage disk, so two web servers (or a deploy that replaces the disk of one) share them. A panel that does not opt in works exactly as before.
+
+### Added
+- `panel.WithUploadDisk("s3")`: the upload route (`POST {prefix}/upload`) writes the file to the named disk at `asaka/uploads/<ms>_<hex32>_<name>` instead of `public/uploads/asaka`. The URL it returns, and that records hold, is still `/uploads/asaka/<name>`, so records and front ends made before the switch keep working, and so does a later change of disk.
+- The route that serves it is the same guarded route (the guard of the first panel), so a visitor who is not logged in gets neither the file nor a redirect.
+  - Images and PDFs (png, jpg, jpeg, gif, webp, pdf) of a bucket disk (S3, Laravel Cloud) answer `302` to `Disk.TemporaryURL` (5 minutes): the bytes do not pass through the app.
+  - A local disk is always streamed by the app, images and PDFs too, with no CSP on them (as the local folder is): the framework serves a temporary URL of a local disk's mount with a `sandbox` policy, which stops a PDF from showing.
+  - Everything else (svg, csv, txt, json) is never redirected. The app streams it with `Content-Disposition: attachment`, `Content-Security-Policy: default-src 'none'; sandbox` and `nosniff`, because a bucket cannot send those headers and an SVG served inline from it would run its script.
+  - A bucket disk whose `TemporaryURL` fails streams the image or PDF as well.
+  - A file that the disk does not have is looked for in the old local folder `public/uploads/asaka`, for the files uploaded before the switch. So is a file when the disk cannot say whether it has it (S3 answers 403 to a key that may not list the bucket); only when the local folder does not have it either is that error returned. A name that the disk refuses (`%00`, `%07`) is a 404.
+- `asaka.Package` checks the name at startup: a disk that `config.Filesystems.Disks` lacks, a **public local disk** (`config.LocalDisk{Public: true}`, such as the default `public`: its mount serves the files with no guard and no signature, so the guarded route would protect nothing), or a panel whose disk differs from the first panel's (the shared uploads route is the first panel's), is an error that stops the application. Use a private disk: the default `local`, or your own with `Public: false`.
+- The upload route takes a form up to 21 MiB (the 20 MB cap of a file plus the form), so a file over the framework's default 16 MiB for uploads reaches Asaka's own size check (`422`). A form over 21 MiB is refused by the framework with `413`. The upload field of the embedded UI (`SchemaRenderer.tsx`) now sends `Accept: application/json` and shows a "file too large" message (`uploadTooLarge`, in en, ja and ar) on a `413` or a reply that is not JSON.
+
+### Fixed
+- The upload route answered `400 Unable to parse multipart upload` to every real upload: since Laravel for Go v0.2.0 the framework reads a multipart body before the handler runs, and the handler read it a second time with `net/http`. It now reads the file and `max_size_kb` through `r.Bind`. The limits of the file (extension, size, content) are unchanged.
+- The local upload folder is read relative to the working directory for the existence check, but `web.File` resolved it against the application base path; the path is now absolute.
+
+### Notes
+- One disk for the whole application: panels share one uploads route, so every panel that sets `WithUploadDisk` must name the first panel's disk. With `asaka.Package` a first panel without it, with a later panel that sets one, is refused; a first panel with it, and later panels without, is accepted (their files stay local and are served through the local fallback). With `Mount` nothing checks this: mount every panel with the same upload disk yourself, or files of a panel with another disk are not found by the route of the first.
+- `Mount` has no config, so it cannot check the disk at startup: the first upload or download with an unknown or public disk fails with an error that names `WithUploadDisk`. Use `asaka.Package` to get the startup check.
+- Files already on the disk are not moved, and old local files are not copied: copy `public/uploads/asaka/*` to `asaka/uploads/` on the disk when you want them there (the local fallback keeps serving them meanwhile).
+- The disk must be private: nothing is served from its own URL, only through the guarded route or, for a bucket, a temporary URL of 5 minutes. A temporary URL lets whoever holds it fetch the file until it expires.
+- Upgrading: nothing to run.
+
+## [v0.18.0] - 2026-12-06
 
 Run the asynchronous CSV import and export on the Laravel for Go queue. A panel that does not opt in works exactly as before.
 
@@ -29,7 +55,7 @@ Run the asynchronous CSV import and export on the Laravel for Go queue. A panel 
 - The storage disk must be shared by the web servers and the workers, and must be private: the CSVs hold your data. Run a queue worker, and `schedule:run` for the cleanup.
 - Upgrading: nothing to run. Without `WithQueuedCSV` nothing changes, except for the MySQL fixes above.
 
-## [v0.17.0] - Unreleased
+## [v0.17.0] - 2026-12-06
 
 System pages: read what the framework already keeps about workflows, failed jobs and feature flags. Asaka keeps no state of its own.
 
@@ -47,7 +73,7 @@ System pages: read what the framework already keeps about workflows, failed jobs
 ### Upgrading
 - Run `asaka install --force` (or copy `pages/Admin/SystemPage.tsx`, `lib/i18n.ts` and `components/AdminLayout.tsx`) before turning the pages on.
 
-## [v0.16.0] - Unreleased
+## [v0.16.0] - 2026-12-06
 
 An approve button that resumes a Laravel for Go workflow.
 
@@ -62,7 +88,7 @@ An approve button that resumes a Laravel for Go workflow.
 - With an asynchronous queue, two presses before the worker advances the run deliver two values. Wait for a token only once in your workflow, or include `run.ID()` in the token.
 - Production needs the workflow tables (`workflow.CreateTables` in a migration) and a queue worker on a connection that can delay jobs.
 
-## [v0.15.0] - Unreleased
+## [v0.15.0] - 2026-12-06
 
 Install Asaka as a Laravel for Go package. `Mount` keeps working.
 
@@ -77,7 +103,7 @@ Install Asaka as a Laravel for Go package. `Mount` keeps working.
 ### Not changed
 - RBAC role storage and `asaka:doctor` are still PostgreSQL-only. The package's RBAC migration creates the tables on MySQL and SQLite too, but the runtime path does not.
 
-## [v0.14.0] - Unreleased
+## [v0.14.0] - 2026-12-06
 
 Bind a resource to a Laravel for Go model, so that edits made in the panel run the app's model hooks and events. Resources without a model keep working exactly as before.
 
@@ -97,7 +123,7 @@ Bind a resource to a Laravel for Go model, so that edits made in the panel run t
 - The model's key column must be `id`. On UUID / string-key resources, the `int64`-based `Hooks` (`AfterCreate`, `BeforeUpdate`, `AfterUpdate`, `BeforeDelete`, `AfterDelete`), `RowActions`, `BulkActions`, `Relations` and `ReorderColumn` are refused by `Register` (panic).
 - Model columns that are not in `Fields` are written as the struct's zero value on create; tag database-defaulted columns `db:",default"`.
 
-## [v0.13.0] - Unreleased
+## [v0.13.0] - 2026-12-06
 
 Fixes from a code review. No new features.
 

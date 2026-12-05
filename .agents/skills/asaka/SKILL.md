@@ -324,6 +324,12 @@ _ = asaka.Notify("Export ready").
   - The job carries the storage path, never the CSV text; `Tries: 1`, `Timeout: 2m`. A failed import returns the error (into `failed_jobs`, retryable) and keeps its CSV; a success deletes it. A notification failure after the commit is only logged.
   - The tenant resolver must return a string or an integer type (up to `int64`); anything else fails the request. Tenancy is restored in the job; the logged-in user and other request context values are not. Do not write code for hooks that depend on them.
   - Do not edit or build `ImportCSV` / `ExportCSV` by hand: a job whose path or tenant column does not match fails permanently.
+- **Uploads on a disk (v0.19+)**: `panel.WithUploadDisk("s3")` keeps files from `POST {prefix}/upload` on that storage disk (`asaka/uploads/<name>`). The returned URL stays `/uploads/asaka/<name>`; never invent another URL shape. Rules:
+  - Serving stays on the guarded route. Images and PDF of a bucket disk (S3, Cloud) answer `302` to `Disk.TemporaryURL` (5 minutes); a local disk is always streamed (its mount would add a CSP `sandbox` that breaks PDFs). SVG, CSV, txt and json are never redirected: the app streams them with `attachment`, CSP `sandbox` and `nosniff`. Do not "optimise" an SVG into a redirect or a public bucket URL.
+  - The disk must be private: a public local disk (`Public: true`, e.g. `public`) is refused at startup by `asaka.Package`, because its mount serves files with no guard.
+  - A file that is not on the disk is read from the old `public/uploads/asaka`. Do not remove that fallback.
+  - One disk per application (all panels share the first panel's uploads route). `asaka.Package` errors at startup for an unknown disk name or two different disks; `Mount` cannot check, so prefer `Package`.
+  - In tests use `laraveltest.FakeDisk("<name>")`: it turns every disk, S3 too, into a local one, so nothing redirects in a test; the redirect decision is `uploadDiskPolicy`.
 
 ---
 
