@@ -234,7 +234,7 @@ func TestPluggableWidgetsAndMultiPanelMount(t *testing.T) {
 
 	router := routing.New()
 	adminPanel.Mount(router)
-	portalPanel.Mount(router)
+	portalPanel.WithoutAuth().Mount(router)
 	if _, err := router.Handler(); err != nil {
 		t.Fatalf("multi-panel mount failed with route conflicts: %v", err)
 	}

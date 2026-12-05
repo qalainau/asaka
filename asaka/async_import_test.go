@@ -215,7 +215,7 @@ func TestPanelWithRBACDialectAndMountRoutes(t *testing.T) {
 	}
 
 	router := routing.New()
-	panel.Mount(router)
+	panel.WithoutAuth().Mount(router)
 
 	h, err := router.Handler()
 	if err != nil {

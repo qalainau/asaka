@@ -37,6 +37,9 @@ func mountTestKernel(t *testing.T, p *Panel) http.Handler {
 	t.Helper()
 	app, _ := newTestAppCtx(t)
 	r := routing.New()
+	if p.Guard == nil && (p.Auth == nil || !p.Auth.Enabled) {
+		p.WithoutAuth()
+	}
 	p.Mount(r)
 	h, err := r.Handler()
 	if err != nil {

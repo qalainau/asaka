@@ -43,6 +43,7 @@ type Panel struct {
 	DashboardPollSec      int
 	SiblingPanels         []PanelLink
 	Guard                 func(*web.Request) *web.Response
+	anonymous             bool
 	Auth                  *AuthConfig
 	Tenancy               *TenantConfig
 	TenantColumn          string
@@ -220,9 +221,45 @@ func (p *Panel) WithAuth(cfg AuthConfig) *Panel {
 	return p
 }
 
+// WithAuthGuard sets the Guard middleware run before every panel route; a non-nil
+// response short-circuits the request.
+func (p *Panel) WithAuthGuard(fn func(*web.Request) *web.Response) *Panel {
+	p.Guard = fn
+	return p
+}
+
+// WithoutAuth lets Mount succeed with no Guard and no Auth. Every route (CRUD,
+// import, bulk delete, uploads, backup) becomes public, so use it for demos and
+// local development only.
+func (p *Panel) WithoutAuth() *Panel {
+	p.anonymous = true
+	return p
+}
+
 func (p *Panel) WithTenancy(tenantCol string, cfg TenantConfig) *Panel {
 	p.TenantColumn = tenantCol
 	p.Tenancy = &cfg
+	return p
+}
+
+// WithTenantScope scopes every query to column using the value returned by resolver.
+// Use WithTenancy for the tenant switcher UI.
+func (p *Panel) WithTenantScope(column string, resolver func(context.Context) (any, bool)) *Panel {
+	p.TenantColumn = column
+	p.TenantResolver = resolver
+	return p
+}
+
+// WithPDFRenderer overrides the built-in PDF output for table reports (single=false)
+// and single records (single=true).
+func (p *Panel) WithPDFRenderer(fn func(r *web.Request, res *Resource, records []map[string]any, single bool) ([]byte, error)) *Panel {
+	p.PDFRenderer = fn
+	return p
+}
+
+// WithNotificationRecipient sets how the notification center identifies the current recipient.
+func (p *Panel) WithNotificationRecipient(fn func(*web.Request) string) *Panel {
+	p.NotificationRecipient = fn
 	return p
 }
 
@@ -360,7 +397,11 @@ func (p *Panel) WithGuard(next func(*web.Request) *web.Response) func(*web.Reque
 
 // Mount wires dashboard, auth, notifications, tenancy, global search, custom pages,
 // and full CRUD + action + relation + reactivity routes for every resource.
+// It panics if the panel has no Guard, no enabled Auth and WithoutAuth was not called.
 func (p *Panel) Mount(route *routing.Router) {
+	if p.Guard == nil && !(p.Auth != nil && p.Auth.Enabled) && !p.anonymous {
+		panic(fmt.Sprintf("asaka: panel %q has no access control; call WithAuthGuard(...) or WithAuth(...), or WithoutAuth() to mount it publicly on purpose", p.Prefix))
+	}
 	// Built-in Auth routes (unauthenticated login/register)
 	if p.Auth != nil && p.Auth.Enabled {
 		route.Get(p.Prefix+"/login", func(r *web.Request) *web.Response { return p.handleLoginPage(r) })

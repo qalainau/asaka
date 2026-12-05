@@ -79,6 +79,10 @@ Register resources (with optional auth guard, opt-in RBAC, SQLite dialect, and m
 
 ```go
 p := asaka.New("Asaka", "/admin").
+	WithAuthGuard(requireAuth). // or .WithAuth(asaka.AuthConfig{...}); Mount panics without one of them
+	// Optional: .WithTenantScope("tenant_id", resolveTenant)
+	// Optional: .WithPDFRenderer(customPDFRenderer)
+	// Optional: .WithNotificationRecipient(func(r *web.Request) string { ... })
 	// Optional: .WithRBAC(asaka.RBACConfig{Enabled: true, RegisterRolesResource: true})
 	// Optional: .WithRTL(true)
 	// Optional: .WithLocale("ar").WithTranslations("fr", map[string]string{"dashboard": "Tableau de bord"})
@@ -88,11 +92,10 @@ p := asaka.New("Asaka", "/admin").
 		OrdersResource(),
 		CustomersResource(),
 	)
-// Optional: p.Guard = requireAuth
-// Optional: p.TenantColumn = "tenant_id"; p.TenantResolver = resolveTenant
-// Optional: p.PDFRenderer = customPDFRenderer
 p.Mount(route)
 ```
+
+`Mount` panics unless the panel has `WithAuthGuard(...)` or an enabled `WithAuth(...)`. For demos and local development only, `WithoutAuth()` mounts the panel publicly (every route, including CRUD, import, bulk delete, uploads and backup, is open to anyone).
 
 ## Prerequisites
 
@@ -121,9 +124,10 @@ npm install lucide-react
 ```go
 import "github.com/qalainau/asaka/asaka"
 
-asaka.New("Admin", "/admin").Register(
-	OrdersResource(),
-).Mount(route)
+asaka.New("Admin", "/admin").
+	WithAuthGuard(requireAuth). // or .WithAuth(asaka.AuthConfig{...})
+	Register(OrdersResource()).
+	Mount(route)
 ```
 
 3. Build your frontend assets (`npm run build` or `npm run dev`) and open `/admin`.
