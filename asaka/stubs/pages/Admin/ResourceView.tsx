@@ -10,6 +10,8 @@ import RelationManagerPanel, { type RelationTabDef } from '@/components/Relation
 import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer';
 import { useI18n } from '@/lib/i18n';
 
+type RecordActionMeta = Record<string, { visible?: boolean; disabled?: boolean; url?: string }>;
+
 type ResourceSchemaProp = {
     slug: string;
     label: string;
@@ -17,6 +19,7 @@ type ResourceSchemaProp = {
     cluster?: string;
     infolist_schema?: InfolistNode[];
     header_actions?: ActionDef[];
+    row_actions?: ActionDef[];
     relations?: RelationTabDef[];
 };
 
@@ -35,7 +38,7 @@ export default function ResourceView({
     nav: NavItemDef[];
     resource: ResourceSchemaProp;
     record: Record<string, unknown>;
-    record_meta?: { can_update?: boolean; can_delete?: boolean };
+    record_meta?: { can_update?: boolean; can_delete?: boolean; actions?: RecordActionMeta };
     header_widgets?: WidgetPayload[];
     footer_widgets?: WidgetPayload[];
     flash?: string | null;
@@ -97,6 +100,36 @@ export default function ResourceView({
                                 {act.label}
                             </button>
                         ))}
+                        {(resource.row_actions ?? [])
+                            .filter((act) => act.on_record_page && record_meta?.actions?.[act.name]?.visible === true)
+                            .map((act) => {
+                                const rm = record_meta?.actions?.[act.name];
+                                const url = rm?.url ?? act.url;
+                                const cls =
+                                    'rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200';
+                                if (url) {
+                                    return act.open_in_new_tab ? (
+                                        <a key={act.name} href={url} target="_blank" rel="noopener noreferrer" className={cls}>
+                                            {act.label}
+                                        </a>
+                                    ) : (
+                                        <Link key={act.name} href={url} className={cls}>
+                                            {act.label}
+                                        </Link>
+                                    );
+                                }
+                                return (
+                                    <button
+                                        key={act.name}
+                                        type="button"
+                                        disabled={rm?.disabled === true}
+                                        onClick={() => setActiveAction(act)}
+                                        className={cls}
+                                    >
+                                        {act.label}
+                                    </button>
+                                );
+                            })}
                         <a
                             href={`${panel.prefix}/${resource.slug}/${id}/pdf`}
                             target="_blank"

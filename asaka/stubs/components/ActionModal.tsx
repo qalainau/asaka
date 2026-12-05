@@ -20,6 +20,7 @@ export type ActionDef = {
     form?: SchemaNode[];
     url?: string;
     open_in_new_tab?: boolean;
+    on_record_page?: boolean;
 };
 
 function collectFormFields(nodes: SchemaNode[] | undefined, out: SchemaField[] = []): SchemaField[] {

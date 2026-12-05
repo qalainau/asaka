@@ -303,6 +303,13 @@ type Action struct {
 	Visible              func(record map[string]any) bool                                            `json:"-"`
 	Disabled             func(record map[string]any) bool                                            `json:"-"`
 	URLFunc              func(record map[string]any) string                                          `json:"-"`
+	// OnRecordPage shows a row action in the header of the View and Edit pages.
+	OnRecordPage bool `json:"on_record_page,omitempty"`
+	// Authorize decides who may press the action. A row or bulk action is
+	// refused (403) and hidden when it returns false for a selected record; a
+	// header action is asked with a nil record. Unset, it allows everyone.
+	Authorize func(r *web.Request, record map[string]any) bool `json:"-"`
+	resume    resumer
 }
 
 func NewAction(name, label string) Action {
@@ -335,6 +342,11 @@ func (a Action) WithRunForm(fn func(context.Context, []int64, map[string]any) (s
 }
 func (a Action) WithVisible(fn func(map[string]any) bool) Action  { a.Visible = fn; return a }
 func (a Action) WithDisabled(fn func(map[string]any) bool) Action { a.Disabled = fn; return a }
+func (a Action) ShowOnRecordPage() Action                         { a.OnRecordPage = true; return a }
+func (a Action) WithAuthorize(fn func(r *web.Request, record map[string]any) bool) Action {
+	a.Authorize = fn
+	return a
+}
 func (a Action) WithURL(u string, openInNewTab ...bool) Action {
 	a.URL = u
 	if len(openInNewTab) > 0 {

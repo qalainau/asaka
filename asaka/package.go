@@ -76,7 +76,13 @@ func (a *asakaPackage) validate() error {
 			public = ""
 		}
 		for _, res := range p.Resources {
-			if res == nil || res.Model == nil {
+			if res == nil {
+				continue
+			}
+			if err := res.resumeActionError(); err != nil {
+				errs = append(errs, err)
+			}
+			if res.Model == nil {
 				continue
 			}
 			if res.Table == "" {

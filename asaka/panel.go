@@ -339,6 +339,7 @@ func (p *Panel) queryCtx(ctx context.Context) (context.Context, context.CancelFu
 
 func (p *Panel) Register(resources ...*Resource) *Panel {
 	for _, res := range resources {
+		res.checkResumeActions()
 		if res.Model != nil {
 			res.checkModelBinding()
 		}

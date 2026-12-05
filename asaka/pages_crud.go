@@ -117,6 +117,13 @@ func (res *Resource) evaluateRecordMeta(r *web.Request, record map[string]any) m
 			if a.Visible != nil {
 				m["visible"] = a.Visible(record)
 			}
+			if a.resume != nil {
+				// A list would ask the workflow store once per row.
+				m["visible"] = false
+			}
+			if a.Authorize != nil && (r == nil || !a.Authorize(r, record)) {
+				m["visible"] = false
+			}
 			if a.Disabled != nil {
 				m["disabled"] = a.Disabled(record)
 			}
@@ -130,6 +137,44 @@ func (res *Resource) evaluateRecordMeta(r *web.Request, record map[string]any) m
 		meta["actions"] = actMeta
 	}
 	return meta
+}
+
+// evaluateRecordPageMeta is evaluateRecordMeta for the View and Edit pages,
+// where a ResumeAction asks the workflow store once whether its record waits.
+// trashed says that the record is soft-deleted (see recordTrashed).
+func (res *Resource) evaluateRecordPageMeta(r *web.Request, record map[string]any, trashed bool) map[string]any {
+	meta := res.evaluateRecordMeta(r, record)
+	actions, _ := meta["actions"].(map[string]map[string]any)
+	for _, a := range res.RowActions {
+		if a.resume == nil || r == nil {
+			continue
+		}
+		// The press cannot find a trashed record, so there is nothing to ask.
+		visible := !trashed && res.Policy.AllowsUpdateRecord(r, record) &&
+			(a.Visible == nil || a.Visible(record)) &&
+			(a.Authorize == nil || a.Authorize(r, record))
+		if visible {
+			waiting, err := a.resume.waiting(r, record)
+			visible = err == nil && waiting
+		}
+		actions[a.Name]["visible"] = visible
+	}
+	return meta
+}
+
+// recordTrashed reports whether a record that the View or Edit page loaded is
+// soft-deleted. The page shows trashed records, but a record is selected only
+// by its columns, so deleted_at is asked only when a ResumeAction needs it.
+func (p *Panel) recordTrashed(r *web.Request, res *Resource, record map[string]any) bool {
+	if !res.SoftDeletes || !res.hasResumeAction() {
+		return false
+	}
+	if v, ok := record["deleted_at"]; ok {
+		return v != nil
+	}
+	q, args := p.Dialect.RewriteSQLWithArgs(fmt.Sprintf(`SELECT 1 AS "n" FROM %s WHERE "id" = $1 AND "deleted_at" IS NOT NULL`, quoteIdent(res.Table)), sqlKey(record["id"]))
+	rows, err := queryRowsAsMaps(r, db.From(r), q, args...)
+	return err == nil && len(rows) > 0
 }
 
 func (p *Panel) handleCreatePage(r *web.Request, res *Resource) *web.Response {
@@ -169,7 +214,7 @@ func (p *Panel) handleViewPage(r *web.Request, res *Resource) *web.Response {
 	props := p.sharedPageProps(r)
 	props["resource"] = res.toSchema()
 	props["record"] = record
-	props["record_meta"] = res.evaluateRecordMeta(r, record)
+	props["record_meta"] = res.evaluateRecordPageMeta(r, record, p.recordTrashed(r, res, record))
 	props["header_widgets"] = resolveWidgets(r, res.HeaderWidgets, nil)
 	props["footer_widgets"] = resolveWidgets(r, res.FooterWidgets, nil)
 	return inertia.Render("Admin/ResourceView", inertia.Props(props))
@@ -203,7 +248,7 @@ func (p *Panel) handleEditPage(r *web.Request, res *Resource) *web.Response {
 	props := p.sharedPageProps(r)
 	props["resource"] = res.toSchema()
 	props["record"] = record
-	props["record_meta"] = res.evaluateRecordMeta(r, record)
+	props["record_meta"] = res.evaluateRecordPageMeta(r, record, p.recordTrashed(r, res, record))
 	props["relation_options"] = relationOptions
 	props["header_widgets"] = resolveWidgets(r, res.HeaderWidgets, nil)
 	props["footer_widgets"] = resolveWidgets(r, res.FooterWidgets, nil)

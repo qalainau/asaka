@@ -438,6 +438,12 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 
 	actionName := r.PathValue("action")
 	action, isHeader := findAction(res, actionName)
+	if action != nil && action.resume != nil {
+		if isHeader {
+			return web.Abort(http.StatusNotFound)
+		}
+		return p.handleResumeAction(r, res, action)
+	}
 	if action == nil || (action.Run == nil && action.RunWithForm == nil) {
 		return web.Abort(http.StatusNotFound)
 	}
@@ -513,6 +519,24 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 		}
 	}
 
+	if action.Authorize != nil {
+		if isHeader {
+			if !action.Authorize(r, nil) {
+				return web.Abort(http.StatusForbidden)
+			}
+		} else {
+			for _, id := range ids {
+				record, err := p.fetchRecordByID(r, res, id, false)
+				if err != nil {
+					return web.Fail(err)
+				}
+				if record != nil && !action.Authorize(r, record) {
+					return web.Abort(http.StatusForbidden)
+				}
+			}
+		}
+	}
+
 	var (
 		msg string
 		err error
@@ -543,4 +567,65 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 	Notify(msg).Success().Send(r)
 	r.Session().Flash("flash", msg)
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+}
+
+// handleResumeAction presses a ResumeAction for one record. The record is read
+// under the panel's tenant and checked against the policy before the workflow
+// store is asked anything, because a token is an identifier, not a secret.
+func (p *Panel) handleResumeAction(r *web.Request, res *Resource, action *Action) *web.Response {
+	var body struct {
+		IDs []int64 `json:"ids"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.IDs) != 1 {
+		return web.JSON(map[string]any{"errors": map[string]string{"_form": "Select exactly one record."}}).WithStatus(http.StatusUnprocessableEntity)
+	}
+	id := body.IDs[0]
+
+	record, err := p.fetchRecordByID(r, res, id, false)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if record == nil {
+		return web.Abort(http.StatusNotFound)
+	}
+	if !res.Policy.AllowsUpdateRecord(r, record) {
+		return web.Abort(http.StatusForbidden)
+	}
+	if action.Visible != nil && !action.Visible(record) {
+		return web.Abort(http.StatusForbidden)
+	}
+	if action.Authorize != nil && !action.Authorize(r, record) {
+		return web.Abort(http.StatusForbidden)
+	}
+
+	back := web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+	notice := func(msg string, n *Notification) *web.Response {
+		n.Send(r)
+		r.Session().Flash("flash", msg)
+		return back
+	}
+
+	// An early press is queued by the framework when the run only claimed the
+	// token, and would decide a run that has not asked yet. Resume only a run
+	// that waits.
+	waiting, err := action.resume.waiting(r, record)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !waiting {
+		msg := "This record is not waiting for approval."
+		return notice(msg, Notify(msg).Warning())
+	}
+	resumed, err := action.resume.resume(r, record)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if resumeNotFound(resumed) {
+		msg := "Already decided."
+		return notice(msg, Notify(msg).Info())
+	}
+
+	msg := fmt.Sprintf("%s: done.", action.Label)
+	p.recordActivity(r, res.Slug, &id, "action:"+action.Name, msg)
+	return notice(msg, Notify(msg).Success())
 }
