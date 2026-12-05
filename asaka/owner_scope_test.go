@@ -132,3 +132,22 @@ func TestExportSidecarIsPrivate(t *testing.T) {
 		t.Fatalf("sidecar must not be downloadable, got %d", rec.Code)
 	}
 }
+
+func TestImportErrorRowsDownloadRestrictedToOwner(t *testing.T) {
+	_, send := scopedPanel(t)
+	job := asyncImportJob{res: &Resource{Slug: "orders"}, owner: "alice", hasTenant: true, tenantVal: "t1"}
+	name := saveImportErrors(exportStorageDir(), job, []string{"order_number"}, []failedImportRow{{Line: 2, Error: "required", Raw: []string{""}}})
+	if name == "" {
+		t.Fatal("saveImportErrors returned no file")
+	}
+
+	if rec := send(http.MethodGet, "/admin/exports/"+name, "alice", "t1"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "required") {
+		t.Fatalf("owner download = %d %q, want 200 with error rows", rec.Code, rec.Body.String())
+	}
+	if rec := send(http.MethodGet, "/admin/exports/"+name, "bob", "t1"); rec.Code != http.StatusNotFound {
+		t.Fatalf("other user download = %d, want 404", rec.Code)
+	}
+	if rec := send(http.MethodGet, "/admin/exports/"+name, "alice", "t2"); rec.Code != http.StatusNotFound {
+		t.Fatalf("other tenant download = %d, want 404", rec.Code)
+	}
+}

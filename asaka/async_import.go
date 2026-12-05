@@ -45,12 +45,13 @@ type asyncImportJob struct {
 	tenantVal  any
 	hasTenant  bool
 	recipient  string
+	owner      string
 	conn       *db.DB
 	storageDir string
 }
 
 func generateImportErrorFilename(slug string, now time.Time) string {
-	return fmt.Sprintf("%s-import-errors-%s-%s.csv", sanitizeExportSlug(slug), now.UTC().Format("20060102-150405"), randomHex(4))
+	return fmt.Sprintf("%s-import-errors-%s-%s.csv", sanitizeExportSlug(slug), now.UTC().Format("20060102-150405"), randomHex(16))
 }
 
 func parseMappedCSV(res *Resource, reader io.Reader, mapping map[string]string, maxRows int) ([]mappedCSVRow, error) {
@@ -288,6 +289,7 @@ func (p *Panel) handleAsyncImportCSV(r *web.Request, res *Resource) *web.Respons
 		tenantVal:  tVal,
 		hasTenant:  hasTenant,
 		recipient:  p.notificationRecipient(r),
+		owner:      p.requestOwner(r),
 		conn:       db.From(r),
 		storageDir: exportStorageDir(),
 	}
@@ -487,10 +489,7 @@ func (p *Panel) runAsyncImport(bgCtx context.Context, job asyncImportJob) {
 		if destDir == "" {
 			destDir = exportStorageDir()
 		}
-		candidate := generateImportErrorFilename(job.res.Slug, time.Now())
-		if err := writeImportErrorsCSV(filepath.Join(destDir, candidate), headers, failedRows); err == nil {
-			errorFile = candidate
-		}
+		errorFile = saveImportErrors(destDir, job, headers, failedRows)
 	}
 
 	notif := Notify(fmt.Sprintf("%s Import Complete", job.res.Label)).
@@ -503,4 +502,22 @@ func (p *Panel) runAsyncImport(bgCtx context.Context, job asyncImportJob) {
 		notif.Success()
 	}
 	notify(notif)
+}
+
+// saveImportErrors writes the error-row CSV with an owner sidecar, because it is
+// served by the same owner-checked route as exports. It returns "" on failure.
+func saveImportErrors(dir string, job asyncImportJob, headers []string, failedRows []failedImportRow) string {
+	name := generateImportErrorFilename(job.res.Slug, time.Now())
+	rec := exportOwnerRecord{Owner: job.owner}
+	if job.hasTenant {
+		rec.HasTenant = true
+		rec.Tenant = fmt.Sprintf("%v", job.tenantVal)
+	}
+	if err := writeExportOwner(dir, name, rec); err != nil {
+		return ""
+	}
+	if err := writeImportErrorsCSV(filepath.Join(dir, name), headers, failedRows); err != nil {
+		return ""
+	}
+	return name
 }

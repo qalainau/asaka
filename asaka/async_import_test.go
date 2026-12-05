@@ -100,7 +100,7 @@ func TestParseMappedCSVFallbackAutoMatchAndMaxRows(t *testing.T) {
 func TestWriteImportErrorsCSVWithNeutralization(t *testing.T) {
 	fixed := time.Date(2026, 12, 3, 13, 45, 0, 0, time.UTC)
 	filename := generateImportErrorFilename("Sales Orders", fixed)
-	re := regexp.MustCompile(`^salesorders-import-errors-20261203-134500-[0-9a-f]{8}\.csv$`)
+	re := regexp.MustCompile(`^salesorders-import-errors-20261203-134500-[0-9a-f]{32}\.csv$`)
 	if !re.MatchString(filename) {
 		t.Fatalf("generateImportErrorFilename() = %q, want match %s", filename, re.String())
 	}
