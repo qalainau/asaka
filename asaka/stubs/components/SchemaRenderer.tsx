@@ -31,6 +31,7 @@ import {
 import { type ClipboardEvent, type ComponentType, useEffect, useMemo, useRef, useState } from 'react';
 
 import { asakaHeaders } from '@/lib/csrf';
+import { useI18n } from '@/lib/i18n';
 
 export type SchemaOption = {
     value: string;
@@ -3393,8 +3394,9 @@ export function SchemaRenderer({
     uploadEndpoint,
 }: RendererProps) {
     const resolvedValues = formValues ?? formData ?? {};
-    const resolvedT = t ?? ((key: string) => key);
-    const resolvedTLabel = tLabel ?? ((label: string) => label);
+    const i18n = useI18n();
+    const resolvedT = t ?? i18n.t;
+    const resolvedTLabel = tLabel ?? i18n.tLabel;
     const resolvedPrefix = uploadEndpoint ? uploadEndpoint.replace(/\/upload$/, '') : prefix;
 
     return (
