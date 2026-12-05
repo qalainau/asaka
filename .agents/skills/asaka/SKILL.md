@@ -330,6 +330,13 @@ _ = asaka.Notify("Export ready").
   - A file that is not on the disk is read from the old `public/uploads/asaka`. Do not remove that fallback.
   - One disk per application (all panels share the first panel's uploads route). `asaka.Package` errors at startup for an unknown disk name or two different disks; `Mount` cannot check, so prefer `Package`.
   - In tests use `laraveltest.FakeDisk("<name>")`: it turns every disk, S3 too, into a local one, so nothing redirects in a test; the redirect decision is `uploadDiskPolicy`.
+- **Bell from the app's notifications (v0.20+)**: to show an application notification (Laravel for Go `notification`) in the bell, add `asaka.Bell{Title, Body, Tone, Icon, URL, Label}` to `notification.Messages.Channels` and give the notifiable `AsakaRecipient() string` (`asaka.BellNotifiable`, the same value as `WithNotificationRecipient`). `asaka.Package` registers the channel `"asaka"` (not `Mount`). Rules:
+  - Never call `SendToDatabase(ctx, "")` or build a broadcast to make a user's bell message work: an empty `AsakaRecipient()` must stay "skip this user" (in Asaka an empty recipient means everyone). Do not rename the channel `"asaka"` (queued jobs store it).
+  - Do not loosen `Bell.Validate`: Title 1-200 chars, Tone `success|warning|danger|info|""`, Icon at most 64, URL empty / single-`/` path / `http(s)://` with a host. `javascript:`, `//host`, backslash and whitespace stay refused, because the bell renders the URL as `<a href>`.
+  - `Bell.Validate` also refuses a blank Title, Body over 65535 bytes, Label over 100, non-UTF-8 or NUL text, URL over 2048 bytes, user names in the URL and `.`/`..` segments. Keep it.
+  - A panel without `WithNotificationRecipient` shows only messages for everyone (the live toast too, since v0.20): a user's Bell needs it. Run `laravel migrate` before sending in a transaction: the table is not created there. `Icon` is stored but not drawn by the bell.
+  - The live toast only appears when the message is sent in the web process (`notification.Send` in a request, or `sync` queue). From a queue worker only the row is stored; do not promise a toast.
+  - Test with `notificationtest.New(client)` and `s.Message[asaka.Bell]()`; the fake validates and stores nothing.
 
 ---
 

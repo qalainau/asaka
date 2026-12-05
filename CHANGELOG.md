@@ -2,7 +2,35 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
-## [v0.19.0] - Unreleased
+## [v0.20.0] - Unreleased
+
+Send to Asaka's notification bell from the notifications of your own application (Laravel for Go `notification`), next to mail and SMS. Nothing changes for a panel or an application that does not use it.
+
+### Added
+- `asaka.Bell{Title, Body, Tone, Icon, URL, Label}`: a message for the `"asaka"` notification channel, which `asaka.Package` registers (nothing to configure; `Mount` alone does not register it). Put it in `notification.Messages.Channels`. It is stored exactly as `asaka.Notify(...).SendToDatabase(ctx, recipient)` stores a notification: a row in `asaka_notifications` and a push to the in-process hub, so it shows in the bell, and the user can read, mark and delete it there.
+- `asaka.BellNotifiable`: the notifiable (a `*models.User`) implements `AsakaRecipient() string`, the same value as the panel's `NotificationRecipient`. The channel name `"asaka"` is recorded in queued jobs and will not change (`asaka.BellChannelName`).
+- `Bell.URL` becomes one action of the notification, labelled `Label` (default `Open`). `Tone` defaults to `info`.
+- `Bell.Validate`, called by the framework as the notification is built (so it fails in the code that sends it and in `notificationtest`, not on the worker): every text valid UTF-8 with no NUL; `Title` of 1 to 200 characters and not blank; `Body` at most 65535 bytes; `Label` at most 100 characters; `Tone` empty or `success`, `warning`, `danger`, `info`; `Icon` at most 64 characters (the MySQL column); `URL` at most 2048 bytes and empty, a path that starts with a single `/`, or `http://` / `https://` with a host, with no user name (`https://trusted@evil`) and no `.` or `..` segment (also as `%2e`). `javascript:`, `data:`, `//host`, backslashes and any whitespace or control character in the URL are refused: the bell renders the URL as `<a href>`, and browsers drop a tab or newline from a URL (`/`, a tab, then `/evil` would read as `//evil`).
+
+### Changed
+- **Security: live toasts follow the list API.** A subscriber of `GET {prefix}/notifications/stream` with an empty recipient (a panel with no `NotificationRecipient`) used to receive every targeted notification as a live toast, although the bell list showed it only the notifications for everyone. It now receives broadcasts (`SendToDatabase(ctx, "")`) only. A panel without `NotificationRecipient` that relied on seeing notifications that were sent to a user id must set `WithNotificationRecipient`.
+- `SendToDatabase` publishes to the live hub after the transaction commits (at once outside a transaction), so a rolled-back notification no longer shows a toast.
+- `asaka:doctor` (`Panel.DoctorNotes`) notes a panel that has no `NotificationRecipient`: `asaka.Bell` messages to users do not show in its bell.
+
+### Fixed
+- `Notify(...).SendToDatabase` (and so `Send`-style helpers that call it) inside a database transaction no longer runs DDL when `asaka_notifications` is missing: MySQL commits the open transaction on DDL, which ended the caller's transaction. It now returns an error that tells you to run `laravel migrate`. Outside a transaction the table is still made on first use.
+
+### Notes
+- **No one-to-everyone.** In Asaka an empty `recipient_id` means "everyone". A notifiable whose `AsakaRecipient()` returns `""` is skipped by the framework like any channel with no route, and the channel refuses an empty recipient as well, so a bell message never becomes a panel-wide notification. To notify everyone, keep using `asaka.Notify(...).SendToDatabase(ctx, "")`.
+- **Live toast only in the web process.** The toast comes from the in-process hub of the process that sent. Sent from a queue worker (`notification.Queue` with a real queue), the row is stored and shows when the user next opens the bell or changes page; with `QUEUE_CONNECTION=sync` or `notification.Send` inside a request it also shows live.
+- A message to a notifiable with no recipient is not validated (the framework validates a message only for a notifiable that has a route).
+- Tests: `notificationtest.New(client)` and `sent.AssertSentTo(user, func(s notificationtest.Sent[N]) bool { b, ok := s.Message[asaka.Bell](); ... })`. The fake validates the message and stores nothing.
+- **Inside a transaction the table is not created** (see Fixed): a bell message sent in a transaction returns an error that tells you to run `laravel migrate` when `asaka_notifications` does not exist yet.
+- An `AsakaRecipient()` longer than 191 characters (the width of `recipient_id`) fails with a permanent error, so the queue does not retry it.
+- `Icon` is stored with the notification, but the bell of the embedded UI does not render it yet.
+- Upgrading: run `laravel migrate` (`asaka.Package` adds the migration that creates `asaka_notifications`).
+
+## [v0.19.0] - 2026-12-06
 
 Keep the files that the panel's upload route receives on a Laravel for Go storage disk, so two web servers (or a deploy that replaces the disk of one) share them. A panel that does not opt in works exactly as before.
 

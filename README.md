@@ -209,6 +209,39 @@ The file is stored at `asaka/uploads/<name>` on that disk. **The URL does not ch
 - Old local files are served until you copy `public/uploads/asaka/*` to `asaka/uploads/` on the disk. Nothing is moved for you.
 - A temporary URL of a bucket lets whoever holds it fetch the file for 5 minutes.
 
+## Sending to the bell from your notifications
+
+If your application already notifies users with Laravel for Go `notification` (mail, SMS), add the bell as one more channel (v0.20+). `asaka.Package` registers the channel `"asaka"`; there is nothing to configure.
+
+```go
+// notifications/invoice_paid.go
+func (n InvoicePaid) Messages(user *models.User) (notification.Messages, error) {
+	return notification.Messages{
+		Mail: mails.InvoicePaidEmail{Name: user.Name, InvoiceID: n.Invoice.ID},
+		Channels: []any{
+			asaka.Bell{
+				Title: "Invoice paid",
+				Body:  fmt.Sprintf("Invoice #%d", n.Invoice.ID),
+				Tone:  "success",
+				URL:   fmt.Sprintf("/admin/invoices/%d", n.Invoice.ID), // one action, labelled Label (default "Open")
+			},
+		},
+	}, nil
+}
+
+// models/user.go: the same value as the panel's NotificationRecipient
+func (u User) AsakaRecipient() string { return strconv.FormatInt(u.ID, 10) }
+```
+
+It is stored like `asaka.Notify(...).SendToDatabase(ctx, recipient)`: a row in `asaka_notifications` for that user, and a push to the bell.
+
+- **It never goes to everyone.** In Asaka an empty recipient means "everyone". A user whose `AsakaRecipient()` is `""` gets no bell message. To notify everyone, call `asaka.Notify(...).SendToDatabase(ctx, "")` yourself.
+- **Refused before it is sent** (`Bell.Validate`): a blank or over 200 character `Title`, a `Body` over 65535 bytes, a `Label` over 100 characters, text that is not UTF-8 or has a NUL, a `Tone` other than `success`, `warning`, `danger`, `info` (or empty), an `Icon` over 64 characters, and a `URL` that is not empty, a path starting with a single `/`, or `http(s)://` (at most 2048 bytes, no user name, no `.` or `..` segment). `javascript:`, `//host` and whitespace in a URL are refused, because the bell renders the URL as a link.
+- **Run `laravel migrate` first.** In a transaction the table is not created for you (MySQL would commit the transaction), so the send fails until `asaka_notifications` exists. A panel needs `WithNotificationRecipient` to show messages for users: `asaka:doctor` notes a panel without it.
+- `Icon` is stored, but the bell does not draw it yet.
+- **The live toast needs the web process.** With `notification.Send` in a request (or `QUEUE_CONNECTION=sync`) the user sees the toast at once. From a queue worker the row is stored and appears the next time the user opens the bell or changes page.
+- Test it with `notificationtest.New(client)`: `sent.AssertSentTo(user, func(s notificationtest.Sent[notifications.InvoicePaid]) bool { b, ok := s.Message[asaka.Bell](); return ok && b.Tone == "success" })`.
+
 ## Models, hooks and events
 
 `Model: asaka.Model[models.Order]()` binds a resource to a [Laravel for Go model](https://github.com/laravel/go). The table name, primary key type and timestamps are read from the struct, so `Table` can be left out (if you set it and it differs, `Register` panics). Without `Model`, a resource keeps writing with plain SQL, exactly as before.
