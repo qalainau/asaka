@@ -1,8 +1,10 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
+    AlertTriangle,
     ArrowDown,
     ArrowUp,
     ArrowUpDown,
+    Ban,
     CheckCircle2,
     ChevronDown,
     ChevronLeft,
@@ -14,6 +16,7 @@ import {
     GripVertical,
     LayoutGrid,
     List,
+    MinusCircle,
     MoreHorizontal,
     Pencil,
     Plus,
@@ -206,9 +209,171 @@ type Props = {
         filters: Record<string, string>;
     };
     flash?: string | null;
+    bulkResult?: BulkResultProps | null;
     notifications?: AsakaNotification[] | null;
     gaId?: string;
 };
+
+type BulkStatus = 'done' | 'rejected' | 'failed' | 'skipped';
+
+type BulkEntry = { id: RecordKey; label?: string; status: BulkStatus; reason?: string; code?: string };
+
+// What the server says about the last bulk delete or bulk action (a flash, so it is there once).
+type BulkResultProps = {
+    request_id?: string;
+    action: string;
+    kind: 'delete' | 'action';
+    total: number;
+    done: number;
+    rejected: number;
+    failed: number;
+    skipped: number;
+    blocked: boolean;
+    all_or_nothing: boolean;
+    details: boolean;
+    entries: BulkEntry[];
+    more: number;
+    refused_ids?: RecordKey[];
+};
+
+const BULK_REASON_KEYS: Record<string, string> = {
+    forbidden: 'bulkReasonForbidden',
+    not_found: 'bulkReasonNotFound',
+    blocked: 'bulkReasonBlocked',
+    stopped: 'bulkReasonStopped',
+    failed: 'bulkReasonFailed',
+    cancelled: 'bulkReasonCancelled',
+    refused: 'bulkReasonRefused',
+    already_deleted: 'bulkReasonAlreadyDeleted',
+};
+
+// The request that the last bulk run sent, kept in memory (never in storage: an action's form data may be private)
+// so "Continue without the refused rows" can send it again. After a reload it is gone and the button is not offered.
+type BulkRequest = { url: string; body: Record<string, unknown>; kind: 'delete' | 'action' };
+let lastBulkRequest: BulkRequest | null = null;
+
+function newRequestId(): string {
+    if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+function BulkResultBanner({
+    result,
+    onContinue,
+    onDismiss,
+    busy,
+}: {
+    result: BulkResultProps;
+    onContinue?: () => void;
+    onDismiss: () => void;
+    busy: boolean;
+}) {
+    const { t, tLabel } = useI18n();
+    const problems = result.rejected + result.failed > 0 || result.blocked;
+    const counts: { status: BulkStatus; n: number; key: string; Icon: typeof Ban }[] = [
+        { status: 'done', n: result.done, key: 'bulkCountDone', Icon: CheckCircle2 },
+        { status: 'rejected', n: result.rejected, key: 'bulkCountRejected', Icon: Ban },
+        { status: 'failed', n: result.failed, key: 'bulkCountFailed', Icon: XCircle },
+        { status: 'skipped', n: result.skipped, key: 'bulkCountSkipped', Icon: MinusCircle },
+    ];
+    const statusKey: Record<BulkStatus, string> = {
+        done: 'bulkDone',
+        rejected: 'bulkRejected',
+        failed: 'bulkFailed',
+        skipped: 'bulkSkipped',
+    };
+    return (
+        <section
+            role="status"
+            aria-live="polite"
+            aria-label={t('bulkResultTitle', { action: tLabel(result.action) })}
+            className={`rounded-xl border p-4 text-sm ${
+                problems
+                    ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100'
+                    : 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-100'
+            }`}
+        >
+            <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                    <h2 className="flex items-center gap-2 font-semibold">
+                        {problems ? (
+                            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        ) : (
+                            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        )}
+                        {t('bulkResultTitle', { action: tLabel(result.action) })}
+                    </h2>
+                    <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                        {counts
+                            .filter((c) => c.n > 0 || c.status === 'done')
+                            .map(({ status, n, key, Icon }) => (
+                                <li key={status} className="inline-flex items-center gap-1.5">
+                                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                    <span>{t(key, { count: n })}</span>
+                                </li>
+                            ))}
+                    </ul>
+                    {result.blocked && <p className="mt-2">{t('bulkBlockedNote')}</p>}
+                </div>
+                <button
+                    type="button"
+                    onClick={onDismiss}
+                    aria-label={t('bulkDismiss')}
+                    className="shrink-0 rounded-md p-1 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600 dark:hover:bg-white/10"
+                >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+            </div>
+
+            {result.entries.length > 0 && (
+                <ul className="mt-3 max-h-64 divide-y divide-black/10 overflow-y-auto rounded-lg border border-black/10 bg-white/60 text-start dark:divide-white/10 dark:border-white/10 dark:bg-slate-900/40">
+                    {result.entries.map((e) => {
+                        const Icon = e.status === 'failed' ? XCircle : Ban;
+                        const reasonKey = e.code ? BULK_REASON_KEYS[e.code] : undefined;
+                        return (
+                            <li key={String(e.id)} className="flex items-start gap-2 px-3 py-2">
+                                <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                <span className="min-w-0">
+                                    <span className="font-medium">
+                                        <span className="sr-only">{t(statusKey[e.status])}: </span>
+                                        {e.label || `#${e.id}`}
+                                    </span>
+                                    {e.reason && (
+                                        <span className="text-slate-600 dark:text-slate-300">
+                                            {' — '}
+                                            {reasonKey ? t(reasonKey) : e.reason}
+                                        </span>
+                                    )}
+                                </span>
+                            </li>
+                        );
+                    })}
+                    {result.more > 0 && (
+                        <li className="px-3 py-2 text-slate-600 dark:text-slate-300">
+                            {t('bulkMoreRows', { count: result.more })}
+                        </li>
+                    )}
+                </ul>
+            )}
+            {!result.details && result.rejected + result.failed > 0 && (
+                <p className="mt-2 text-xs">{t('bulkNoDetails')}</p>
+            )}
+
+            {onContinue && (
+                <div className="mt-3">
+                    <button
+                        type="button"
+                        onClick={onContinue}
+                        disabled={busy}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600 disabled:opacity-50 dark:bg-slate-200 dark:text-slate-900 dark:hover:bg-white"
+                    >
+                        {t('bulkContinueWithout')}
+                    </button>
+                </div>
+            )}
+        </section>
+    );
+}
 
 const BADGE_CLASSES: Record<string, string> = {
     emerald: 'bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300',
@@ -323,15 +488,23 @@ export default function ResourceIndex({
     meta,
     query,
     flash,
+    bulkResult,
     notifications,
     gaId,
 }: Props) {
     const { t, tLabel } = useI18n();
     const resolvedPanel: PanelMeta = panel ?? { title: panelTitle, prefix };
-    const [activeActionModal, setActiveActionModal] = useState<{ action: Action; ids: RecordKey[] } | null>(null);
+    const [activeActionModal, setActiveActionModal] = useState<{ action: Action; ids: RecordKey[]; selection: Record<string, unknown> } | null>(null);
     const [rows, setRows] = useState<Record<string, unknown>[]>(records);
     const [searchText, setSearchText] = useState(query.search || '');
     const [selectedIds, setSelectedIds] = useState<RecordKey[]>([]);
+    // "Select all N matching": the server reads the list's rows again; these are the ones left out.
+    const [allMatching, setAllMatching] = useState(false);
+    const [exceptIds, setExceptIds] = useState<RecordKey[]>([]);
+    const [bulkError, setBulkError] = useState<string | null>(null);
+    const [bulkBusy, setBulkBusy] = useState(false);
+    const bulkBusyRef = useRef(false);
+    const [bulkDismissed, setBulkDismissed] = useState<BulkResultProps | null>(null);
     const [drawerOpen, setDrawerOpen] = useState(false);
     const [editingId, setEditingId] = useState<RecordKey | null>(null);
     const [activeTab, setActiveTab] = useState<string>('details');
@@ -482,6 +655,12 @@ export default function ResourceIndex({
         setSearchText(query.search || '');
         setSelectedIds([]);
     }, [schema.slug, query.search, meta.current_page]);
+
+    // "All matching" survives a change of page; a change of what matches (search, tab, any filter, deleted rows) ends it.
+    useEffect(() => {
+        setAllMatching(false);
+        setExceptIds([]);
+    }, [schema.slug, query.search, query.tab, JSON.stringify(query.filters || {})]);
 
     useEffect(() => {
         setRangeDraft({ ...(query.filters || {}) });
@@ -767,22 +946,140 @@ export default function ResourceIndex({
         router.delete(`${baseUrl}/${id}`, { preserveScroll: true });
     }
 
-    function handleBulkDelete() {
-        if (selectedIds.length === 0) return;
-        if (!window.confirm(t('confirmBulkDelete', { count: selectedIds.length }))) return;
-        router.post(
-            `${baseUrl}/bulk-delete`,
-            { ids: selectedIds },
-            {
-                preserveScroll: true,
-                onSuccess: () => setSelectedIds([]),
-            },
-        );
+    const selectedCount = allMatching ? Math.max(0, meta.total - exceptIds.length) : selectedIds.length;
+    const isSelected = (id: RecordKey) => (allMatching ? !exceptIds.includes(id) : selectedIds.includes(id));
+
+    function toggleRow(id: RecordKey, on: boolean) {
+        if (allMatching) {
+            setExceptIds((prev) => (on ? prev.filter((x) => x !== id) : [...prev, id]));
+            return;
+        }
+        setSelectedIds((prev) => (on ? [...prev, id] : prev.filter((x) => x !== id)));
     }
 
-    function handleCustomAction(action: Action, ids: RecordKey[]) {
+    const rowSelection = (id: RecordKey): Record<string, unknown> => ({ selection: { mode: 'ids', ids: [id] } });
+
+    function clearSelection() {
+        setSelectedIds([]);
+        setAllMatching(false);
+        setExceptIds([]);
+    }
+
+    // What the server needs to find the same rows again: the list's own search, tab and filters.
+    function currentQuery(): Record<string, string> {
+        const q: Record<string, string> = {};
+        if (query.search) q.search = query.search;
+        if (query.tab) q.tab = query.tab;
+        for (const [k, v] of Object.entries(query.filters || {})) {
+            if (v) q[`filter_${k}`] = v;
+        }
+        return q;
+    }
+
+    // The picked rows, or "all matching" with the rows that were left out. The server counts; it is not told how many.
+    function selectionBody(): Record<string, unknown> {
+        if (allMatching) {
+            // expected_max: the server refuses if more rows match than the list showed, so a list that grew is reviewed first.
+            return {
+                selection: {
+                    mode: 'all',
+                    query: currentQuery(),
+                    except: exceptIds,
+                    expected_max: Math.max(0, meta.total - exceptIds.length),
+                },
+            };
+        }
+        return { selection: { mode: 'ids', ids: selectedIds } };
+    }
+
+    // Posts with fetch, so that a refusal (422: over the limit) is shown here and the redirect is not followed:
+    // the result waits in the flash for the reload.
+    async function postBulk(
+        url: string,
+        body: Record<string, unknown>,
+        kind: 'delete' | 'action' = 'action',
+    ): Promise<boolean> {
+        if (bulkBusyRef.current) return false;
+        bulkBusyRef.current = true;
+        setBulkError(null);
+        setBulkBusy(true);
+        const payload = { request_id: newRequestId(), ...body };
+        try {
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: asakaHeaders(true),
+                body: JSON.stringify(payload),
+                redirect: 'manual',
+            });
+            if (res.status === 422 || res.status === 409) {
+                const json = (await res.json().catch(() => ({}))) as {
+                    code?: string;
+                    limit?: number;
+                    errors?: Record<string, string>;
+                };
+                setBulkError(
+                    json.code === 'bulk_limit'
+                        ? t('bulkLimitExceeded', { limit: json.limit ?? 0 })
+                        : json.code === 'list_changed'
+                          ? t('bulkListChanged')
+                          : (json.errors?._form ?? t('bulkRequestFailed')),
+                );
+                return false;
+            }
+            if (res.status === 419) {
+                setBulkError(t('bulkExpired'));
+                return false;
+            }
+            if (res.type !== 'opaqueredirect' && !res.ok) {
+                setBulkError(t('bulkRequestFailedStatus', { status: res.status }));
+                return false;
+            }
+            lastBulkRequest = { url, body: payload, kind };
+            setBulkDismissed(null);
+            clearSelection();
+            router.reload();
+            return true;
+        } catch {
+            setBulkError(t('bulkRequestFailed'));
+            return false;
+        } finally {
+            bulkBusyRef.current = false;
+            setBulkBusy(false);
+        }
+    }
+
+    // The same request again, with the refused rows left out.
+    function continueWithoutRefused() {
+        const last = lastBulkRequest;
+        const refused = bulkResult?.refused_ids ?? [];
+        // Only the request that this result belongs to is sent again (the request_id says which).
+        if (!last || refused.length === 0 || !bulkResult?.request_id || last.body.request_id !== bulkResult.request_id) {
+            return;
+        }
+        if (last.kind === 'delete' && !window.confirm(t('confirmContinueDelete'))) return;
+        const sel = { ...((last.body.selection as Record<string, unknown> | undefined) ?? {}) };
+        sel.except = [...((sel.except as RecordKey[] | undefined) ?? []), ...refused];
+        if (typeof sel.expected_max === 'number') sel.expected_max = Math.max(0, sel.expected_max - refused.length);
+        const { request_id: _previous, ...rest } = last.body;
+        void _previous;
+        void postBulk(last.url, { ...rest, selection: sel }, last.kind);
+    }
+
+    function handleBulkDelete() {
+        if (selectedCount === 0) return;
+        const message = allMatching
+            ? t('confirmBulkDeleteAll', { count: selectedCount })
+            : t('confirmBulkDelete', { count: selectedCount });
+        if (!window.confirm(message)) return;
+        void postBulk(`${baseUrl}/bulk-delete`, selectionBody(), 'delete');
+    }
+
+    // The caller decides what the action is for: a row action gets that row, a header action gets no selection
+    // (null), a bulk action gets the current selection.
+    function handleCustomAction(action: Action, body: Record<string, unknown> | null) {
+        const requestBody = { request_id: newRequestId(), ...(body ?? {}) };
         if ((action.form && action.form.length > 0) || action.modal_heading || action.slide_over) {
-            setActiveActionModal({ action, ids });
+            setActiveActionModal({ action, ids: [], selection: requestBody });
             return;
         }
         if (action.url) {
@@ -794,14 +1091,7 @@ export default function ResourceIndex({
             return;
         }
         if (action.confirm_message && !window.confirm(tLabel(action.confirm_message))) return;
-        router.post(
-            `${baseUrl}/actions/${action.name}`,
-            { ids },
-            {
-                preserveScroll: true,
-                onSuccess: () => setSelectedIds([]),
-            },
-        );
+        void postBulk(`${baseUrl}/actions/${action.name}`, requestBody);
     }
 
     useEffect(() => {
@@ -1112,7 +1402,7 @@ export default function ResourceIndex({
                                 type="button"
                                 disabled={rm?.disabled}
                                 onClick={() =>
-                                    handleCustomAction(rm?.url ? { ...act, url: rm.url } : act, [id])
+                                    handleCustomAction(rm?.url ? { ...act, url: rm.url } : act, rowSelection(id))
                                 }
                                 className={`rounded-md border px-2 py-1 text-xs font-semibold whitespace-nowrap transition disabled:opacity-40 ${
                                     ROW_ACTION_CLASSES[act.tone ?? 'default'] ?? ROW_ACTION_CLASSES.default
@@ -1155,7 +1445,7 @@ export default function ResourceIndex({
                                                         setOpenActionGroup(null);
                                                         handleCustomAction(
                                                             rm?.url ? { ...act, url: rm.url } : act,
-                                                            [id],
+                                                            rowSelection(id),
                                                         );
                                                     }}
                                                     className="flex w-full items-center px-3 py-1.5 text-start text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-40 dark:text-slate-200 dark:hover:bg-slate-800"
@@ -1371,7 +1661,12 @@ export default function ResourceIndex({
     }
 
     const allRowIds = records.map((r) => recordKey(r.id));
-    const allSelected = allRowIds.length > 0 && allRowIds.every((id) => selectedIds.includes(id));
+    const allSelected = allRowIds.length > 0 && allRowIds.every((id) => isSelected(id));
+    const canSelectAllMatching =
+        !allMatching &&
+        allSelected &&
+        (meta.pagination_mode ?? 'offset') === 'offset' &&
+        meta.total > allRowIds.length;
 
     return (
         <>
@@ -1434,7 +1729,7 @@ export default function ResourceIndex({
                             <button
                                 key={act.name}
                                 type="button"
-                                onClick={() => handleCustomAction(act, [])}
+                                onClick={() => handleCustomAction(act, null)}
                                 className={HEADER_BTN}
                             >
                                 {tLabel(act.label)}
@@ -1448,7 +1743,7 @@ export default function ResourceIndex({
                                 acts.map((act) => ({
                                     key: act.name,
                                     label: tLabel(act.label),
-                                    onSelect: () => handleCustomAction(act, []),
+                                    onSelect: () => handleCustomAction(act, null),
                                 })),
                             ),
                         )}
@@ -1481,11 +1776,50 @@ export default function ResourceIndex({
                                 activeActionModal ? `${baseUrl}/actions/${activeActionModal.action.name}` : ''
                             }
                             ids={activeActionModal?.ids ?? []}
+                            selection={activeActionModal?.selection}
+                            onSubmitted={(url, body) => {
+                                lastBulkRequest = { url, body, kind: 'action' };
+                            }}
                             prefix={prefix}
                             relationOptions={relationOptions}
                             onClose={() => setActiveActionModal(null)}
                         />
                         {headerWidgets && headerWidgets.length > 0 && <WidgetRenderer widgets={headerWidgets} />}
+
+                        {bulkError && (
+                            <div
+                                role="alert"
+                                className="flex items-start justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-100"
+                            >
+                                <span className="flex items-center gap-2">
+                                    <XCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                    {bulkError}
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => setBulkError(null)}
+                                    aria-label={t('bulkDismiss')}
+                                    className="rounded-md p-1 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600"
+                                >
+                                    <X className="h-4 w-4" aria-hidden="true" />
+                                </button>
+                            </div>
+                        )}
+                        {bulkResult && bulkDismissed !== bulkResult && (
+                            <BulkResultBanner
+                                result={bulkResult}
+                                busy={bulkBusy}
+                                onDismiss={() => setBulkDismissed(bulkResult)}
+                                onContinue={
+                                    bulkResult.blocked &&
+                                    (bulkResult.refused_ids?.length ?? 0) > 0 &&
+                                    !!bulkResult.request_id &&
+                                    lastBulkRequest?.body.request_id === bulkResult.request_id
+                                        ? continueWithoutRefused
+                                        : undefined
+                                }
+                            />
+                        )}
 
                         {/* List Page Tabs */}
                         {schema.tabs && schema.tabs.length > 0 && (
@@ -1717,30 +2051,60 @@ export default function ResourceIndex({
                                     </div>
                                 </div>
 
-                                {selectedIds.length > 0 && (
+                                {selectedCount > 0 && (
                                     <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-xs text-slate-600 dark:text-slate-300" role="status">
+                                            {allMatching
+                                                ? t('allMatchingSelected', { count: selectedCount })
+                                                : canSelectAllMatching
+                                                  ? t('pageSelected', { count: selectedCount })
+                                                  : null}
+                                        </span>
+                                        {canSelectAllMatching && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setAllMatching(true);
+                                                    setExceptIds([]);
+                                                }}
+                                                className="text-xs font-semibold text-cyan-700 underline underline-offset-2 hover:text-cyan-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600 dark:text-cyan-300"
+                                            >
+                                                {t('selectAllMatching', { count: meta.total })}
+                                            </button>
+                                        )}
+                                        {allMatching && (
+                                            <button
+                                                type="button"
+                                                onClick={clearSelection}
+                                                className="text-xs font-semibold text-slate-700 underline underline-offset-2 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600 dark:text-slate-200"
+                                            >
+                                                {t('clearSelection')}
+                                            </button>
+                                        )}
                                         {permissions.update &&
                                             bulkActions.map((act) => (
                                                 <button
                                                     key={act.name}
                                                     type="button"
-                                                    onClick={() => handleCustomAction(act, selectedIds)}
+                                                    disabled={bulkBusy}
+                                                    onClick={() => handleCustomAction(act, selectionBody())}
                                                     className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold shadow-xs transition ${
                                                         BULK_ACTION_CLASSES[act.tone ?? 'default'] ??
                                                         BULK_ACTION_CLASSES.default
                                                     }`}
                                                 >
-                                                    {tLabel(act.label)} ({selectedIds.length})
+                                                    {tLabel(act.label)} ({selectedCount})
                                                 </button>
                                             ))}
                                         {permissions.delete && (
                                             <button
                                                 type="button"
+                                                disabled={bulkBusy}
                                                 onClick={handleBulkDelete}
                                                 className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
                                             >
                                                 <Trash2 className="h-3.5 w-3.5" />
-                                                {t('deleteSelected', { count: selectedIds.length })}
+                                                {t('deleteSelected', { count: selectedCount })}
                                             </button>
                                         )}
                                     </div>
@@ -1844,7 +2208,7 @@ export default function ResourceIndex({
                                     <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3">
                                         {rows.map((row) => {
                                             const id = recordKey(row.id);
-                                            const checked = selectedIds.includes(id);
+                                            const checked = isSelected(id);
                                             const primaryCol = visibleColumns[0];
                                             const detailCols = visibleColumns.slice(1);
                                             return (
@@ -1874,13 +2238,7 @@ export default function ResourceIndex({
                                                                     <input
                                                                         type="checkbox"
                                                                         checked={checked}
-                                                                        onChange={(e) =>
-                                                                            setSelectedIds((prev) =>
-                                                                                e.target.checked
-                                                                                    ? [...prev, id]
-                                                                                    : prev.filter((x) => x !== id),
-                                                                            )
-                                                                        }
+                                                                        onChange={(e) => toggleRow(id, e.target.checked)}
                                                                         className="h-4 w-4 rounded border-slate-300 text-cyan-600"
                                                                     />
                                                                 </div>
@@ -1926,9 +2284,15 @@ export default function ResourceIndex({
                                                     <input
                                                         type="checkbox"
                                                         checked={allSelected}
-                                                        onChange={(e) =>
-                                                            setSelectedIds(e.target.checked ? allRowIds : [])
-                                                        }
+                                                        onChange={(e) => {
+                                                            if (e.target.checked) {
+                                                                setAllMatching(false);
+                                                                setExceptIds([]);
+                                                                setSelectedIds(allRowIds);
+                                                            } else {
+                                                                clearSelection();
+                                                            }
+                                                        }}
                                                         className="h-4 w-4 rounded border-slate-300 text-cyan-600"
                                                     />
                                                 </th>
@@ -1978,7 +2342,7 @@ export default function ResourceIndex({
                                         ) : (() => {
                                             const renderRow = (row: Record<string, unknown>) => {
                                                 const id = recordKey(row.id);
-                                                const checked = selectedIds.includes(id);
+                                                const checked = isSelected(id);
                                                 return (
                                                     <tr
                                                         key={id}
@@ -2041,13 +2405,7 @@ export default function ResourceIndex({
                                                                 <input
                                                                     type="checkbox"
                                                                     checked={checked}
-                                                                    onChange={(e) =>
-                                                                        setSelectedIds((prev) =>
-                                                                            e.target.checked
-                                                                                ? [...prev, id]
-                                                                                : prev.filter((x) => x !== id),
-                                                                        )
-                                                                    }
+                                                                    onChange={(e) => toggleRow(id, e.target.checked)}
                                                                     className="h-4 w-4 rounded border-slate-300 text-cyan-600"
                                                                 />
                                                             </td>

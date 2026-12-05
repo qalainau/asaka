@@ -313,6 +313,10 @@ type Action struct {
 	// header action is asked with a nil record. Unset, it allows everyone.
 	Authorize func(r *web.Request, record map[string]any) bool `json:"-"`
 	resume    resumer
+	// Each runs the action one record at a time (see WithEach).
+	Each          func(ctx context.Context, record map[string]any, data map[string]any) error `json:"-"`
+	stopOnFailure bool
+	bulkLimit     int
 }
 
 func NewAction(name, label string) Action {
@@ -343,6 +347,36 @@ func (a Action) WithRunForm(fn func(context.Context, []int64, map[string]any) (s
 	a.RunWithForm = fn
 	return a
 }
+
+// WithEach runs the action for one record at a time, in the order selected,
+// and records what happened to each. The function gets the record as the list
+// shows it and the action's form data. Return nil when the record is done,
+// asaka.Reject("reason") to refuse that record (it is skipped, the rest go on)
+// and any other error for a failure (the user sees "failed"; the error itself
+// goes to the log). Unlike Run, one refused or failed record does not stop the
+// others (see StopOnFailure). Asaka opens no transaction: use db.Transaction
+// inside the function when a record's writes belong together.
+func (a Action) WithEach(fn func(ctx context.Context, record map[string]any, data map[string]any) error) Action {
+	a.Each = fn
+	return a
+}
+
+// WithBulkLimit sets the most rows that this action may take at once, over the
+// Resource's and the panel's limit: a read-only action can take 10,000 while
+// bulk delete stays small.
+func (a Action) WithBulkLimit(n int) Action {
+	a.bulkLimit = n
+	return a
+}
+
+// StopOnFailure makes a WithEach action stop at the first record that fails.
+// The records after it are reported as skipped. A refused record (Reject) does
+// not stop it.
+func (a Action) StopOnFailure() Action {
+	a.stopOnFailure = true
+	return a
+}
+
 func (a Action) WithVisible(fn func(map[string]any) bool) Action  { a.Visible = fn; return a }
 func (a Action) WithDisabled(fn func(map[string]any) bool) Action { a.Disabled = fn; return a }
 func (a Action) ShowOnRecordPage() Action                         { a.OnRecordPage = true; return a }
@@ -892,6 +926,8 @@ type Resource struct {
 	TableLayout     string // table (default), grid, split
 	PollIntervalSec int
 	SkipTenant      bool
+	// BulkLimit overrides Panel.BulkLimit for this Resource (0 uses the panel's).
+	BulkLimit int
 	// GlobalSearch is how Cmd+K finds rows of the Resource: SearchColumns (the
 	// default) or SearchEngine.
 	GlobalSearch   GlobalSearchMode

@@ -55,22 +55,24 @@ type Panel struct {
 	EnableActivityLog     bool
 	ExposeQuerySQL        bool
 	QueryTimeout          time.Duration
-	AsyncRunner           func(ctx context.Context, fn func(context.Context))
-	RBAC                  *RBACConfig
-	Dialect               Dialect
-	PDFRenderer           func(r *web.Request, res *Resource, records []map[string]any, single bool) ([]byte, error)
-	PDFFontPath           string
-	PDFFontBytes          []byte
-	PDFFontBoldPath       string
-	PDFFontBoldBytes      []byte
-	ServerTiming          bool
-	BackupEnabled         bool
-	dbStatsFn             DBPoolStatsProvider
-	changesOnce           sync.Once
-	changesColumn         bool
-	jobs                  *JobRunner
-	systemPages           *SystemPages
-	bundledUI             *bundledUI
+	// BulkLimit is the most rows one bulk delete or bulk action may take (0 means 10,000). A Resource's own BulkLimit wins.
+	BulkLimit        int
+	AsyncRunner      func(ctx context.Context, fn func(context.Context))
+	RBAC             *RBACConfig
+	Dialect          Dialect
+	PDFRenderer      func(r *web.Request, res *Resource, records []map[string]any, single bool) ([]byte, error)
+	PDFFontPath      string
+	PDFFontBytes     []byte
+	PDFFontBoldPath  string
+	PDFFontBoldBytes []byte
+	ServerTiming     bool
+	BackupEnabled    bool
+	dbStatsFn        DBPoolStatsProvider
+	changesOnce      sync.Once
+	changesColumn    bool
+	jobs             *JobRunner
+	systemPages      *SystemPages
+	bundledUI        *bundledUI
 }
 
 const defaultQueryTimeout = 10 * time.Second
@@ -303,6 +305,15 @@ func (p *Panel) WithSiblingPanels(links ...PanelLink) *Panel {
 // resource table responses (opt-in; disabled by default for production safety).
 func (p *Panel) WithQueryInspector(enabled bool) *Panel {
 	p.ExposeQuerySQL = enabled
+	return p
+}
+
+// WithBulkLimit sets the most rows that one bulk delete or bulk action may
+// take, whether the rows are picked or chosen with "select all matching".
+// More than n is refused with 422. The default is 10,000; Resource.BulkLimit
+// overrides it for one Resource.
+func (p *Panel) WithBulkLimit(n int) *Panel {
+	p.BulkLimit = n
 	return p
 }
 

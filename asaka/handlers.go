@@ -1,8 +1,10 @@
 package asaka
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -78,13 +80,74 @@ func buildJoinSQL(joins []relationJoin) string {
 	return " " + strings.Join(parts, " ")
 }
 
+// listFilter is the WHERE of a list: the panel's tenant, the Resource's soft
+// delete rule, its filters, the active tab and the search. handleIndex and a
+// bulk "select all matching" build it the same way, so a bulk run reaches
+// exactly the rows the list shows.
+type listFilter struct {
+	whereParts    []string
+	args          []any
+	argIdx        int
+	search        string
+	activeFilters map[string]string
+	activeTab     string
+}
+
+// buildListFilter reads search, filter_*, and tab from q. Nothing in q can
+// remove the tenant or the soft delete rule.
+func (p *Panel) buildListFilter(ctx context.Context, res *Resource, q url.Values, joinMap map[string]relationJoin) listFilter {
+	search := strings.TrimSpace(q.Get("search"))
+	whereParts := []string{"1=1"}
+	args := []any{}
+	argIdx := 1
+
+	// Multi-tenant scoping
+	whereParts, args, argIdx = p.appendTenantWhere(ctx, res, "base", whereParts, args, argIdx)
+
+	// Whitelist filters (select, date_range, number_range, ternary, custom, trashed)
+	activeFilters, whereParts, args, argIdx := buildFilterWhere(res, q, whereParts, args, argIdx)
+
+	// Active List Page Tab
+	activeTab := strings.TrimSpace(q.Get("tab"))
+	if activeTab != "" {
+		for _, tab := range res.Tabs {
+			if tab.Key == activeTab && strings.TrimSpace(tab.WhereSQL) != "" {
+				rebased := rebaseSQLPlaceholders(tab.WhereSQL, argIdx)
+				whereParts = append(whereParts, "("+rebased+")")
+				args = append(args, tab.WhereArgs...)
+				argIdx += len(tab.WhereArgs)
+				break
+			}
+		}
+	}
+
+	// Search across searchable columns (PostgreSQL ILIKE)
+	if search != "" {
+		var searchCols []string
+		for _, c := range res.Columns {
+			if c.Searchable {
+				if rj, ok := joinMap[c.Name]; ok {
+					searchCols = append(searchCols, fmt.Sprintf(`CAST(%s."%s" AS TEXT) ILIKE $%d`, rj.alias, rj.labelCol, argIdx))
+				} else {
+					searchCols = append(searchCols, fmt.Sprintf(`CAST(base."%s" AS TEXT) ILIKE $%d`, c.Name, argIdx))
+				}
+			}
+		}
+		if len(searchCols) > 0 {
+			whereParts = append(whereParts, "("+strings.Join(searchCols, " OR ")+")")
+			args = append(args, "%"+search+"%")
+			argIdx++
+		}
+	}
+	return listFilter{whereParts: whereParts, args: args, argIdx: argIdx, search: search, activeFilters: activeFilters, activeTab: activeTab}
+}
+
 func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	if !res.Policy.AllowsView(r) {
 		return web.Abort(http.StatusForbidden)
 	}
 
 	started := time.Now()
-	search := strings.TrimSpace(r.URL.Query().Get("search"))
 	sortCol := r.URL.Query().Get("sort")
 	sortDir := strings.ToLower(r.URL.Query().Get("dir"))
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
@@ -120,29 +183,10 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	joins, joinMap := res.relationJoins()
 	joinSQL := buildJoinSQL(joins)
 
-	whereParts := []string{"1=1"}
-	args := []any{}
-	argIdx := 1
-
-	// Multi-tenant scoping
-	whereParts, args, argIdx = p.appendTenantWhere(r, res, "base", whereParts, args, argIdx)
-
-	// Whitelist filters (select, date_range, number_range, ternary, custom, trashed)
-	activeFilters, whereParts, args, argIdx := buildFilterWhere(res, r.URL.Query(), whereParts, args, argIdx)
-
-	// Active List Page Tab
-	activeTab := strings.TrimSpace(r.URL.Query().Get("tab"))
-	if activeTab != "" {
-		for _, tab := range res.Tabs {
-			if tab.Key == activeTab && strings.TrimSpace(tab.WhereSQL) != "" {
-				rebased := rebaseSQLPlaceholders(tab.WhereSQL, argIdx)
-				whereParts = append(whereParts, "("+rebased+")")
-				args = append(args, tab.WhereArgs...)
-				argIdx += len(tab.WhereArgs)
-				break
-			}
-		}
-	}
+	// The filters of the list are the ones a bulk "select all matching" reads again.
+	lf := p.buildListFilter(r, res, r.URL.Query(), joinMap)
+	search, activeFilters, activeTab := lf.search, lf.activeFilters, lf.activeTab
+	whereParts, args, argIdx := lf.whereParts, lf.args, lf.argIdx
 
 	// Active Table Grouping
 	activeGroup := strings.TrimSpace(r.URL.Query().Get("group"))
@@ -151,25 +195,6 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		if g.Column == activeGroup {
 			validGroup = g.Column
 			break
-		}
-	}
-
-	// Search across searchable columns (PostgreSQL ILIKE)
-	if search != "" {
-		var searchCols []string
-		for _, c := range res.Columns {
-			if c.Searchable {
-				if rj, ok := joinMap[c.Name]; ok {
-					searchCols = append(searchCols, fmt.Sprintf(`CAST(%s."%s" AS TEXT) ILIKE $%d`, rj.alias, rj.labelCol, argIdx))
-				} else {
-					searchCols = append(searchCols, fmt.Sprintf(`CAST(base."%s" AS TEXT) ILIKE $%d`, c.Name, argIdx))
-				}
-			}
-		}
-		if len(searchCols) > 0 {
-			whereParts = append(whereParts, "("+strings.Join(searchCols, " OR ")+")")
-			args = append(args, "%"+search+"%")
-			argIdx++
 		}
 	}
 
@@ -487,6 +512,7 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 			"filters":  activeFilters,
 		},
 		"flash":         r.Session().Get("flash"),
+		"bulkResult":    p.bulkResultProp(r),
 		"notifications": p.popSessionNotifications(r),
 	})
 }

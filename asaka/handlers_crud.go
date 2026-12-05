@@ -329,89 +329,6 @@ func (p *Panel) handleDestroy(r *web.Request, res *Resource) *web.Response {
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 }
 
-func (p *Panel) handleBulkDelete(r *web.Request, res *Resource) *web.Response {
-	if res.Model != nil {
-		return p.handleBulkDeleteModel(r, res)
-	}
-	if !res.Policy.AllowsDelete(r) {
-		return web.Abort(http.StatusForbidden)
-	}
-
-	var body struct {
-		IDs []int64 `json:"ids"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.IDs) == 0 {
-		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
-	}
-
-	if len(body.IDs) > 50 {
-		r.Session().Flash("flash", "Demo guard: bulk delete is limited to 50 rows at once.")
-		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
-	}
-
-	targetIDs := body.IDs
-	if res.Policy.CanDeleteRecord != nil {
-		allowedIDs := make([]int64, 0, len(targetIDs))
-		for _, id := range targetIDs {
-			existing, err := p.fetchRecordByID(r, res, id, res.SoftDeletes)
-			if err != nil {
-				return web.Fail(err)
-			}
-			if existing == nil {
-				continue
-			}
-			if !res.Policy.AllowsDeleteRecord(r, existing) {
-				return web.Abort(http.StatusForbidden)
-			}
-			allowedIDs = append(allowedIDs, id)
-		}
-		targetIDs = allowedIDs
-		if len(targetIDs) == 0 {
-			return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
-		}
-	}
-
-	if res.Hooks.BeforeDelete != nil {
-		for _, id := range targetIDs {
-			if err := res.Hooks.BeforeDelete(r, id); err != nil {
-				return web.Fail(err)
-			}
-		}
-	}
-
-	ph := make([]string, len(targetIDs))
-	args := make([]any, len(targetIDs))
-	for i, id := range targetIDs {
-		ph[i] = fmt.Sprintf("$%d", i+1)
-		args[i] = id
-	}
-	whereParts := []string{fmt.Sprintf(`"id" IN (%s)`, strings.Join(ph, ", "))}
-	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, len(args)+1)
-
-	var sqlStr string
-	if res.SoftDeletes {
-		args = append(args, time.Now())
-		sqlStr = fmt.Sprintf(`UPDATE %s SET "deleted_at" = $%d, "updated_at" = $%d WHERE %s`, quoteIdent(res.Table), len(args), len(args), strings.Join(whereParts, " AND "))
-	} else {
-		sqlStr = fmt.Sprintf(`DELETE FROM %s WHERE %s`, quoteIdent(res.Table), strings.Join(whereParts, " AND "))
-	}
-	sqlStr, args = p.Dialect.RewriteSQLWithArgs(sqlStr, args...)
-	if _, err := db.From(r).ExecContext(r, sqlStr, args...); err != nil {
-		return web.Fail(err)
-	}
-
-	if res.Hooks.AfterDelete != nil {
-		for _, id := range targetIDs {
-			_ = res.Hooks.AfterDelete(r, id)
-		}
-	}
-
-	p.recordActivity(r, res.Slug, nil, "bulk_deleted", fmt.Sprintf("Bulk deleted %d %s(s)", len(targetIDs), res.SingularLabel))
-
-	r.Session().Flash("flash", fmt.Sprintf("Deleted %d %s(s).", len(targetIDs), res.SingularLabel))
-	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
-}
-
 func findAction(res *Resource, name string) (*Action, bool) {
 	for i := range res.HeaderActions {
 		if res.HeaderActions[i].Name == name {
@@ -444,26 +361,28 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 		}
 		return p.handleResumeAction(r, res, action)
 	}
-	if action == nil || (action.Run == nil && action.RunWithForm == nil) {
+	if action == nil || (action.Run == nil && action.RunWithForm == nil && (isHeader || action.Each == nil)) {
 		return web.Abort(http.StatusNotFound)
 	}
 
-	var body struct {
-		IDs  []int64        `json:"ids"`
-		Data map[string]any `json:"data"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		if !isHeader {
-			return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
-		}
-	}
-	if !isHeader && len(body.IDs) == 0 {
-		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+	// A header action is for no record: its Authorize is asked first, and the body's ids and selection are not read at all.
+	if isHeader && action.Authorize != nil && !action.Authorize(r, nil) {
+		return web.Abort(http.StatusForbidden)
 	}
 
-	if len(body.IDs) > 100 {
-		r.Session().Flash("flash", "Demo guard: custom actions are limited to 100 rows at once.")
-		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+	body, err := readBulkBody(r)
+	if err != nil && !isHeader {
+		return p.redirectToIndex(res)
+	}
+	var entries []*bulkEntry
+	if !isHeader {
+		var resp *web.Response
+		if entries, resp = p.bulkEntries(r, res, action, body); resp != nil {
+			return resp
+		}
+		if len(entries) == 0 {
+			return p.redirectToIndex(res)
+		}
 	}
 
 	formData := body.Data
@@ -480,96 +399,23 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 		formData = cleaned
 	}
 
-	ids := body.IDs
-	if _, _, scoped := p.tenantScope(r, res); scoped && len(ids) > 0 {
-		ph := make([]string, len(ids))
-		args := make([]any, len(ids))
-		for i, id := range ids {
-			ph[i] = fmt.Sprintf("$%d", i+1)
-			args[i] = id
-		}
-		whereParts := []string{fmt.Sprintf(`"id" IN (%s)`, strings.Join(ph, ", "))}
-		if res.SoftDeletes {
-			whereParts = append(whereParts, `"deleted_at" IS NULL`)
-		}
-		whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, len(args)+1)
-		q := fmt.Sprintf(`SELECT "id" FROM %s WHERE %s`, quoteIdent(res.Table), strings.Join(whereParts, " AND "))
-		sqlRows, err := db.From(r).QueryContext(r, q, args...)
-		if err != nil {
-			return web.Fail(err)
-		}
-		allowed := make(map[int64]bool, len(ids))
-		for sqlRows.Next() {
-			var allowedID int64
-			if err := sqlRows.Scan(&allowedID); err == nil {
-				allowed[allowedID] = true
-			}
-		}
-		_ = sqlRows.Close()
-
-		filtered := make([]int64, 0, len(allowed))
-		for _, id := range ids {
-			if allowed[id] {
-				filtered = append(filtered, id)
-			}
-		}
-		ids = filtered
-		if !isHeader && len(ids) == 0 {
-			return web.Abort(http.StatusForbidden)
-		}
+	if !isHeader {
+		return p.runBulkAction(r, res, action, entries, body, formData)
 	}
 
-	if isHeader {
-		if action.Authorize != nil && !action.Authorize(r, nil) {
-			return web.Abort(http.StatusForbidden)
-		}
-	} else if action.Authorize != nil || res.Policy.CanUpdateRecord != nil {
-		// Running an action changes the records, so the user needs the update
-		// of each one; one refusal stops the whole action.
-		for _, id := range ids {
-			record, err := p.fetchRecordByID(r, res, id, false)
-			if err != nil {
-				return web.Fail(err)
-			}
-			if record == nil {
-				continue
-			}
-			if res.Policy.CanUpdateRecord != nil && !res.Policy.AllowsUpdateRecord(r, record) {
-				return res.denied(record)
-			}
-			res.stripPolicyColumns(record)
-			if action.Authorize != nil && !action.Authorize(r, record) {
-				return web.Abort(http.StatusForbidden)
-			}
-		}
-	}
-
-	var (
-		msg string
-		err error
-	)
+	var msg string
 	if action.RunWithForm != nil {
-		msg, err = action.RunWithForm(r, ids, formData)
+		msg, err = action.RunWithForm(r, nil, formData)
 	} else {
-		msg, err = action.Run(r, ids)
+		msg, err = action.Run(r, nil)
 	}
 	if err != nil {
 		return web.Fail(err)
 	}
 	if strings.TrimSpace(msg) == "" {
-		if isHeader {
-			msg = fmt.Sprintf("Executed %s.", action.Label)
-		} else {
-			msg = fmt.Sprintf("Executed %s on %d %s(s).", action.Label, len(ids), res.SingularLabel)
-		}
+		msg = fmt.Sprintf("Executed %s.", action.Label)
 	}
-
-	var recID *int64
-	if len(ids) == 1 {
-		idCopy := ids[0]
-		recID = &idCopy
-	}
-	p.recordActivity(r, res.Slug, recID, "action:"+action.Name, msg)
+	p.recordActivityKey(r, res.Slug, nil, "action:"+action.Name, msg, nil)
 
 	Notify(msg).Success().Send(r)
 	r.Session().Flash("flash", msg)

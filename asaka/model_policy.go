@@ -97,6 +97,8 @@ const (
 	policyAlias = "__ap"
 	policyBuilt = policyAlias + "Built"
 	policyDeny  = policyAlias + "Deny"
+	// policyDenyMsg is what an ability said with auth.Deny("..."); a bulk run shows it as the reason.
+	policyDenyMsg = policyAlias + "DenyMsg"
 )
 
 // modelPolicyInfo says which model a ModelPolicy is for, so that the panel
@@ -138,7 +140,7 @@ func resourceCheck[U any, A ~func(context.Context, *U) error](name string, f fun
 		return nil
 	}
 	return func(r *web.Request) bool {
-		allowed, _ := abilityAllows[U, A](r, name, f)
+		allowed, _, _ := abilityAllows[U, A](r, name, f)
 		return allowed
 	}
 }
@@ -157,9 +159,10 @@ func recordCheck[T, U any, A ~func(context.Context, *U) error](b *binding[T], co
 			}
 			record[policyBuilt] = m
 		}
-		allowed, status := abilityAllows[U, A](r, name, func() A { return f(m) })
+		allowed, status, msg := abilityAllows[U, A](r, name, func() A { return f(m) })
 		if !allowed {
 			record[policyDeny] = status
+			record[policyDenyMsg] = msg
 		}
 		return allowed
 	}
@@ -169,26 +172,32 @@ func recordCheck[T, U any, A ~func(context.Context, *U) error](b *binding[T], co
 // is a "no": a denial (with its status), an error (logged), a panic (logged;
 // the framework panics for a request that has no authentication) and a missing
 // request.
-func abilityAllows[U any, A ~func(context.Context, *U) error](r *web.Request, name string, ability func() A) (allowed bool, status int) {
+func abilityAllows[U any, A ~func(context.Context, *U) error](r *web.Request, name string, ability func() A) (allowed bool, status int, message string) {
 	if r == nil {
-		return false, http.StatusForbidden
+		return false, http.StatusForbidden, ""
 	}
 	defer func() {
 		if v := recover(); v != nil {
 			slog.ErrorContext(r, "asaka: a ModelPolicy ability panicked, so it denies", "ability", name, "panic", fmt.Sprint(v))
-			allowed, status = false, http.StatusForbidden
+			allowed, status, message = false, http.StatusForbidden, ""
 		}
 	}()
 	err := auth.Authorize[U, A](r, ability())
 	if err == nil {
-		return true, 0
+		return true, 0, ""
 	}
 	var denial *auth.Denial
 	if errors.As(err, &denial) {
-		return false, denial.Status
+		// auth.Allow(false) and a denial with no text carry the framework's own
+		// words, not the application's, so they are not a reason.
+		msg := denial.Message
+		if msg == "This action is unauthorized." || msg == http.StatusText(denial.Status) {
+			msg = ""
+		}
+		return false, denial.Status, msg
 	}
 	slog.ErrorContext(r, "asaka: a ModelPolicy ability failed, so it denies", "ability", name, "error", err)
-	return false, http.StatusForbidden
+	return false, http.StatusForbidden, ""
 }
 
 // selectColumnsForPolicy is selectColumnsAliased plus, for a Resource with a

@@ -563,8 +563,9 @@ func TestAuthorizeAppliesToEveryKindOfAction(t *testing.T) {
 	}
 
 	post("row", ok.ID).AssertFound()
-	post("row", refused.ID).AssertForbidden()
-	post("bulk", ok.ID, refused.ID).AssertForbidden()
+	// A refused record is a result now (the run does nothing), not a 403.
+	post("row", refused.ID).AssertFound()
+	post("bulk", ok.ID, refused.ID).AssertFound()
 	post("head").AssertForbidden() // Authorize(r, nil) is false
 	if len(ran) != 1 || len(ran[0]) != 1 || ran[0][0] != ok.ID {
 		t.Fatalf("Run was called with %v, want only the allowed row action", ran)

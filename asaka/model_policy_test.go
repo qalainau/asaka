@@ -464,7 +464,8 @@ func TestModelPolicyRefusesTheRecordsItDenies(t *testing.T) {
 	}
 
 	// A bulk delete with one refused row is refused as a whole, as it is for a Policy of functions.
-	as.PostJSON(base+"bulk-delete", map[string]any{"ids": []int64{mine.ID, secret.ID}}).AssertForbidden()
+	// (a refusal is a redirect with a result now, not a 403; v0.24)
+	as.PostJSON(base+"bulk-delete", map[string]any{"ids": []int64{mine.ID, secret.ID}}).AssertStatus(http.StatusFound)
 	if e.doc(t, mine.ID).DeletedAt != nil {
 		t.Fatal("a bulk delete with a refused row deleted the allowed one")
 	}
@@ -678,8 +679,8 @@ func TestActionsNeedTheUpdatePolicyOfEverySelectedRecord(t *testing.T) {
 	for _, c := range e.cases(t) {
 		path := "/admin/" + c.slug + "/actions/touch"
 		before := e.run.runs()
-		as.PostJSON(path, map[string]any{"ids": []int64{c.ok, c.updateDenied}}).AssertForbidden()
-		as.PostJSON(path, map[string]any{"ids": []int64{c.updateDenied}}).AssertForbidden()
+		as.PostJSON(path, map[string]any{"ids": []int64{c.ok, c.updateDenied}}).AssertStatus(http.StatusFound)
+		as.PostJSON(path, map[string]any{"ids": []int64{c.updateDenied}}).AssertStatus(http.StatusFound)
 		if e.run.runs() != before {
 			t.Fatalf("%s: an action ran for a record that the policy refuses", c.slug)
 		}
@@ -832,7 +833,14 @@ func TestModelPolicyAnswersNotFoundWhenTheAbilityDoesNot(t *testing.T) {
 	as.Get(path + "/edit").AssertNotFound()
 	as.PutJSON(path, map[string]any{"title": "x"}).AssertNotFound()
 	as.DeleteJSON(path).AssertNotFound()
-	as.PostJSON("/admin/mp-hidden/bulk-delete", map[string]any{"ids": []int64{mine.ID, theirs.ID}}).AssertNotFound()
+	// A hidden row is skipped as not found; the rows the user may delete are deleted.
+	as.PostJSON("/admin/mp-hidden/bulk-delete", map[string]any{"ids": []int64{mine.ID, theirs.ID}}).AssertStatus(http.StatusFound)
+	if e.doc(t, theirs.ID).DeletedAt != nil {
+		t.Error("a bulk delete removed the row that the ability hides")
+	}
+	if e.doc(t, mine.ID).DeletedAt == nil {
+		t.Error("a bulk delete did not remove the user's own row next to the hidden one")
+	}
 	as.PostJSON("/admin/mp-hidden/_api/restore/"+mpID(theirs.ID), nil).AssertNotFound()
 
 	page := mpDecode(t, as.Get("/admin/mp-hidden").AssertOK().Body)

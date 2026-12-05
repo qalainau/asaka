@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 
 import SchemaRenderer, { type SchemaField, type SchemaNode, type SchemaOption } from '@/components/SchemaRenderer';
 import { asakaHeaders } from '@/lib/csrf';
+import { useI18n } from '@/lib/i18n';
 
 export type ActionDef = {
     name: string;
@@ -44,6 +45,8 @@ export default function ActionModal({
     action,
     endpoint,
     ids,
+    selection,
+    onSubmitted,
     prefix,
     relationOptions = {},
     onClose,
@@ -51,10 +54,15 @@ export default function ActionModal({
     action: ActionDef | null;
     endpoint: string;
     ids: (string | number)[];
+    /** A bulk selection ({ selection: { mode, ... } }) sent instead of ids, e.g. "all matching" with the rows left out. */
+    selection?: Record<string, unknown>;
+    /** Called with the request that the server accepted, so the list can send it again without the refused rows. */
+    onSubmitted?: (endpoint: string, body: Record<string, unknown>) => void;
     prefix: string;
     relationOptions?: Record<string, SchemaOption[]>;
     onClose: () => void;
 }) {
+    const { t } = useI18n();
     const [formData, setFormData] = useState<Record<string, unknown>>({});
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [submitting, setSubmitting] = useState(false);
@@ -79,24 +87,40 @@ export default function ActionModal({
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (submitting) return;
         setSubmitting(true);
         setErrors({});
         try {
+            const payload: Record<string, unknown> = selection ? { ...selection, data: formData } : { ids, data: formData };
+            // The server answers with a redirect; it is not followed, so the flash that carries the result is still there for the reload.
             const res = await fetch(endpoint, {
                 method: 'POST',
                 headers: asakaHeaders(true),
-                body: JSON.stringify({ ids, data: formData }),
+                body: JSON.stringify(payload),
+                redirect: 'manual',
             });
-            if (res.status === 422) {
-                const body = await res.json();
-                setErrors(body.errors ?? {});
-                setSubmitting(false);
+            if (res.status === 422 || res.status === 409) {
+                const body = await res.json().catch(() => ({}));
+                const errs: Record<string, string> = body.errors ?? {};
+                if (body.code === 'bulk_limit') errs._form = t('bulkLimitExceeded', { limit: body.limit ?? 0 });
+                if (body.code === 'list_changed') errs._form = t('bulkListChanged');
+                setErrors(errs);
                 return;
             }
+            if (res.status === 419) {
+                setErrors({ _form: t('bulkExpired') });
+                return;
+            }
+            if (res.type !== 'opaqueredirect' && !res.ok) {
+                setErrors({ _form: t('bulkRequestFailedStatus', { status: res.status }) });
+                return;
+            }
+            // Closed only when the server took the request, so a refusal keeps what was typed.
+            onSubmitted?.(endpoint, payload);
             onClose();
             router.reload();
         } catch {
-            setErrors({ _form: 'Request failed. Please try again.' });
+            setErrors({ _form: t('bulkRequestFailed') });
         } finally {
             setSubmitting(false);
         }
