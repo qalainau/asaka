@@ -770,6 +770,14 @@ func queryRowsAsMaps(ctx context.Context, conn *db.DB, query string, args ...any
 				m[name] = rawVals[i]
 				continue
 			}
+			if name == groupRawAlias {
+				if b, ok := rawVals[i].([]byte); ok {
+					m[name] = string(b)
+				} else {
+					m[name] = rawVals[i]
+				}
+				continue
+			}
 			switch v := rawVals[i].(type) {
 			case []byte:
 				trimmed := bytes.TrimSpace(v)

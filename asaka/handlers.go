@@ -293,6 +293,10 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	}
 
 	selectCols := res.selectColumnsForPolicy(joins)
+	if validGroup != "" && pagMode != PaginationCursor && p.Dialect.Normalized() == DialectSQLite {
+		// SQLite hands a datetime back as a time, and the page shows it as a date: the IN list of the group aggregates needs the stored text.
+		selectCols = append(selectCols, fmt.Sprintf(`CAST(base."%s" AS TEXT) AS "%s"`, validGroup, groupRawAlias))
+	}
 	sortExpr := fmt.Sprintf(`base."%s"`, validSort)
 	orderExpr := fmt.Sprintf(`base."%s" %s, base."id" DESC`, validSort, strings.ToUpper(sortDir))
 	if rj, ok := joinMap[validSort]; ok {
@@ -459,9 +463,13 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	if validGroup != "" && pagMode != PaginationCursor && len(rows) > 0 {
 		gs, err := p.groupSummaries(qctx, conn, res, validGroup, rows, countJoinSQL, countWhereSQL, countBaseArgs)
 		if err != nil {
-			return web.Fail(err)
+			logGroupSummariesError(qctx, res, err)
+			gs = map[string]any{}
 		}
 		groupSummaries = gs
+	}
+	for _, row := range rows {
+		delete(row, groupRawAlias)
 	}
 
 	// Evaluate per-record policy and row action visibility/URLs

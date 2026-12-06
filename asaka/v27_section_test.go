@@ -328,3 +328,88 @@ func TestSectionKeysReachTheSchema(t *testing.T) {
 		t.Errorf("keys = %v", keys)
 	}
 }
+
+// secDocs is a Model resource over rs_docs with a Scope (the user's own rows) and two sections that save.
+func secDocs() *asaka.Resource {
+	return &asaka.Resource{
+		Slug: "sec-docs", Model: asaka.Model[RsDoc](), Label: "Docs", SingularLabel: "Doc", SoftDeletes: true,
+		Columns: []asaka.Column{asaka.TextColumn("title", "Title")},
+		FormSchema: asaka.Schema(
+			asaka.Section("Main",
+				asaka.TextInput("title", "Title").MakeRequired().Node(),
+				asaka.NumberInput("owner_id", "Owner").Node(),
+			).WithSaveButton().WithKey("main"),
+			asaka.Section("Other",
+				asaka.NumberInput("amount", "Amount").VisibleFor(v27Hide).Node(),
+				asaka.NumberInput("sort_order", "Order").Node(),
+			).WithSaveButton().WithKey("other"),
+		),
+		Policy: asaka.ModelPolicy(asaka.Abilities[RsDoc, RsUser]{Scope: rsOwned}),
+	}
+}
+
+func secDecode(t *testing.T, body string) map[string]any {
+	t.Helper()
+	var out map[string]any
+	if err := json.Unmarshal([]byte(body), &out); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, body)
+	}
+	return out
+}
+
+// 8: the answer of a section save carries the current values of every field the
+// user may see, so that the page does not keep stale values in the other sections.
+func TestSectionSaveAnswersWithTheWholeRecord(t *testing.T) {
+	e, _ := v27Setup(t, secDocs())
+	d := e.seed(t, RsDoc{Title: "orig", OwnerID: 1, Amount: 250, SortOrder: 7, TenantID: 1})
+	url := fmt.Sprintf("/admin/sec-docs/%d", d.ID)
+
+	res := v27As(e, false).PutJSON(url, map[string]any{"_section": "main", "title": "New", "owner_id": 1})
+	if res.Status != http.StatusOK {
+		t.Fatalf("status %d: %s", res.Status, res.Body)
+	}
+	got := secDecode(t, res.Body)
+	rec, _ := got["record"].(map[string]any)
+	if rec["title"] != "New" || rec["amount"] != float64(250) || rec["sort_order"] != float64(7) || rec["owner_id"] != float64(1) {
+		t.Errorf("record = %v, want the whole record as the edit page shows it", rec)
+	}
+	if vals, _ := got["values"].(map[string]any); len(vals) != 2 {
+		t.Errorf("values = %v, want the two fields of the section", vals)
+	}
+
+	// A field that the user may not see is in no part of the answer.
+	res = v27As(e, true).PutJSON(url, map[string]any{"_section": "main", "title": "Newer", "owner_id": 1})
+	if res.Status != http.StatusOK {
+		t.Fatalf("hidden: status %d: %s", res.Status, res.Body)
+	}
+	rec, _ = secDecode(t, res.Body)["record"].(map[string]any)
+	if _, ok := rec["amount"]; ok {
+		t.Errorf("record shows a hidden field: %v", rec)
+	}
+	if rec["title"] != "Newer" || rec["sort_order"] != float64(7) {
+		t.Errorf("record = %v", rec)
+	}
+	if strings.Contains(res.Body, "250") {
+		t.Errorf("the answer holds the hidden value: %s", res.Body)
+	}
+}
+
+// 9: a save that moves the row out of the user's Scope succeeded; the answer says so.
+func TestSectionSaveOutOfScopeIsASuccess(t *testing.T) {
+	e, _ := v27Setup(t, secDocs())
+	d := e.seed(t, RsDoc{Title: "orig", OwnerID: 1, Amount: 250, SortOrder: 7, TenantID: 1})
+	res := v27As(e, false).PutJSON(fmt.Sprintf("/admin/sec-docs/%d", d.ID), map[string]any{"_section": "main", "title": "Given away", "owner_id": 2})
+	if res.Status != http.StatusOK {
+		t.Fatalf("status %d, want 200 (the row was saved): %s", res.Status, res.Body)
+	}
+	got := secDecode(t, res.Body)
+	if got["out_of_scope"] != true || got["record"] != nil {
+		t.Errorf("answer = %v, want out_of_scope and no record", got)
+	}
+	if vals, ok := got["values"].(map[string]any); !ok || len(vals) != 0 {
+		t.Errorf("values = %v, want {}", got["values"])
+	}
+	if row := e.doc(t, d.ID); row.OwnerID != 2 || row.Title != "Given away" {
+		t.Errorf("the save did not happen: %+v", row)
+	}
+}

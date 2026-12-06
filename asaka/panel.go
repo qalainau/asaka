@@ -74,6 +74,7 @@ type Panel struct {
 	changesOnce      sync.Once
 	changesColumn    bool
 	nullableColumns  sync.Map // table + "\x00" + column -> bool, for the cursor sort
+	columnKinds      sync.Map // table + "\x00" + column -> columnKind, for the group aggregates
 	jobs             *JobRunner
 	systemPages      *SystemPages
 	bundledUI        *bundledUI

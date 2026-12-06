@@ -34,6 +34,10 @@ function newClientId(): string {
         : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
+function sameValue(a: unknown, b: unknown): boolean {
+    return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
 function showValue(value: unknown, empty: string): string {
     if (value === null || value === undefined || value === '') return empty;
     return typeof value === 'object' ? JSON.stringify(value) : String(value);
@@ -88,6 +92,8 @@ export default function ResourceEdit({
     const [version, setVersion] = useState<string | undefined>(recordVersion);
     const dirty = useMemo(() => JSON.stringify(formData) !== JSON.stringify(original), [formData, original]);
     const leave = useUnsavedChanges(dirty, t('unsavedConfirm'));
+    const form = useRef({ formData, original });
+    form.current = { formData, original };
     const clientId = useRef(newClientId()).current;
     const [stale, setStale] = useState<StaleState | null>(null);
     const [remoteSaved, setRemoteSaved] = useState(false);
@@ -244,11 +250,43 @@ export default function ResourceEdit({
                 setErrors({ _form: t('bulkRequestFailed') });
                 return;
             }
-            const body = (await res.json()) as { version?: string; values?: Record<string, unknown> };
+            const body = (await res.json()) as {
+                version?: string;
+                values?: Record<string, unknown>;
+                record?: Record<string, unknown> | null;
+                out_of_scope?: boolean;
+            };
+            if (body.out_of_scope) {
+                // The row was saved and left the user's list; the server flashed the message for the list.
+                leave();
+                router.visit(`${panel.prefix}/${resource.slug}`);
+                return;
+            }
             const saved = body.values ?? {};
-            if (body.version) setVersion(body.version);
-            setOriginal((prev) => ({ ...prev, ...saved }));
-            setFormData((prev) => ({ ...prev, ...saved }));
+            const current = body.record ?? {};
+            const mine = new Set(names);
+            // A field outside the section is replaced by what is stored now unless the user edited it.
+            // If the user edited one whose stored value changed too, the old version stays, so that the
+            // next full save is refused (409) and shows both, instead of writing old values back.
+            let clash = false;
+            // What the inputs hold now, not when the save started: the user may have typed meanwhile.
+            const now = form.current;
+            const nextOriginal: Record<string, unknown> = { ...now.original, ...saved };
+            const nextData: Record<string, unknown> = { ...now.formData, ...saved };
+            for (const [name, value] of Object.entries(current)) {
+                if (mine.has(name)) continue;
+                const edited = !sameValue(now.formData[name], now.original[name]);
+                const moved = !sameValue(value, now.original[name]);
+                if (!edited) {
+                    nextOriginal[name] = value;
+                    nextData[name] = value;
+                } else if (moved) {
+                    clash = true;
+                }
+            }
+            if (body.version && !clash) setVersion(body.version);
+            setOriginal(nextOriginal);
+            setFormData(nextData);
             setSectionToast(t('sectionSaved', { label: tLabel(node.label ?? node.key) }));
         } finally {
             setSavingSection(null);

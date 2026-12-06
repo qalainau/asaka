@@ -75,7 +75,7 @@ func (p *Panel) addReplicateURLs(res *Resource, meta map[string]any, record map[
 
 // replicaSource reads the row that a copy starts from, as the page of that row
 // would: under the tenant and the Scope, and what the record policy lets the
-// user view. status is 0 when the row may be copied, else the answer to send.
+// user view and the ReplicateAction lets them copy. status is 0 when the row may be copied, else the answer to send.
 func (p *Panel) replicaSource(r *web.Request, res *Resource, raw string) (key any, record map[string]any, status int, err error) {
 	key, ok := res.routeKey(raw)
 	if !ok {
@@ -93,6 +93,16 @@ func (p *Panel) replicaSource(r *web.Request, res *Resource, raw string) (key an
 			return key, record, http.StatusNotFound, nil
 		}
 		return key, record, http.StatusForbidden, nil
+	}
+	// The button's Authorize and Visible bind the link and the save alike.
+	shown := res.withoutPolicyColumns(record)
+	for _, a := range res.rowActions() {
+		if !a.replicate {
+			continue
+		}
+		if (a.Visible != nil && !a.Visible(shown)) || (a.Authorize != nil && !a.Authorize(r, shown)) {
+			return key, record, http.StatusForbidden, nil
+		}
 	}
 	return key, record, 0, nil
 }

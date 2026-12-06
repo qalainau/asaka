@@ -486,3 +486,57 @@ func TestReplicateActionPositionAndStartupErrors(t *testing.T) {
 		t.Error("the create page does not say what it copies")
 	}
 }
+
+// 9: the Authorize and Visible of ReplicateAction bind the link and the save, not only the button.
+func TestReplicateActionAuthorizeAndVisibleBindTheEntryPoints(t *testing.T) {
+	calls := &v27Calls{}
+	var seen []map[string]any
+	var smu sync.Mutex
+	mk := func(slug string, model bool) *asaka.Resource {
+		res := v27Resource(v27Kind{slug: slug, model: model}, calls)
+		res.RowActions = []asaka.Action{
+			asaka.ReplicateAction().
+				WithAuthorize(func(r *web.Request, _ map[string]any) bool { return r.Header.Get("X-NoCopy") == "" }).
+				WithVisible(func(rec map[string]any) bool {
+					smu.Lock()
+					seen = append(seen, rec)
+					smu.Unlock()
+					return rec["title"] != "Locked"
+				}),
+		}
+		return res
+	}
+	e, _ := v27Setup(t, mk("v27-act-raw", false), mk("v27-act-model", true))
+	src, _, _, _ := v27Seed(t, e)
+	locked := e.seed(t, RsDoc{Title: "Locked", OwnerID: 1, Amount: 1, TenantID: 1})
+	for _, slug := range []string{"v27-act-raw", "v27-act-model"} {
+		t.Run(slug, func(t *testing.T) {
+			docs := v27Count(t, e, "rs_docs")
+			relations := len(calls.relationsOf)
+			body := func(id any) map[string]any {
+				return map[string]any{"title": "c " + slug, "amount": 1, "owner_id": 1, "_replicate_of": id}
+			}
+			rsStatus(t, "page: Authorize false", v27As(e, false).WithHeader("X-NoCopy", "1").Get(fmt.Sprintf("/admin/%s/create?replicate=%d", slug, src.ID)), http.StatusForbidden)
+			rsStatus(t, "page: Visible false", v27As(e, false).Get(fmt.Sprintf("/admin/%s/create?replicate=%d", slug, locked.ID)), http.StatusForbidden)
+			rsStatus(t, "save: Authorize false", v27As(e, false).WithHeader("X-NoCopy", "1").PostJSON("/admin/"+slug, body(src.ID)), http.StatusForbidden)
+			rsStatus(t, "save: Visible false", v27As(e, false).PostJSON("/admin/"+slug, body(locked.ID)), http.StatusForbidden)
+			if got := v27Count(t, e, "rs_docs"); got != docs {
+				t.Errorf("docs = %d, want %d: a refused copy created a row", got, docs)
+			}
+			if len(calls.relationsOf) != relations {
+				t.Errorf("Relations ran for a refused copy")
+			}
+			rsStatus(t, "page: allowed", v27As(e, false).Get(fmt.Sprintf("/admin/%s/create?replicate=%d", slug, src.ID)), http.StatusOK)
+			rsStatus(t, "save: allowed", v27As(e, false).PostJSON("/admin/"+slug, body(src.ID)), http.StatusFound)
+		})
+	}
+	smu.Lock()
+	defer smu.Unlock()
+	for _, rec := range seen {
+		for k := range rec {
+			if strings.HasPrefix(k, "__") {
+				t.Errorf("Visible got the policy column %q", k)
+			}
+		}
+	}
+}

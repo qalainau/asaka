@@ -127,14 +127,32 @@ func (res *Resource) sectionResource(t translator, key string, payload map[strin
 }
 
 // sectionSaved is the answer of a saved section: the version of the record now,
-// and the saved value of each field of the section as the edit page shows it.
+// the saved value of each field of the section as the edit page shows it, and
+// every field of the form as the edit page shows it (record), so that the page
+// does not keep the old value of what another save or a hook changed outside
+// the section. A row that left the user's Scope with this save was saved all
+// the same: the answer says out_of_scope, with no values.
 func (p *Panel) sectionSaved(r *web.Request, full, section *Resource, key any) *web.Response {
 	record, err := p.fetchRecordByID(r, full, key, full.SoftDeletes)
 	if err != nil {
 		return web.Fail(err)
 	}
 	if record == nil {
-		return web.Abort(http.StatusNotFound)
+		// The row is there, in the tenant, but not in the user's Scope: it was saved and left it.
+		// A row that is not there at all (another tenant's) was not saved.
+		tc := p.tenantCondOf(r, full)
+		tc.scope = nil
+		row, err := p.readRecordRow(r, tc, full, key, false)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if row == nil {
+			return web.Abort(http.StatusNotFound)
+		}
+		msg := p.tr(r).T("sectionSavedOutOfScope")
+		Notify(msg).Success().Send(r)
+		r.Session().Flash("flash", msg)
+		return web.JSON(map[string]any{"version": "", "values": map[string]any{}, "record": nil, "out_of_scope": true})
 	}
 	version, err := p.recordVersion(r, full, key)
 	if err != nil {
@@ -150,5 +168,5 @@ func (p *Panel) sectionSaved(r *web.Request, full, section *Resource, key any) *
 			values[f.Name] = record[f.Name]
 		}
 	}
-	return web.JSON(map[string]any{"version": version, "values": values})
+	return web.JSON(map[string]any{"version": version, "values": values, "record": record})
 }
