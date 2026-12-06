@@ -47,7 +47,7 @@ func (m Model) Respond(ctx context.Context, req asaka.AssistantRequest) (asaka.A
 	}
 	for _, message := range req.Messages {
 		blocks := []sdk.BetaContentBlockParamUnion{}
-		if message.Role == "assistant" && len(message.Raw) > 0 {
+		if message.Role == "assistant" && rawToolCallsMatch(message) {
 			var raw []json.RawMessage
 			if err := json.Unmarshal(message.Raw, &raw); err != nil {
 				return asaka.AssistantReply{}, err
@@ -105,4 +105,38 @@ func (m Model) Respond(ctx context.Context, req asaka.AssistantRequest) (asaka.A
 	}
 	reply.Text = strings.Join(texts, "\n")
 	return reply, nil
+}
+
+// rawToolCallsMatch preserves opaque thinking blocks only when the replay's tool
+// identities agree with the transcript validated by the assistant turn handler.
+func rawToolCallsMatch(message asaka.AssistantMessage) bool {
+	if len(message.Raw) == 0 {
+		return false
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if json.Unmarshal(message.Raw, &blocks) != nil {
+		return false
+	}
+	calls := map[string]string{}
+	for _, call := range message.ToolCalls {
+		if _, exists := calls[call.ID]; exists {
+			return false
+		}
+		calls[call.ID] = call.Name
+	}
+	for _, block := range blocks {
+		if block.Type != "tool_use" {
+			continue
+		}
+		name, exists := calls[block.ID]
+		if !exists || name != block.Name {
+			return false
+		}
+		delete(calls, block.ID)
+	}
+	return len(calls) == 0
 }

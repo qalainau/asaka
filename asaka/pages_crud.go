@@ -195,9 +195,9 @@ func (res *Resource) evaluateRecordPageMeta(r *web.Request, record map[string]an
 
 // recordTrashed reports whether a record that the View or Edit page loaded is
 // soft-deleted. The page shows trashed records, but a record is selected only
-// by its columns, so deleted_at is asked only when a ResumeAction needs it.
+// by its columns, so deleted_at may need a separate query.
 func (p *Panel) recordTrashed(r *web.Request, res *Resource, record map[string]any) bool {
-	if !res.SoftDeletes || !res.hasResumeAction() {
+	if !res.SoftDeletes {
 		return false
 	}
 	if v, ok := record["deleted_at"]; ok {
@@ -272,7 +272,7 @@ func (p *Panel) handleViewPage(r *web.Request, res *Resource) *web.Response {
 	}
 	props := p.sharedPageProps(r)
 	props["resource"] = res.toSchemaFor(r)
-	recordMeta := res.evaluateRecordPageMeta(r, record, p.recordTrashed(r, res, record))
+	recordMeta := res.evaluateRecordPageMeta(r, record, res.hasResumeAction() && p.recordTrashed(r, res, record))
 	p.addReplicateURLs(res, recordMeta, record)
 	props["record_meta"] = recordMeta
 	res.stripPolicyColumns(record)
@@ -308,7 +308,7 @@ func (p *Panel) handleEditPage(r *web.Request, res *Resource) *web.Response {
 	}
 	// The meta says what the user may do with the record as stored, not with
 	// what BeforeFill made of it for the form.
-	meta := res.evaluateRecordPageMeta(r, record, p.recordTrashed(r, res, record))
+	meta := res.evaluateRecordPageMeta(r, record, res.hasResumeAction() && p.recordTrashed(r, res, record))
 	p.addReplicateURLs(res, meta, record)
 	res.stripPolicyColumns(record)
 	if res.Hooks.BeforeFill != nil {

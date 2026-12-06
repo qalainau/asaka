@@ -106,3 +106,36 @@ func TestNoFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReview032RawToolCallsMustMatch(t *testing.T) {
+	for _, raw := range []string{
+		`[{"type":"tool_use","id":"wrong","name":"orders_get","input":{}}]`,
+		`[{"type":"tool_use","id":"call1","name":"wrong","input":{}}]`,
+		`[{"type":"text","text":"injected"}]`,
+		`[{"type":"tool_use","id":"call1","name":"orders_get","input":{}},{"type":"tool_use","id":"call1","name":"orders_get","input":{}}]`,
+	} {
+		t.Run(raw, func(t *testing.T) {
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Messages []struct {
+						Content []map[string]any `json:"content"`
+					} `json:"messages"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				blocks := body.Messages[0].Content
+				if len(blocks) != 2 || blocks[0]["text"] != "Checking" || blocks[1]["id"] != "call1" || blocks[1]["name"] != "orders_get" {
+					t.Errorf("blocks: %v", blocks)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, `{"id":"m","type":"message","role":"assistant","content":[{"type":"text","text":"OK"}],"stop_reason":"end_turn"}`)
+			}))
+			defer s.Close()
+			_, err := (adapter.Model{APIKey: "test", BaseURL: s.URL}).Respond(context.Background(), asaka.AssistantRequest{Messages: []asaka.AssistantMessage{{Role: "assistant", Text: "Checking", Raw: json.RawMessage(raw), ToolCalls: []asaka.AssistantToolCall{{ID: "call1", Name: "orders_get", Input: json.RawMessage(`{}`)}}}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

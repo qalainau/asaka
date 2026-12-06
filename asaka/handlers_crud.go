@@ -656,6 +656,13 @@ func (p *Panel) handleResumeAction(r *web.Request, res *Resource, action *Action
 		return web.Abort(http.StatusForbidden)
 	}
 
+	if action.Disabled != nil && action.Disabled(record) {
+		if isAPI(r) {
+			return apiErrorResponse(403)
+		}
+		return web.Abort(http.StatusForbidden)
+	}
+
 	notice := func(status, msg string, n *Notification) *web.Response {
 		if isAPI(r) {
 			code := 200
@@ -681,6 +688,11 @@ func (p *Panel) handleResumeAction(r *web.Request, res *Resource, action *Action
 		return notice("not_waiting", msg, Notify(msg).Warning())
 	}
 	// Reread immediately before resuming: waiting checks may consult external stores.
+	// Do not wrap this check and Resume in a row-locking transaction: workflow.Resume
+	// defers delivery with db.AfterCommit, so the workflow store is called only after
+	// the row lock is released. A synchronous workflow can also update this record.
+	// Keep the immediate check; atomic record validation and workflow delivery would
+	// require framework/store support rather than a transaction around Resume.
 	if isAPI(r) && body.Versions != nil {
 		current, err := p.fetchRecordByID(r, res, id, false)
 		if err != nil {

@@ -1,0 +1,57 @@
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+const source = readFileSync(new URL('../../stubs/components/AssistantChat.tsx', import.meta.url), 'utf8');
+const urlBody = source.slice(source.indexOf('function safeURL('), source.indexOf('\nconst neutral'))
+    .replace('url?: string', 'url').replace(': string | undefined', '');
+const safeURL = new Function('window', `${urlBody}; return safeURL;`)({ location: { origin: 'https://admin.example' } });
+
+test('links accept only local paths, including after browser URL normalization', () => {
+    for (const value of ['https://evil.example', 'https://admin.example/path', '//evil.example', '/\\evil.example', '/\t/evil.example', 'javascript:alert(1)', 'orders/1']) {
+        assert.equal(safeURL(value), undefined, value);
+    }
+    assert.equal(new URL(safeURL('/admin/docs/1'), 'https://admin.example').pathname, '/admin/docs/1');
+});
+
+const confirmBody = source.slice(source.indexOf('    const confirm = async'), source.indexOf('    const event ='))
+    .replace('key: string, display: Display', 'key, display').replace(/ as Failure/g, '').replace(/ as Item/g, '');
+function harness(request) {
+    const tokens = { current: new Map([['0:0', 'token']]) };
+    const cards = [];
+    const failures = [];
+    const confirm = new Function('tokens', 'locked', 'setBusy', 'setFailure', 'setCard', 'setItems', 'request', 'alive', 'failed', 'withoutTokens', 'config', 'setCardFailures',
+        `${confirmBody}; return confirm;`)(tokens, {current: false}, () => {}, () => {}, (...args) => cards.push(args), () => {}, request, {current: true}, () => {}, x => x, {confirm_endpoint: '/confirm'}, update => {
+            failures.push(typeof update === 'function' ? update({}) : update);
+        });
+    return { tokens, cards, failures, confirm };
+}
+test('confirmation retains its token while pending and consumes it on 200', async () => {
+    let resolve;
+    const h = harness(() => new Promise(done => { resolve = done; }));
+    const pending = h.confirm('0:0', {});
+    assert.equal(h.tokens.current.get('0:0'), 'token');
+    resolve({item: {role: 'event', ok: true}});
+    await pending;
+    assert.equal(h.tokens.current.has('0:0'), false);
+    assert.equal(h.cards.at(-1)[1], 'done');
+});
+for (const error of [{status: 429}, new TypeError('network failed')]) {
+    test(`confirmation can be retried after ${error.status ?? 'network error'}`, async () => {
+        const h = harness(async () => {throw error;});
+        await h.confirm('0:0', {});
+        assert.equal(h.tokens.current.get('0:0'), 'token');
+        assert.equal(h.cards.at(-1)[1], undefined);
+        assert.ok(h.failures.some(value => value['0:0']), 'error belongs to its card');
+    });
+}
+test('confirmation labels include the explicit row id', () => {
+    assert.match(source, /#\$\{valueText\(row\.id\)\}/);
+});
+test('confirmation posts large ids using the lossless input JSON', async () => {
+    let posted;
+    const h = harness(async (_, body) => {posted = body; return {item: {role: 'event', ok: true}};});
+    await h.confirm('0:0', {input: {ids: [9007199254740992]}, input_json: '{"ids":[9007199254740993]}'});
+    assert.equal(typeof posted, 'string');
+    assert.ok(posted.includes('"ids":[9007199254740993]'));
+});

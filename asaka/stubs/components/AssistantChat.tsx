@@ -25,6 +25,7 @@ type Display = {
     action_label?: string;
     confirm_text?: string;
     input?: Record<string, unknown>;
+    input_json?: string;
     confirmation?: string;
     ok?: boolean;
     message?: string;
@@ -104,10 +105,10 @@ function withoutTokens<T>(value: T): T {
 }
 
 function safeURL(url?: string): string | undefined {
-    if (!url) return undefined;
+    if (!url?.startsWith('/') || url.startsWith('//')) return undefined;
     try {
         const parsed = new URL(url, window.location.origin);
-        return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : undefined;
+        return parsed.origin === window.location.origin ? parsed.href : undefined;
     } catch {
         return undefined;
     }
@@ -146,6 +147,7 @@ function Chat({
     const [message, setMessage] = useState('');
     const [busy, setBusy] = useState(false);
     const [failure, setFailure] = useState<Failure | null>(null);
+    const [cardFailures, setCardFailures] = useState<Record<string, Failure>>({});
     const locked = useRef(false);
     const alive = useRef(true);
     const tokens = useRef(new Map<string, string>());
@@ -175,6 +177,7 @@ function Chat({
     const newChat = () => {
         if (locked.current) return;
         tokens.current.clear();
+        setCardFailures({});
         setItems([]);
         setFailure(null);
         setMessage('');
@@ -184,7 +187,7 @@ function Chat({
         const response = await fetch(endpoint, {
             method: 'POST',
             headers: asakaHeaders(),
-            body: JSON.stringify(body),
+            body: typeof body === 'string' ? body : JSON.stringify(body),
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw { status: response.status, message: data.message };
@@ -248,8 +251,8 @@ function Chat({
     const confirm = async (key: string, display: Display, cancel = false) => {
         const token = tokens.current.get(key);
         if (locked.current || !token || display.state) return;
-        tokens.current.delete(key);
         if (cancel) {
+            tokens.current.delete(key);
             setCard(key, 'cancelled');
             setItems((current) => [
                 ...current,
@@ -265,21 +268,34 @@ function Chat({
         locked.current = true;
         setBusy(true);
         setFailure(null);
+        setCardFailures((current) => {
+            const next = { ...current };
+            delete next[key];
+            return next;
+        });
         setCard(key, 'running');
         try {
-            const data = await request(config.confirm_endpoint, {
-                tool: display.tool,
-                input: display.input,
-                confirmation: token,
-            });
+            // Keep numeric IDs out of a JS parse/stringify round trip.
+            const body = JSON.stringify({ tool: display.tool, confirmation: token });
+            const data = await request(config.confirm_endpoint,
+                `${body.slice(0, -1)},"input":${display.input_json ?? JSON.stringify(display.input ?? {})}}`,
+            );
+            tokens.current.delete(key);
             if (data.item?.role !== 'event') throw new Error('Invalid confirmation response');
             if (!alive.current) return;
             setCard(key, data.item.ok ? 'done' : 'failed');
             setItems((current) => [...current, withoutTokens(data.item as Item)]);
         } catch (error) {
             if (alive.current) {
-                setCard(key, 'failed');
-                failed(error);
+                const e = error as Failure;
+                setCard(key, undefined);
+                setCardFailures((current) => ({
+                    ...current,
+                    [key]: {
+                        status: e?.status ?? 0,
+                        message: typeof e?.message === 'string' ? e.message : undefined,
+                    },
+                }));
             }
         } finally {
             locked.current = false;
@@ -398,7 +414,7 @@ function Chat({
                     </div>
                     <div>
                         <dt className="inline font-medium">{t('asaka.assistant.target')}: </dt>
-                        <dd className="inline">{(d.rows ?? []).map((row) => valueText(row.label ?? row.id)).join(', ')}</dd>
+                        <dd className="inline">{(d.rows ?? []).map((row) => `${valueText(row.label ?? row.id)} #${valueText(row.id)}`).join(', ')}</dd>
                     </div>
                     {data && typeof data === 'object'
                         ? Object.entries(data).map(([name, value]) => (
@@ -409,6 +425,12 @@ function Chat({
                           ))
                         : null}
                 </dl>
+                {cardFailures[key] && (
+                    <p role="alert" className="mt-2 text-rose-700 dark:text-rose-300">
+                        {t(cardFailures[key].status === 429 ? 'asaka.assistant.limit' : 'asaka.assistant.error')}
+                        {cardFailures[key].message && <span className="block whitespace-pre-wrap">{cardFailures[key].message}</span>}
+                    </p>
+                )}
                 {d.confirm_text && <p className="mt-2 whitespace-pre-wrap">{d.confirm_text}</p>}
                 {available || (d.state === 'running' && busy) ? (
                     <div className="mt-3 flex flex-wrap gap-2">

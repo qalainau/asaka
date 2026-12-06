@@ -1,6 +1,7 @@
 package asaka
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -153,6 +154,17 @@ func (p *Panel) assistantError(configs ...*config.Config) error {
 	if !published {
 		return fmt.Errorf("asaka: WithAssistant requires at least one API resource")
 	}
+	for _, cfg := range configs {
+		stores := []string{cfg.Cache.Store}
+		if cfg.Cache.Store == "failover" {
+			stores = cfg.Cache.FailoverStores
+		}
+		for _, store := range stores {
+			if store == "discard" {
+				return fmt.Errorf("asaka: WithAssistant requires a counting cache store; CACHE_STORE discard cannot enforce assistant limits")
+			}
+		}
+	}
 	return p.toolError(configs...)
 }
 func (p *Panel) assistantProps() map[string]any {
@@ -160,7 +172,7 @@ func (p *Panel) assistantProps() map[string]any {
 }
 func (p *Panel) apiActions(r *web.Request, res *Resource, record map[string]any) []string {
 	names := []string{}
-	if !res.Policy.AllowsView(r) || !res.Policy.AllowsUpdate(r) || !res.Policy.AllowsUpdateRecord(r, record) {
+	if !res.Policy.AllowsView(r) || !res.Policy.AllowsUpdate(r) || !res.Policy.AllowsUpdateRecord(r, record) || p.recordTrashed(r, res, record) {
 		return names
 	}
 	shown := make(map[string]any, len(record))
@@ -168,7 +180,7 @@ func (p *Panel) apiActions(r *web.Request, res *Resource, record map[string]any)
 		shown[k] = v
 	}
 	res.stripPolicyColumns(shown)
-	for _, a := range res.RowActions {
+	for _, a := range append(append([]Action{}, res.RowActions...), res.BulkActions...) {
 		if !a.API || a.Visible != nil && !a.Visible(shown) || a.Authorize != nil && !a.Authorize(r, shown) || a.Disabled != nil && a.Disabled(shown) {
 			continue
 		}
@@ -295,7 +307,12 @@ func (p *Panel) assistantBody(r *web.Request, dest any) *web.Response {
 	if len(b) > 512<<10 {
 		return web.JSON(map[string]any{"error": "too_large", "message": p.tr(r).T("assistantTooLarge")}).WithStatus(413)
 	}
-	if err != nil || json.Unmarshal(b, dest) != nil {
+	decoder := json.NewDecoder(bytes.NewReader(b))
+	decoder.UseNumber()
+	if err != nil || decoder.Decode(dest) != nil {
+		return apiErrorResponse(422)
+	}
+	if decoder.Decode(new(any)) != io.EOF {
 		return apiErrorResponse(422)
 	}
 	return nil
@@ -306,11 +323,15 @@ func (p *Panel) assistantLimit(r *web.Request, turn bool) *web.Response {
 	if identity == "" {
 		identity = r.IP()
 	}
+	bucket := "minute:"
+	if !turn {
+		bucket = "confirm:"
+	}
 	limits := []struct {
 		key   string
 		max   int
 		until time.Time
-	}{{"minute:" + identity, p.assistant.PerMinute, now.Truncate(time.Minute).Add(time.Minute)}}
+	}{{bucket + identity, p.assistant.PerMinute, now.Truncate(time.Minute).Add(time.Minute)}}
 	if turn && p.assistant.PerDay > 0 {
 		limits = append(limits, struct {
 			key   string
@@ -352,7 +373,7 @@ func (p *Panel) handleAssistant(r *web.Request) *web.Response {
 	if response := p.assistantLimit(r, true); response != nil {
 		return response
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Minute)
 	defer cancel()
 	r = r.WithContext(ctx)
 	m := p.assistantTools(r)
@@ -380,9 +401,16 @@ func (p *Panel) handleAssistant(r *web.Request) *web.Response {
 	items := []assistantItem{{Role: "user", Text: body.Message}}
 	messages = append(messages, AssistantMessage{Role: "user", Text: body.Message})
 	for step := 0; step < p.assistant.MaxSteps; step++ {
-		reply, err := p.assistant.Model.Respond(ctx, AssistantRequest{System: system, Messages: messages, Tools: tools})
+		modelCtx, modelCancel := context.WithTimeout(ctx, 60*time.Second)
+		reply, err := p.assistant.Model.Respond(modelCtx, AssistantRequest{System: system, Messages: messages, Tools: tools})
+		modelCancel()
 		if err != nil {
 			return web.JSON(map[string]any{"error": "model_error", "message": p.tr(r).T("assistantModelError")}).WithStatus(502)
+		}
+		for i := range reply.ToolCalls {
+			if len(bytes.TrimSpace(reply.ToolCalls[i].Input)) == 0 {
+				reply.ToolCalls[i].Input = json.RawMessage(`{}`)
+			}
 		}
 		items = append(items, assistantItem{Role: "assistant", Text: reply.Text, ToolCalls: reply.ToolCalls, Raw: reply.Raw})
 		messages = append(messages, AssistantMessage{Role: "assistant", Text: reply.Text, ToolCalls: reply.ToolCalls, Raw: reply.Raw})
@@ -440,13 +468,17 @@ func assistantContent(result *mcp.CallToolResult) string {
 func assistantOutput(result *mcp.CallToolResult) map[string]any {
 	b, _ := json.Marshal(result.StructuredContent)
 	out := map[string]any{}
-	_ = json.Unmarshal(b, &out)
+	decoder := json.NewDecoder(bytes.NewReader(b))
+	decoder.UseNumber()
+	_ = decoder.Decode(&out)
 	return out
 }
 func (p *Panel) assistantDisplay(r *web.Request, b assistantBinding, input json.RawMessage, result *mcp.CallToolResult) any {
 	output := assistantOutput(result)
 	args := map[string]any{}
-	_ = json.Unmarshal(input, &args)
+	decoder := json.NewDecoder(bytes.NewReader(input))
+	decoder.UseNumber()
+	_ = decoder.Decode(&args)
 	if result.IsError {
 		return map[string]any{"kind": "result", "ok": false, "message": p.assistantResultMessage(r, b, result)}
 	}
@@ -456,10 +488,11 @@ func (p *Panel) assistantDisplay(r *web.Request, b assistantBinding, input json.
 		if rs, ok := output["rows"].([]any); ok {
 			for _, v := range rs {
 				row, _ := v.(map[string]any)
-				rows = append(rows, map[string]any{"id": row["id"], "label": row["label"]})
+				rows = append(rows, map[string]any{"id": fmt.Sprint(row["id"]), "label": row["label"]})
 			}
 		}
-		return map[string]any{"kind": "confirm", "tool": b.tool.Name, "resource": b.res.Slug, "action": b.action.Name, "action_label": p.tr(r).L(b.action.Label), "confirm_text": p.tr(r).L(b.action.ConfirmMessage), "input": args, "rows": rows, "confirmation": token, "expires_at": output["expires_at"]}
+		inputJSON, _ := json.Marshal(args)
+		return map[string]any{"kind": "confirm", "tool": b.tool.Name, "resource": b.res.Slug, "action": b.action.Name, "action_label": p.tr(r).L(b.action.Label), "confirm_text": p.tr(r).L(b.action.ConfirmMessage), "input": args, "input_json": string(inputJSON), "rows": rows, "confirmation": token, "expires_at": output["expires_at"]}
 	}
 	if b.action != nil {
 		return map[string]any{"kind": "result", "ok": true, "message": p.assistantResultMessage(r, b, result)}

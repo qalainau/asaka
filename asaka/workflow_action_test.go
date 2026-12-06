@@ -588,3 +588,15 @@ func TestPackageRefusesAResumeActionThatIsNotARowAction(t *testing.T) {
 		t.Fatalf("New returned %v, want an error that names the resource and BulkActions", err)
 	}
 }
+
+func TestResumeActionDisabledLeavesWorkflowWaiting(t *testing.T) {
+	e := wfSetup(t, func(p *asaka.Panel) {
+		p.Resources[0].RowActions[0] = p.Resources[0].RowActions[0].WithDisabled(func(map[string]any) bool { return true })
+	})
+	item := e.seed(t, "disabled")
+	workflowtest.Start(e.client, testApproval{ItemID: item.ID})
+	e.http("1").PostJSON("/admin/wf-items/actions/approve", map[string]any{"ids": []int64{item.ID}}).AssertForbidden()
+	if !e.waiting(item.ID) {
+		t.Fatal("disabled action resumed the workflow")
+	}
+}
