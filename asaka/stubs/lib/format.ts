@@ -117,7 +117,7 @@ export function makeFormatter(lang: string): Formatter {
     // language knows (and which does not turn around a number in a right-to-left line).
     // A short symbol that the language already uses for another currency ("¥" is the yuan in
     // Chinese) would make two currencies look the same, so it is not used there.
-    const symbolOfAnother = (loc: string, currency: string, short: string): boolean =>
+    const symbolOfAnother = (loc: string | undefined, currency: string, short: string): boolean =>
         ['USD', 'JPY', 'CNY', 'GBP', 'EUR', 'CAD', 'AUD', 'HKD', 'EGP'].some((other) => {
             if (other === currency.toUpperCase()) return false;
             try {
