@@ -60,7 +60,9 @@ func apiClient(t *testing.T, mutate ...func(*asaka.Panel)) *laraveltest.Client {
 	for _, m := range mutate {
 		m(p)
 	}
-	return laraveltest.New(t, laravel.Options{Drivers: []db.Driver{sqlite.Driver}, Packages: []laravel.Package{asaka.Package(p)}, Middleware: func(m *laravel.Middleware, _ *config.Config) { m.Web.Append(inertia.Middleware{Version: func(*web.Request) string { return "test" }}) }}, laraveltest.Env(map[string]string{"DATABASE_URL": dsn, "APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}))
+	return laraveltest.New(t, laravel.Options{Drivers: []db.Driver{sqlite.Driver}, Packages: []laravel.Package{asaka.Package(p)}, Middleware: func(m *laravel.Middleware, _ *config.Config) {
+		m.Web.Append(inertia.Middleware{Version: func(*web.Request) string { return "test" }})
+	}}, laraveltest.Env(map[string]string{"DATABASE_URL": dsn, "APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}))
 }
 
 func TestAPIExposureAndGuard(t *testing.T) {
@@ -140,7 +142,7 @@ func TestAPIStartupRequiresGuard(t *testing.T) {
 
 func TestAPIPanelOff(t *testing.T) {
 	p := asaka.New("Off", "/admin").WithoutAuth().Register(&asaka.Resource{Slug: "docs", Table: "rs_docs", API: true})
-	c := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{asaka.Package(p)}})
+	c := laraveltest.New(t, laravel.Options{Drivers: []db.Driver{sqlite.Driver}, Packages: []laravel.Package{asaka.Package(p)}}, laraveltest.Env(map[string]string{"DATABASE_URL": "sqlite::memory:"}))
 	c.Get("/api/admin/docs").AssertStatus(404)
 	c.PostJSON("/api/admin/docs/actions/touch", nil).AssertStatus(404)
 }
@@ -285,14 +287,14 @@ func TestAPIHeaderAction(t *testing.T) {
 
 func TestAPICookieDoesNotAuthenticate(t *testing.T) {
 	p := asaka.New("Session", "/session").WithoutAuth().WithAPI(asaka.APIConfig{Guard: auth.Via(func(*web.Request) (*AcUser, error) { return nil, nil })}).Register(&asaka.Resource{Slug: "docs", Table: "rs_docs", API: true})
-	c := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{asaka.Package(p)}, Middleware: func(m *laravel.Middleware, _ *config.Config) { m.Web.Append(auth.Session[AcUser]{}) }, Routes: laravel.Routes{Web: func(route *routing.Router, _ *config.Config) {
+	c := laraveltest.New(t, laravel.Options{Drivers: []db.Driver{sqlite.Driver}, Packages: []laravel.Package{asaka.Package(p)}, Middleware: func(m *laravel.Middleware, _ *config.Config) { m.Web.Append(auth.Session[AcUser]{}) }, Routes: laravel.Routes{Web: func(route *routing.Router, _ *config.Config) {
 		route.Get("/login-test", func(r *web.Request) *web.Response {
 			if err := auth.Login(r, &AcUser{ID: 1, Password: "test-password"}, false); err != nil {
 				return web.Fail(err)
 			}
 			return web.JSON(map[string]any{"user": auth.ID(r)})
 		})
-	}}}, laraveltest.Env(map[string]string{"APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}))
+	}}}, laraveltest.Env(map[string]string{"APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}), laraveltest.Env(map[string]string{"DATABASE_URL": "sqlite::memory:"}))
 	c.Get("/login-test").AssertStatus(200).AssertSee(`"user":"1"`)
 	c.Get("/api/session/docs").AssertStatus(401).AssertHeaderContains("Content-Type", "application/json")
 	c.PostJSON("/api/session/docs/actions/nope", nil).AssertStatus(401)
@@ -455,9 +457,9 @@ func TestAPIReviewRunErrorLogged(t *testing.T) {
 
 func TestAPIReviewRejectSessionMiddleware(t *testing.T) {
 	p := asaka.New("Session", "/session").WithoutAuth().WithAPI(asaka.APIConfig{Guard: auth.Via(func(*web.Request) (*RsUser, error) { t.Error("guard ran with session"); return &RsUser{ID: 1}, nil })})
-	c := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{asaka.Package(p)}, Middleware: func(m *laravel.Middleware, _ *config.Config) {
+	c := laraveltest.New(t, laravel.Options{Drivers: []db.Driver{sqlite.Driver}, Packages: []laravel.Package{asaka.Package(p)}, Middleware: func(m *laravel.Middleware, _ *config.Config) {
 		m.API.Append(middleware.StartSession{Store: session.NewMemoryStore(time.Hour)})
-	}}, laraveltest.Env(map[string]string{"SESSION_DRIVER": "memory", "APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}))
+	}}, laraveltest.Env(map[string]string{"SESSION_DRIVER": "memory", "APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}), laraveltest.Env(map[string]string{"DATABASE_URL": "sqlite::memory:"}))
 	c.WithToken("test").Get("/api/session/").AssertStatus(403).AssertSee("stateless").AssertHeaderContains("Content-Type", "application/json")
 }
 
