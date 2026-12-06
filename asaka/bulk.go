@@ -158,13 +158,14 @@ func bulkJSONKey(key any) any {
 
 // bulkEntry is one selected record while a bulk run goes on.
 type bulkEntry struct {
-	key     any    // nil for an id that is not a key of the Resource
-	raw     string // what the body said
-	trashed bool   // soft deleted already (read only when the run asked for trashed rows)
-	rec     map[string]any
-	status  BulkStatus // empty while the record has not been decided
-	reason  string
-	code    string
+	key       any    // nil for an id that is not a key of the Resource
+	raw       string // what the body said
+	hideLabel bool
+	trashed   bool // soft deleted already (read only when the run asked for trashed rows)
+	rec       map[string]any
+	status    BulkStatus // empty while the record has not been decided
+	reason    string
+	code      string
 }
 
 func (e *bulkEntry) pending() bool { return e.status == "" }
@@ -181,6 +182,9 @@ func (e *bulkEntry) id() any {
 }
 
 func (res *Resource) bulkLabel(e *bulkEntry) string {
+	if e.hideLabel {
+		return ""
+	}
 	if e.rec != nil {
 		for _, c := range res.Columns {
 			if v, ok := e.rec[c.Name]; ok && v != nil {
@@ -436,6 +440,15 @@ func (b *bulkRun) refuse(allow func(*web.Request, map[string]any) bool) {
 			e.set(BulkRejected, "", msg)
 		} else {
 			e.set(BulkRejected, "forbidden", reasonForbidden)
+		}
+	}
+}
+
+// hideUnviewableLabels keeps UI execution permissions independent of viewing.
+func (b *bulkRun) hideUnviewableLabels() {
+	for _, e := range b.entries {
+		if e.rec != nil {
+			e.hideLabel = !b.res.Policy.AllowsViewRecord(b.r, e.rec)
 		}
 	}
 }
@@ -762,10 +775,11 @@ func (p *Panel) handleBulkDelete(r *web.Request, res *Resource) *web.Response {
 
 	run := &bulkRun{p: p, r: r, res: res, label: "Delete", kind: "delete", entries: entries, allOrNothing: true, requestID: body.RequestID}
 	// The rows are always read first (500 at a time): what is missing or deleted already is skipped, never counted as done.
-	perRecord := res.Policy.CanDeleteRecord != nil
+	perRecord := res.Policy.CanDeleteRecord != nil || res.Policy.CanViewRecord != nil
 	if err := p.loadBulkRecords(r, res, entries, res.SoftDeletes, perRecord); err != nil {
 		return web.Fail(err)
 	}
+	run.hideUnviewableLabels()
 	run.refuse(res.Policy.AllowsDeleteRecord)
 	if run.stopIfRefused() {
 		return run.finish("")
@@ -883,8 +897,9 @@ func (p *Panel) runBulkAction(r *web.Request, res *Resource, action *Action, ent
 			return web.Fail(err)
 		}
 		// Running an action changes the records, so the user needs the update of each one.
+		run.hideUnviewableLabels()
 		for _, e := range entries {
-			if e.rec != nil && !res.Policy.AllowsViewRecord(r, e.rec) {
+			if isAPI(r) && e.rec != nil && e.hideLabel {
 				e.set(BulkSkipped, "not_found", reasonNotFound)
 				e.rec = nil
 			}

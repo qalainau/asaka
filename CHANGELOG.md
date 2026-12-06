@@ -16,6 +16,15 @@ All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in
 - Resolves multi-tenant context from `X-Asaka-Tenant` checked against `ListTenants`, defaulting to the user's first authorized tenant.
 - Enforces the same policies, `Scope`, per-row authorization checks, and `VisibleFor` rules as the panel, omitting hidden and password fields, fields with non-empty `HiddenOn`, and columns with `ToggledHiddenByDefault`.
 - Unmarked resources and actions return `404`, and direct CRUD write endpoints are not exposed.
+- API requests also run the panel gate after stateless authentication. Shared gates must use `auth.Check` / `auth.User`; session-reading gate panics are logged and return generic `403` JSON.
+- Failed request-guard authentication is limited separately to 60 attempts/minute/IP/panel prefix. The guard runs first, so valid credentials remain usable on shared IPs. Internal guard errors are logged and return generic `500` JSON without counting as failed authentication. Configure `m.Proxies` behind a reverse proxy.
+- Startup rejects legacy `WithAuth` combined with `WithAPI`; use `WithAccounts` or `WithAuthGuard` and a stateless API guard.
+- A field with any non-empty `HiddenOn`, such as `.MakeHiddenOn("edit")`, is omitted from API output even if its column appears in the UI list.
+
+### Fixed
+
+- UI bulk actions retain their existing update/delete permission behavior and blank labels for unviewable rows, including refused bulk deletes. API actions continue to skip unviewable rows as `not_found`; restore/force-delete permission checks are unchanged.
+- Only API lists answer `422` for invalid `page`: `must be a number` for non-numbers and `at most 1000000` above the cap. UI lists fall back to page 1 for non-numbers and clamp large pages to 1000000 (or use page 1 on parse overflow).
 
 ## [v0.29.0] - 2026-12-06
 

@@ -820,6 +820,9 @@ panel := asaka.New("Admin", "/admin").
 - `APIConfig.Guard` is required and must be a stateless request guard supplied by your application (for example `auth.Via(apitokens.User)`). The guard returns a user pointer or `nil`; Asaka does not issue or store API tokens.
 - `APIConfig.Prefix` is optional and relative to `/api`. It defaults to the panel prefix (`/admin` -> `/api/admin`).
 - `APIConfig.PerMinute` sets the per-user rate limit (defaults to `60` requests/minute/user).
+- Failed request-guard authentication has a separate limit of 60 failed attempts per minute per IP and panel prefix. The guard runs first: successful authentication is never blocked by this limit. Only failed authentication is counted; further failures return `429` after the allowance is exhausted. Internal guard errors are logged and return generic `500` JSON without consuming the allowance.
+- Behind a reverse proxy, configure the framework's `m.Proxies` so `r.IP()` resolves the client IP through trusted proxies.
+- Legacy `WithAuth` cannot be combined with `WithAPI`; startup returns an error. Use `WithAccounts` or `WithAuthGuard` for the panel and supply a separate stateless API guard.
 
 ### Endpoints
 
@@ -859,8 +862,10 @@ curl -X POST \
 ### Auth, Tenancy, and Visibility
 
 - **Stateless auth only:** API routes run without session or CSRF middleware. Browser cookies alone do not authenticate requests.
+- **Panel gate:** After request authentication, the API also runs `WithAuthGuard` and the `WithAccounts` verification check. Write shared gates with `auth.Check(r)` / `auth.User[User](r)`, using the application's user type. Reading `r.Session()` panics on these stateless requests; Asaka logs the gate panic and returns generic `403` JSON without a redirect or panic details. A gate denial also returns generic `403` JSON.
 - **Tenancy:** When panel tenancy is enabled, pass an optional `X-Asaka-Tenant` header. Asaka checks membership against the authenticated user's tenants and defaults to the user's first tenant when the header is omitted.
 - **Authorization and field filtering:** Resource policies, query scopes, per-record checks, and `VisibleFor` are enforced. Hidden fields, `password` fields, fields with non-empty `HiddenOn`, and columns with `ToggledHiddenByDefault` are excluded from responses and filters.
+  For example, `asaka.TextInput("internal_note", "Internal note").MakeHiddenOn("edit")` is omitted from API output even when its column appears in the UI list.
 
 ### Data Format and Errors
 
@@ -871,12 +876,15 @@ Common error status codes:
 - `401` — Unauthenticated request (missing or rejected token).
 - `403` — Policy denial, invalid or unauthorized tenant, or unavailable header action.
 - `404` — Unknown resource, record, or action not enabled with `.WithAPI()`.
-- `422` — Validation failure with per-field `errors`.
-- `429` — Rate limit exceeded (`APIConfig.PerMinute`, default `60`/min/user).
+- `422` — Validation failure with per-field `errors`. Only the API rejects invalid `page` values: non-numbers report `must be a number`, and values above 1000000 report `at most 1000000`. The UI falls back to page 1 for non-numbers and clamps large pages to 1000000 (or uses page 1 on parse overflow).
+- `429` — Per-user rate limit exceeded (`APIConfig.PerMinute`, default `60`/min/user), or the separate per-IP failed-guard limit exceeded.
+- `500` — Internal request-guard error (logged; generic JSON without error details).
 
 ### Actions and Typed Input
 
 API actions return the v0.24 bulk-banner JSON structure: summary counts (`done`, `rejected`, `failed`, `skipped`) plus per-record `entries` containing `status`, `reason`, and `code`. API action responses never emit flash messages, toasts, or redirects.
+
+API actions skip rows denied by `CanViewRecord` as `not_found`, like nonexistent rows. UI bulk actions retain their existing update/delete permission checks and can execute when `CanViewRecord` denies viewing. Result labels for unviewable rows are blank, including bulk-delete refusals; existing restore/force-delete permission checks are unchanged.
 
 Only synchronous regular executable actions can be exposed via `.WithAPI()` (HTTP `200`; v0.30 has no queued-action `202` response or status URL). Queued actions, workflow `ResumeAction`, and replicate links/actions are not exposed.
 

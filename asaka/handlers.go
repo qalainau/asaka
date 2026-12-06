@@ -165,8 +165,17 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	sortCol := r.URL.Query().Get("sort")
 	sortDir := strings.ToLower(r.URL.Query().Get("dir"))
 	page, pageErr := strconv.Atoi(r.URL.Query().Get("page"))
-	if page > 1_000_000 || pageErr != nil && r.URL.Query().Get("page") != "" {
-		return web.JSON(map[string]any{"errors": map[string]string{"page": "Page must be at most 1000000."}}).WithStatus(422)
+	if pageErr != nil && r.URL.Query().Get("page") != "" {
+		if isAPI(r) {
+			return web.JSON(map[string]any{"errors": map[string]string{"page": "Page must be a number."}}).WithStatus(422)
+		}
+		page = 1
+	}
+	if page > 1_000_000 {
+		if isAPI(r) {
+			return web.JSON(map[string]any{"errors": map[string]string{"page": "Page must be at most 1000000."}}).WithStatus(422)
+		}
+		page = 1_000_000
 	}
 	if page < 1 {
 		page = 1

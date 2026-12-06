@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -92,6 +93,9 @@ func (p *Panel) apiError() error {
 	if p.api == nil {
 		return nil
 	}
+	if p.Auth != nil && p.Auth.Enabled {
+		return fmt.Errorf("asaka: panel %q: WithAuth is not supported with WithAPI; use WithAccounts or WithAuthGuard and a stateless API guard", p.Prefix)
+	}
 	if p.api.Guard == nil {
 		return fmt.Errorf("asaka: panel %q: WithAPI requires a stateless request guard (auth.Via)", p.Prefix)
 	}
@@ -125,10 +129,6 @@ func (m apiGuardMiddleware) Handle(r *web.Request, next web.Next) *web.Response 
 	if r.HasSession() {
 		return web.JSON(map[string]any{"message": "Asaka API requires stateless requests; remove session middleware."}).WithStatus(403)
 	}
-	key := "asaka:api:guard:" + m.p.Prefix + ":" + r.IP()
-	if _, err := rate.Check(r, key, rate.PerMinute(60)); err != nil {
-		return apiErrorResponse(429)
-	}
 	authenticated := false
 	response := m.p.api.Guard.Handle(r, func(r *web.Request) *web.Response {
 		if auth.ID(r) == "" {
@@ -138,12 +138,28 @@ func (m apiGuardMiddleware) Handle(r *web.Request, next web.Next) *web.Response 
 		return next(r)
 	})
 	if !authenticated {
+		if response != nil && (response.Status >= 500 || response.Cause() != nil && !errors.Is(response.Cause(), auth.ErrUnauthenticated)) {
+			slog.ErrorContext(r, "asaka: API request guard failed", "panel", m.p.Prefix, "error", response.Cause())
+			return apiErrorResponse(500)
+		}
+		key := "asaka:api:guard:" + m.p.Prefix + ":" + r.IP()
 		if _, err := rate.Attempt(r, key, rate.PerMinute(60)); err != nil {
-			return apiErrorResponse(429)
+			return apiErrorResponse(429).WithHeader("Retry-After", "1")
 		}
 		return apiErrorResponse(401)
 	}
 	return response
+}
+
+// apiPanelGate denies access if a UI gate depends on the absent session.
+func (p *Panel) apiPanelGate(r *web.Request) (allowed bool) {
+	defer func() {
+		if v := recover(); v != nil {
+			slog.ErrorContext(r, "asaka: API panel gate panicked", "panel", p.Prefix, "panic", v)
+			allowed = false
+		}
+	}()
+	return p.Guard == nil || p.Guard(r) == nil
 }
 
 type apiTenantMiddleware struct{ p *Panel }
@@ -154,7 +170,7 @@ func (m apiTenantMiddleware) Handle(r *web.Request, next web.Next) *web.Response
 	}
 	r = r.WithContext(context.WithValue(r.Context(), apiRequestKey{}, &apiRequestState{rows: map[string]apiRowValues{}}))
 	p := m.p
-	if p.Guard != nil && p.Guard(r) != nil {
+	if !p.apiPanelGate(r) {
 		return apiErrorResponse(403)
 	}
 	if p.accounts != nil {
@@ -163,9 +179,6 @@ func (m apiTenantMiddleware) Handle(r *web.Request, next web.Next) *web.Response
 		if p.accounts.guard(r, true) != nil {
 			return apiErrorResponse(403)
 		}
-	}
-	if p.Auth != nil && p.Auth.Enabled && (!r.HasSession() || p.CurrentUser(r) == nil) {
-		return apiErrorResponse(403)
 	}
 	if p.Tenancy != nil {
 		if p.Tenancy.ListTenants == nil {
