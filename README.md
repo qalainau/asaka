@@ -69,6 +69,7 @@ Running anything beyond the smoke-tested features on MySQL or SQLite is at your 
 - **Zero-External-Daemon Stack**: Real-time **SSE Notifications** (`EventSource`, no polling/Redis required), **Native PDF 1.4 Export** (table reports & single-record sheets with optional TrueType CJK/UTF-8 embedding, no Chromium/wkhtmltopdf), column-mapped async CSV imports (`SAVEPOINT`s), built-in Auth/Profile, opt-in RBAC, per-record Policy, Multi-Panel, and Multi-Tenancy UI.
 - **Declarative Schema & All 20 Form Fields**: Familiar declarative model if you know Filament — CRUD tables, dedicated Create/View (Infolists)/Edit pages, Action Modals & Slide-Overs, Soft Deletes, Relation Managers, Clusters, all 20 form fields (`Builder`, `Repeater`, `FileUpload`, `RichEditor`, `MarkdownEditor`, `CodeEditor`, `CustomField`, etc.), and server-driven `live()` reactivity.
 - **Global-Ready RTL & Custom i18n**: First-class RTL layout (`Panel.WithRTL(true)` + header LTR/RTL toggle), built-in `en` / `ja` / `ar` dictionaries, and server-side translation overrides.
+- **AI assistant in the panel**: Inline resource chats and an optional launcher use the panel's API-enabled resources and actions, with human confirmation for protected actions.
 - **Drop-in React Extensibility**: Register any custom React field (`registerAsakaField`) or dashboard widget (`registerAsakaWidget`) in 10 lines without touching Asaka core.
 
 ## Defining a Resource
@@ -886,7 +887,7 @@ API actions return the v0.24 bulk-banner JSON structure: summary counts (`done`,
 
 API actions skip rows denied by `CanViewRecord` as `not_found`, like nonexistent rows. UI bulk actions retain their existing update/delete permission checks and can execute when `CanViewRecord` denies viewing. Result labels for unviewable rows are blank, including bulk-delete refusals; existing restore/force-delete permission checks are unchanged.
 
-Only synchronous regular executable actions can be exposed via `.WithAPI()` (HTTP `200`; v0.30 has no queued-action `202` response or status URL). Queued actions, workflow `ResumeAction`, and replicate links/actions are not exposed.
+Regular API actions execute synchronously (`200`; v0.30 has no queued-action `202` response or status URL). Workflow `ResumeAction` actions can also be exposed with `.WithAPI()`; replicate links/actions are not exposed.
 
 To share typed, validated form input between UI and API actions, wrap an action with `asaka.ActionInput[T]`. `ActionInput` requires a `Form` (checked at package startup). Field values are decoded into `T` using standard `json` struct tags; undecodable values return `422` with field errors:
 
@@ -987,3 +988,24 @@ Confirmation is an agent-safety step, not a security boundary: the same bearer t
 - Successful tool calls return API-shaped `structuredContent` paired with a short text `content` summary.
 - Domain, validation, authorization, `stale`, and confirmation errors return a tool result with `isError: true`.
 - Calling an unknown tool returns a JSON-RPC protocol error.
+
+## AI assistant in the panel (v0.32+)
+
+Add `WithAssistant` to enable an assistant for the panel. Put `asaka.Assistant` in a form for an inline chat, or `asaka.AssistantEntry` in an infolist; `Launcher: true` adds a panel-wide launcher. The assistant uses the same tools as MCP for resources and actions marked `API: true`. It does not require `WithAPI`.
+
+```go
+panel := asaka.New("Admin", "/admin").
+	WithAssistant(asaka.AssistantConfig{Model: anthropic.Model{}, Launcher: true}).
+	Register(&asaka.Resource{
+		Slug: "orders", Label: "Orders", SingularLabel: "Order", API: true,
+		InfolistSchema: asaka.Infolist(asaka.AssistantEntry("Ask about this order").Node()),
+	})
+```
+
+For a `RequiresConfirmation` action, the assistant shows a review card and waits for a person to confirm or cancel in the UI. The confirmation token stays in browser memory until the confirm request; model-supplied `confirmation` values are stripped and cannot authorize execution.
+
+Assistant requests are limited to 10 per minute by default, with an optional `PerDay` limit and a default maximum of 8 model/tool steps per turn. Each model call times out after 60 seconds and a turn after 4 minutes; request bodies are capped at 512 KiB. The transcript is held by the browser and submitted with each turn. Use a shared atomic cache store for limits; startup rejects the `discard` store. Startup also requires a model and at least one `API: true` resource.
+
+Implement `asaka.AssistantModel` to use another provider. Its `Respond(context.Context, asaka.AssistantRequest) (asaka.AssistantReply, error)` method receives system instructions, the transcript, and available tools, then returns text and/or tool calls. `asaka/anthropic.Model` uses the official Anthropic Go SDK, defaults to `claude-opus-5-5`, and enables server-side refusal fallback unless `NoFallback` is set. Set `ANTHROPIC_API_KEY` for this adapter.
+
+`ResumeAction` can be published with `.WithAPI()` for API/MCP use. API `get` includes eligible actions in `_actions`; this metadata is excluded from `_version`, omitted for trashed records, and includes eligible single-record bulk actions. The API `describe` endpoint reports `resume: true`. API resume statuses are `done`, `not_waiting`, `already_decided`, and `stale`. `Disabled` is honored. The stale check rereads the row immediately before resume, without a row lock because workflow resume is applied after commit.

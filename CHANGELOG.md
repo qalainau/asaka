@@ -2,6 +2,28 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.32.0] - 2026-12-07
+
+### Added
+
+- Per-panel AI assistant via `Panel.WithAssistant(AssistantConfig{Model, Title, Instructions, Launcher, PerMinute, PerDay, MaxSteps})`, with `asaka.Assistant(label)` form nodes and `asaka.AssistantEntry(label)` infolist entries for inline chats, plus an optional panel-wide launcher. The browser holds and resubmits the transcript; assistant tool calls use the same MCP tools, so resources and actions marked `API: true` are available without enabling `WithAPI`.
+- `AssistantModel` interface for custom providers and `asaka/anthropic.Model`, an adapter for the official Anthropic Go SDK. Its default model is `claude-opus-5-5`; server-side refusal fallback is enabled by default and can be disabled with `NoFallback`.
+- Assistant endpoints `POST {prefix}/assistant` and `POST {prefix}/assistant/confirm`, with read/table/confirmation/result display cards. Model calls have a 60-second timeout, each turn a 4-minute timeout, and request bodies are limited to 512 KiB. Defaults are 10 turns per minute and 8 model/tool steps; `PerDay` is disabled unless set.
+- API-enabled `ResumeAction` over REST API and MCP. API `get` exposes eligible actions in `_actions`, which is excluded from `_version`; trashed records have no actions, and eligible single-record bulk actions are included. The API `describe` endpoint marks these actions with `resume: true`.
+
+### Security
+
+- Assistant confirmation is performed by a person in the UI. Confirmation tokens stay in browser memory for the confirmation request and are removed from persisted/browser transcripts; tokens supplied by the model are stripped and cannot confirm an action. Assistant limits require a shared atomic cache store, and startup refuses `CACHE_STORE=discard`. `WithAssistant` startup also requires a model and at least one API resource.
+- ResumeAction confirmation follows the API/MCP action confirmation flow. Its stale check rereads the record immediately before resume, not under a row lock, because workflow resume is applied after commit.
+
+### Fixed
+
+- MCP implementation version now reports `0.32.0`.
+
+### Changed
+
+- ResumeAction API responses report `done`, `not_waiting`, `already_decided`, or `stale`; `Disabled` is honored. Resume actions accept one record, and eligible API/MCP `get` results advertise them in `_actions` without changing `_version`.
+
 ## [v0.31.0] - 2026-12-06
 
 ### Added
