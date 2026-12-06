@@ -29,8 +29,12 @@ export function useAccountSubmit(url: string, method = 'POST') {
                 setErrors(data.errors ?? { _form: failureText });
                 return;
             }
-            if (res.redirected) { router.visit(res.url); return; }
             const data = await res.json().catch(() => ({}));
+            if (data.redirect) {
+                if (url.endsWith('/login') || url.endsWith('/register') || url.endsWith('/logout')) window.location.assign(data.redirect);
+                else router.visit(data.redirect);
+                return;
+            }
             if (data.status) setStatus(data.status);
             else router.visit(fallback);
         } catch { setErrors({ _form: failureText }); }
@@ -39,9 +43,9 @@ export function useAccountSubmit(url: string, method = 'POST') {
     return { errors, status, loading, formRef, submit };
 }
 
-export default function AccountForm({ panel, title, description, endpoint, fields = [], initial = {}, remember = false, children, submitLabel, hideSubmit = false }: {
+export default function AccountForm({ panel, title, description, endpoint, fields = [], initial = {}, remember = false, children, flash, submitLabel, hideSubmit = false }: {
     panel: PanelMeta; title: string; description?: string; endpoint: string; fields?: Field[];
-    initial?: Record<string, unknown>; remember?: boolean; children?: React.ReactNode; submitLabel?: string; hideSubmit?: boolean;
+    initial?: Record<string, unknown>; flash?: string | null; remember?: boolean; children?: React.ReactNode; submitLabel?: string; hideSubmit?: boolean;
 }) {
     const { t } = usePanelI18n(panel);
     const { errors, status, loading, formRef, submit } = useAccountSubmit(`${panel.prefix}${endpoint}`);
@@ -54,6 +58,7 @@ export default function AccountForm({ panel, title, description, endpoint, field
                 <h1 className="text-xl font-bold text-slate-900 dark:text-white">{t(title)}</h1>
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{description ? t(description) : panel.title}</p>
             </div>
+            {flash && <p role="status" className="mb-4 text-sm text-slate-600 dark:text-slate-300">{flash}</p>}
             <form ref={formRef} className="space-y-4" onSubmit={e => { e.preventDefault(); void submit(values, panel.prefix, t('accountRequestFailed')); }}>
                 {errors._form && <p role="alert" tabIndex={-1} className="text-sm text-rose-600">{errors._form}</p>}
                 {fields.map(field => <div key={field.name}>

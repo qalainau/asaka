@@ -30,6 +30,7 @@ var (
 // udPanel is a panel whose guard lets in only the requests that carry X-User.
 func udPanel(dialect asaka.Dialect, prefix, disk string) *asaka.Panel {
 	return pkPanel(dialect, prefix, func(p *asaka.Panel) {
+		p.Resources[0].Fields = append(p.Resources[0].Fields, asaka.FileUploadInput("photo", "Photo"))
 		p.Guard = func(r *web.Request) *web.Response {
 			if r.Header.Get("X-User") == "" {
 				return web.Abort(http.StatusUnauthorized)

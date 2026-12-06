@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
@@ -123,7 +125,7 @@ func (p *Panel) CurrentUser(r *web.Request) *AuthUser {
 
 func (p *Panel) handleLoginPage(r *web.Request) *web.Response {
 	if p.CurrentUser(r) != nil {
-		return web.Redirect(p.Prefix)
+		return accountRedirect(r, p.Prefix)
 	}
 	return inertia.Render("Admin/Auth/Login", inertia.Props{
 		"panel":               p.panelMeta(r),
@@ -136,9 +138,9 @@ func (p *Panel) handleLoginSubmit(r *web.Request) *web.Response {
 	if p.Auth == nil || !p.Auth.Enabled {
 		return web.Abort(http.StatusNotFound)
 	}
-	payload, err := readJSONBody(r)
+	payload, err := readAccountBody(r)
 	if err != nil {
-		return web.Fail(err)
+		return p.accountBodyError(r)
 	}
 	email := strings.TrimSpace(fmt.Sprintf("%v", payload["email"]))
 	password := fmt.Sprintf("%v", payload["password"])
@@ -146,8 +148,24 @@ func (p *Panel) handleLoginSubmit(r *web.Request) *web.Response {
 		return web.JSON(map[string]any{"errors": map[string]string{"email": p.tr(r).T("authRequired")}}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
-	if res := p.accountThrottle(r, "login", email, true); res != nil {
+	keys := []string{p.accountRateKey(r, "login", email), "asaka:" + p.Prefix + ":login-ip|" + r.IP()}
+	if res := p.accountLimit(r, keys[0], 5); res != nil {
 		return res
+	}
+	if res := p.accountLimit(r, keys[1], 20); res != nil {
+		return res
+	}
+	// Count known database users before checking their password, including aliases
+	// that compare equal under the database collation.
+	if p.Auth.Authenticate == nil {
+		var id int64
+		q := fmt.Sprintf(`SELECT "id" FROM %s WHERE LOWER(%s) = LOWER($1) LIMIT 1`, quoteIdent(p.Auth.table()), quoteIdent(p.Auth.emailCol()))
+		if err := db.From(r).QueryRowContext(r, q, email).Scan(&id); err == nil {
+			keys = append(keys, "asaka:"+p.Prefix+":login-user|"+strconv.FormatInt(id, 10))
+			if res := p.accountLimit(r, keys[2], 5); res != nil {
+				return res
+			}
+		}
 	}
 	var user *AuthUser
 	if p.Auth.Authenticate != nil {
@@ -155,20 +173,26 @@ func (p *Panel) handleLoginSubmit(r *web.Request) *web.Response {
 	} else {
 		user, err = p.defaultAuthenticate(r, email, password)
 	}
-	if err != nil || user == nil {
-		if hitErr := rate.Hit(r, p.accountRateKey(r, "login", email), rate.PerMinute(5)); hitErr != nil {
-			return web.Fail(hitErr)
+	// A custom authenticator may return an identity without using AuthConfig.Table.
+	if user != nil && len(keys) == 2 {
+		keys = append(keys, "asaka:"+p.Prefix+":login-user|"+strconv.FormatInt(user.ID, 10))
+		if res := p.accountLimit(r, keys[2], 5); res != nil {
+			return res
 		}
+	}
+	if err != nil || user == nil {
 		return web.JSON(map[string]any{"errors": map[string]string{"email": p.tr(r).T("authInvalid")}}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
-	if err := rate.Clear(r, p.accountRateKey(r, "login", email)); err != nil {
-		return web.Fail(err)
+	for _, key := range keys {
+		if err := rate.Clear(r, key); err != nil {
+			return web.Fail(err)
+		}
 	}
 	r.Session().Regenerate()
 	r.Session().Put(p.authSessionKey(), user.ID)
 	Notify(p.tr(r).T("authWelcome", "name", user.Name)).Success().Send(r)
-	return web.Redirect(p.Prefix)
+	return accountRedirect(r, p.Prefix)
 }
 
 func (p *Panel) defaultAuthenticate(r *web.Request, email, password string) (*AuthUser, error) {
@@ -190,9 +214,10 @@ func (p *Panel) defaultAuthenticate(r *web.Request, email, password string) (*Au
 
 func (p *Panel) handleLogout(r *web.Request) *web.Response {
 	if r.Session() != nil {
-		r.Session().Invalidate()
+		r.Session().Forget(p.authSessionKey(), p.tenantSessionKey())
+		r.Session().Regenerate()
 	}
-	return web.Redirect(p.Prefix + "/login")
+	return accountRedirect(r, p.Prefix+"/login")
 }
 
 func (p *Panel) handleRegisterPage(r *web.Request) *web.Response {
@@ -200,7 +225,7 @@ func (p *Panel) handleRegisterPage(r *web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)
 	}
 	if p.CurrentUser(r) != nil {
-		return web.Redirect(p.Prefix)
+		return accountRedirect(r, p.Prefix)
 	}
 	return inertia.Render("Admin/Auth/Register", inertia.Props{
 		"panel": p.panelMeta(r),
@@ -212,11 +237,11 @@ func (p *Panel) handleRegisterSubmit(r *web.Request) *web.Response {
 	if p.Auth == nil || !p.Auth.Enabled || !p.Auth.EnableRegistration {
 		return web.Abort(http.StatusNotFound)
 	}
-	payload, err := readJSONBody(r)
+	payload, err := readAccountBody(r)
 	if err != nil {
-		return web.Fail(err)
+		return p.accountBodyError(r)
 	}
-	if res := p.accountThrottle(r, "register", "", false); res != nil {
+	if res := p.accountThrottle(r, "register", ""); res != nil {
 		return res
 	}
 	name := strings.TrimSpace(fmt.Sprintf("%v", payload["name"]))
@@ -235,6 +260,12 @@ func (p *Panel) handleRegisterSubmit(r *web.Request) *web.Response {
 	}
 	if len(password) > 72 {
 		errs["password"] = p.tr(r).T("authPasswordLength")
+	}
+	if utf8.RuneCountInString(name) > 255 {
+		errs["name"] = p.tr(r).T("authNameLength")
+	}
+	if utf8.RuneCountInString(email) > 255 {
+		errs["email"] = p.tr(r).T("authEmailLength")
 	}
 	if len(errs) > 0 {
 		return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
@@ -262,13 +293,13 @@ func (p *Panel) handleRegisterSubmit(r *web.Request) *web.Response {
 	r.Session().Regenerate()
 	r.Session().Put(p.authSessionKey(), uid)
 	Notify(p.tr(r).T("authCreated", "title", p.Title)).Success().Send(r)
-	return web.Redirect(p.Prefix)
+	return accountRedirect(r, p.Prefix)
 }
 
 func (p *Panel) handleProfilePage(r *web.Request) *web.Response {
 	user := p.CurrentUser(r)
 	if user == nil {
-		return web.Redirect(p.Prefix + "/login")
+		return accountRedirect(r, p.Prefix+"/login")
 	}
 	props := p.sharedPageProps(r)
 	props["user"] = user
@@ -304,6 +335,12 @@ func validateProfilePayloadIn(t translator, payload map[string]any) (name, email
 	if len(password) > 72 {
 		errs["password"] = t.T("authPasswordLength")
 	}
+	if utf8.RuneCountInString(name) > 255 {
+		errs["name"] = t.T("authNameLength")
+	}
+	if utf8.RuneCountInString(email) > 255 {
+		errs["email"] = t.T("authEmailLength")
+	}
 	return name, email, password, errs
 }
 
@@ -312,12 +349,15 @@ func (p *Panel) handleProfileUpdate(r *web.Request) *web.Response {
 	if user == nil {
 		return web.Abort(http.StatusUnauthorized)
 	}
-	payload, err := readJSONBody(r)
+	payload, err := readAccountBody(r)
 	if err != nil {
-		return web.Fail(err)
+		return p.accountBodyError(r)
 	}
 	name, email, password, errs := validateProfilePayloadIn(p.tr(r), payload)
-	if email != user.Email || password != "" {
+	if !strings.EqualFold(email, user.Email) || password != "" {
+		if res := p.accountLimit(r, "asaka:"+p.Prefix+":profile|"+strconv.FormatInt(user.ID, 10), 5); res != nil {
+			return res
+		}
 		current := payloadText(payload, "current_password")
 		verified, verifyErr := func() (*AuthUser, error) {
 			if p.Auth.Authenticate != nil {
@@ -365,5 +405,5 @@ func (p *Panel) handleProfileUpdate(r *web.Request) *web.Response {
 
 	Notify(p.tr(r).T("authProfileUpdated")).Success().Send(r)
 	r.Session().Flash("flash", p.tr(r).T("authProfileUpdated"))
-	return web.Redirect(p.Prefix + "/profile")
+	return accountRedirect(r, p.Prefix+"/profile")
 }

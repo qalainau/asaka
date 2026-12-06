@@ -22,6 +22,16 @@ All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in
 
 ### Changed
 
+- JSON account and tenant form submissions return a redirect URL with status 200, preventing fetch from replaying POST/PUT requests; browser forms keep HTTP redirects. Unverified JSON logins succeed before browser navigation to the verification notice.
+- Login throttling now reserves attempts atomically and adds limits per IP and found user ID. Profile current-password checks are throttled per user.
+- Login, reset, and profile email checks are case-insensitive, including addresses stored with capitals. Profile updates reject duplicate emails with validation errors and only clear verification when the model has that column.
+- Registration callback errors are logged and returned as generic validation errors unless they are `*web.InputError`. Verification mail failure after saving shows a translated notice while keeping the save. Account input has length limits and malformed bodies return 422.
+- Tenant creation and membership checks share a database transaction; callbacks must use their supplied context. The empty-tenant page includes logout when available.
+- Legacy `WithAuth` logout preserves other panels' sessions and tenant choices. With `WithAuthGuard`, the logout button is shown only when `WithLogoutURL` is supplied.
+- Profile display respects configured name/email columns. A second `WithAccounts` panel in one package is refused at startup because reset and verification route names are shared.
+- Panels without file-upload fields are exempt from shared upload guard-order and disk-matching checks. A public uploading panel may precede a guarded panel without uploads; shared downloads still use the first panel's guard.
+
+
 - Deprecated legacy `WithAuth` in favor of `WithAccounts` (legacy `WithAuth` continues to work).
 - Mounted account routes after application web routes via `asaka.Package(panel)` so existing `login`, `password.reset`, `verification.notice`, and `verification.verify` route names are preserved.
 - Updated tenant switching to navigate to the current resource's list view.

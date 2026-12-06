@@ -381,6 +381,17 @@ export default function AdminLayout({
     const itemHref = (item: NavItemDef) =>
         item.kind === 'page' ? `${panel.prefix}/pages/${item.slug}` : `${panel.prefix}/${item.slug}`;
 
+    const logout = async () => {
+        if (!panel.logout_url) return;
+        if (!panel.auth_enabled) { router.post(panel.logout_url); return; }
+        try {
+            const res = await fetch(panel.logout_url, { method: 'POST', headers: asakaHeaders(true) });
+            if (!res.ok) { setTenantError(t('accountRequestFailed')); return; }
+            const data = await res.json();
+            window.location.assign(data.redirect ?? `${panel.prefix}/login`);
+        } catch { setTenantError(t('accountRequestFailed')); }
+    };
+
     const switchTenant = async (tenantId: string) => {
         setTenantError('');
         try {
@@ -388,7 +399,8 @@ export default function AdminLayout({
                 method: 'POST', headers: asakaHeaders(true), body: JSON.stringify({ tenant_id: tenantId }),
             });
             if (!res.ok) { setTenantError(t('accountRequestFailed')); return; }
-            router.visit(res.redirected ? res.url : panel.prefix);
+            const data = await res.json();
+            router.visit(data.redirect ?? panel.prefix);
         } catch { setTenantError(t('accountRequestFailed')); }
     };
 
@@ -531,7 +543,7 @@ export default function AdminLayout({
                     </Link>
                     {panel.logout_url && <button
                         type="button"
-                        onClick={() => router.post(panel.logout_url!)}
+                        onClick={() => { void logout(); }}
                         className="rounded p-1.5 text-slate-400 hover:bg-slate-200 hover:text-rose-600 dark:hover:bg-slate-700"
                         title={t('signOut')}
                     >
@@ -556,7 +568,7 @@ export default function AdminLayout({
                     </div>
                 )
             )}
-            {!panel.user && panel.logout_url && <button type="button" onClick={() => router.post(panel.logout_url!)} className="mt-2 flex items-center gap-2 text-xs text-slate-500 hover:text-rose-600">
+            {!panel.user && panel.logout_url && <button type="button" onClick={() => { void logout(); }} className="mt-2 flex items-center gap-2 text-xs text-slate-500 hover:text-rose-600">
                 <LogOut className="h-3.5 w-3.5" />{t('signOut')}
             </button>}
         </div>

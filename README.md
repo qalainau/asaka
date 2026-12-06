@@ -113,7 +113,7 @@ func OrdersResource() *asaka.Resource {
 
 ## Accounts: sign in, reset, verify, profile
 
-`asaka.WithAccounts` wires panel authentication, password reset, email verification, and profile management onto Laravel for Go's `auth.Session[U]` web middleware. If matching `auth.Session[U]` middleware is not registered, startup stops immediately.
+`asaka.WithAccounts` wires panel authentication, password reset, email verification, and profile management onto Laravel for Go's `auth.Session[U]` web middleware. If matching `auth.Session[U]` middleware is not registered, startup stops immediately. Only one `WithAccounts` panel is supported per `asaka.Package`: a second is refused at startup because password-reset and verification route names are shared.
 
 ```go
 // Register auth.Session[models.User] in your application's web middleware.
@@ -131,9 +131,21 @@ asaka.WithAccounts[models.User](panel, asaka.Accounts[models.User]{
 pkg := asaka.Package(panel)
 ```
 
+`Register` should return a `*web.InputError` for application validation, for example:
+
+```go
+return nil, &web.InputError{Fields: validation.Errors{
+    {Field: "email", Messages: []string{"This email is already registered."}},
+}}
+```
+
+Other callback errors are logged and returned as a generic `422` without database details. Registration validation can disclose whether an email is registered. Names and emails allow up to 255 Unicode characters; passwords allow 8–72 bytes. Login and reset match stored email addresses case-insensitively. Configured user providers still decide who may authenticate. When changing `EmailColumn`, configure the auth provider to use the same login column (for `auth.ModelUsers`, set `Username`).
+
+JSON form submissions receive a `200` response containing `{"redirect":"/target"}` on navigation; fetch callers must navigate to it with a browser GET. Browser form submissions keep HTTP redirects. Login reserves attempts atomically for email + IP (5/minute), IP (20/minute), and a found user ID (5/minute); successful login clears those counters. Current-password checks are limited to 5/minute per user. If a verification email fails after registration or profile save, the save succeeds and a translated notice asks the user to resend it.
+
 ### User model and authorization
 
-- Your user model must follow the framework fields `ID`, `Name`, `Email`, `Password`, `RememberToken`, and `EmailVerifiedAt`, and implement `MailAddress() mail.Address`.
+- Your user model must follow the framework fields `ID`, `Email`, `Password`, and `RememberToken`, and implement `MailAddress() mail.Address`. Profile display and updates use `NameColumn`/`EmailColumn` (default `name`/`email`). `EmailVerifiedAt` is optional unless email verification is enabled; models without that column skip verification on profile changes.
 - Works alongside `ModelPolicy` for resource authorization.
 - With `RequireVerifiedEmail: true`, unverified users are redirected to this panel's verification notice (JSON requests receive `403 Forbidden`). Unauthenticated guests are redirected to login with the intended URL preserved (JSON requests receive `401 Unauthorized`).
 
@@ -161,6 +173,7 @@ Registration routes are mounted only when `Accounts.Register` (`func(context.Con
 
 ### Tenancy
 
+- `CreateTenant` and the following `ListTenants` membership check run in one database transaction when the application has a database. Database-free callbacks remain supported. Both callbacks must use the context passed to them for database operations; an unlisted tenant or callback error rolls back the creation. External side effects cannot be rolled back.
 - `TenantConfig.CanCreate` (`func(*web.Request) bool`) is optional; leaving it `nil` preserves allowing creation whenever `CreateTenant` is supplied.
 - Tenant names must be 1–100 Unicode characters.
 - A newly created tenant must be returned by `ListTenants` before it can be selected; otherwise selection returns `403`.
@@ -258,7 +271,7 @@ The file is stored at `asaka/uploads/<name>` on that disk. **The URL does not ch
 | A bucket whose `TemporaryURL` fails | Streamed by the app, images and PDF too | There is nothing to redirect to |
 | A file that is not on the disk, or a disk that cannot say (S3 `403` without `ListBucket`) | Looked for in `public/uploads/asaka` | Files uploaded before the switch |
 
-- **One disk per app.** Panels share one uploads route, and the first panel serves it. Every panel that sets `WithUploadDisk` must name the first panel's disk, or `asaka.Package` refuses to start. With `Mount` nothing checks this: use the same upload disk on every panel you mount.
+- **One disk per app.** Panels share one uploads route, and the first panel serves it with its own guard and disk. Every later panel with a file-upload field must use the same disk and cannot be guarded if a preceding panel is public. Panels without file-upload fields (including nested forms) are exempt from both checks. With `Mount` nothing checks this: use the same upload disk on every panel that uploads.
 - **The disk must be private.** A public local disk (`Public: true`, such as the default `public`) serves its files at its mount with no guard and no signature, so `asaka.Package` refuses it. Use `local` or a disk of your own with `Public: false`.
 - `asaka.Package` also refuses a disk name that `config.Filesystems.Disks` does not have. With `Mount` there is no config to check, so the first upload or download fails with an error that names `WithUploadDisk`.
 - The route takes a form of up to 21 MiB (a file is at most 20 MB, so Asaka's own size check answers `422`); a bigger one gets `413` from the framework, and the upload field shows "the file is too large".

@@ -1,10 +1,11 @@
-import { router } from '@inertiajs/react';
 import type { PanelMeta } from '@/components/AdminLayout';
 import { usePanelI18n } from '@/lib/i18n';
-import AccountForm from './AccountForm';
-export default function VerifyEmail({ panel }: { panel: PanelMeta }) {
+import AccountForm, { useAccountSubmit } from './AccountForm';
+export default function VerifyEmail({ panel, flash }: { panel: PanelMeta; flash?: string | null }) {
     const { t } = usePanelI18n(panel);
-    return <AccountForm panel={panel} title="verifyEmail" description="verifyEmailHelp" submitLabel="resendVerification" endpoint="/email/verification-notification">
-        {panel.logout_url && <button type="button" onClick={() => router.post(panel.logout_url!)} className="mt-5 text-sm text-cyan-600">{t('signOut')}</button>}
+    const { errors, loading, submit } = useAccountSubmit(panel.logout_url ?? `${panel.prefix}/logout`);
+    return <AccountForm panel={panel} flash={flash} title="verifyEmail" description="verifyEmailHelp" submitLabel="resendVerification" endpoint="/email/verification-notification">
+        {panel.logout_url && <button type="button" disabled={loading} onClick={() => { void submit({}, `${panel.prefix}/login`, t('accountRequestFailed')); }} className="mt-5 text-sm text-cyan-600">{t('signOut')}</button>}
+        {errors._form && <p role="alert" className="mt-2 text-sm text-rose-600">{errors._form}</p>}
     </AccountForm>;
 }

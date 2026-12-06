@@ -98,6 +98,7 @@ func (a *asakaPackage) validate() error {
 	var errs []error
 	prefixes := map[string]bool{}
 	public := ""
+	accountsPanel := ""
 	first := a.panels[0]
 	if first == nil {
 		first = &Panel{}
@@ -106,6 +107,12 @@ func (a *asakaPackage) validate() error {
 		if p == nil {
 			errs = append(errs, fmt.Errorf("asaka: panel %d passed to Package is nil", i+1))
 			continue
+		}
+		if p.accounts != nil {
+			if accountsPanel != "" {
+				errs = append(errs, fmt.Errorf("asaka: only one WithAccounts panel is supported: %q and %q share password reset and verification route names", accountsPanel, p.Prefix))
+			}
+			accountsPanel = p.Prefix
 		}
 		if prefixes[p.Prefix] {
 			errs = append(errs, fmt.Errorf("asaka: two panels share the prefix %q; give each panel a Prefix of its own", p.Prefix))
@@ -117,7 +124,7 @@ func (a *asakaPackage) validate() error {
 			if public == "" {
 				public = p.Prefix
 			}
-		} else if public != "" {
+		} else if public != "" && p.usesUploads() {
 			errs = append(errs, fmt.Errorf("asaka: panel %q is public (WithoutAuth) and listed before the guarded panel %q: list guarded panels first: the shared uploads route uses the first panel's guard", public, p.Prefix))
 			public = ""
 		}
@@ -148,7 +155,7 @@ func (a *asakaPackage) validate() error {
 		if err := p.systemPagesError(); err != nil {
 			errs = append(errs, err)
 		}
-		if p.uploadDisk != "" && p.uploadDisk != first.uploadDisk {
+		if p.usesUploads() && p.uploadDisk != first.uploadDisk {
 			errs = append(errs, fmt.Errorf("asaka: panel %q has WithUploadDisk(%q) but the first panel %q has %q: the uploads route is shared and the first panel serves it, so give both the same disk", p.Prefix, p.uploadDisk, first.Prefix, first.uploadDisk))
 		}
 	}
@@ -246,4 +253,62 @@ func (d *doctorCommand) Run(ctx context.Context, c *console.Console) error {
 		return fmt.Errorf("asaka:doctor found %d schema error(s)", errCount)
 	}
 	return nil
+}
+
+// Only file_upload fields post to the uploads endpoint. Inspect nested forms too.
+func (p *Panel) usesUploads() bool {
+	var fields func([]Field) bool
+	fields = func(fs []Field) bool {
+		for _, f := range fs {
+			if f.Type == "file_upload" || fields(f.SubFields) {
+				return true
+			}
+			for _, block := range f.Blocks {
+				if fields(block.Fields) {
+					return true
+				}
+			}
+			var nested []Field
+			collectSchemaFields(f.CreateOptionForm, &nested)
+			if fields(nested) {
+				return true
+			}
+		}
+		return false
+	}
+	actions := func(as []Action) bool {
+		for _, action := range as {
+			var fs []Field
+			collectSchemaFields(action.Form, &fs)
+			if fields(fs) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, res := range p.Resources {
+		if res == nil {
+			continue
+		}
+		if fields(res.EffectiveFields()) || actions(res.HeaderActions) || actions(res.RowActions) || actions(res.BulkActions) {
+			return true
+		}
+		for _, rel := range res.Relations {
+			if fields(rel.EffectiveFields()) || fields(rel.PivotFields) {
+				return true
+			}
+		}
+	}
+	for _, page := range p.Pages {
+		if page == nil {
+			continue
+		}
+		var fs []Field
+		collectSchemaFields(page.FormSchema, &fs)
+		if fields(fs) || actions(page.HeaderActions) {
+			return true
+		}
+	}
+
+	return false
 }

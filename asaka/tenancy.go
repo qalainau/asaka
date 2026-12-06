@@ -3,13 +3,15 @@ package asaka
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"go.laravel.com/inertia"
 	"net/http"
 	"net/url"
 	"strings"
 	"unicode/utf8"
 
+	"go.laravel.com/db"
+	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 )
 
@@ -22,9 +24,10 @@ type TenantOption struct {
 
 // TenantConfig configures Filament-style Multi-Tenancy UI (Tenant Switcher + optional Tenant creation).
 type TenantConfig struct {
-	CanCreate    func(*web.Request) bool
-	Label        string // e.g. "Workspace", "Team", "Organization"
-	ListTenants  func(ctx context.Context) ([]TenantOption, error)
+	CanCreate   func(*web.Request) bool
+	Label       string // e.g. "Workspace", "Team", "Organization"
+	ListTenants func(ctx context.Context) ([]TenantOption, error)
+	// CreateTenant must use ctx for database writes so a failed membership check rolls them back.
 	CreateTenant func(ctx context.Context, name string) (*TenantOption, error)
 }
 
@@ -131,7 +134,7 @@ func (p *Panel) handleTenantSwitch(r *web.Request) *web.Response {
 		r.Session().Put(p.tenantSessionKey(), body.TenantID)
 	}
 	Notify(p.tr(r).T("tenantSwitched")).Info().Send(r)
-	return web.Redirect(p.tenantListURL(r))
+	return accountRedirect(r, p.tenantListURL(r))
 }
 
 func (p *Panel) handleTenantCreate(r *web.Request) *web.Response {
@@ -148,34 +151,49 @@ func (p *Panel) handleTenantCreate(r *web.Request) *web.Response {
 	if n := utf8.RuneCountInString(body.Name); n < 1 || n > 100 {
 		return accountError("name", p.tr(r).T("tenantNameLength"), 422)
 	}
-	tenant, err := p.Tenancy.CreateTenant(r, body.Name)
-	if err != nil {
-		return web.Fail(err)
+	var tenant *TenantOption
+	refused := errors.New("asaka: created tenant is not listed")
+	create := func(ctx context.Context) error {
+		var err error
+		tenant, err = p.Tenancy.CreateTenant(ctx, body.Name)
+		if err != nil {
+			return err
+		}
+		if tenant == nil || tenant.ID == "" {
+			return refused
+		}
+		if p.Tenancy.ListTenants != nil {
+			list, err := p.Tenancy.ListTenants(ctx)
+			if err != nil {
+				return err
+			}
+			for _, t := range list {
+				if t.ID == tenant.ID {
+					return nil
+				}
+			}
+			return refused
+		}
+		return nil
 	}
-	if tenant == nil || tenant.ID == "" {
+	var err error
+	if conn := db.From(r); conn == nil || conn.Pool() == nil {
+		// Non-database callbacks remain usable in applications without a database.
+		err = create(r)
+	} else {
+		err = db.Transaction(r, create)
+	}
+	if errors.Is(err, refused) {
 		return web.Abort(http.StatusForbidden)
 	}
-	if p.Tenancy.ListTenants != nil {
-		list, err := p.Tenancy.ListTenants(r)
-		if err != nil {
-			return web.Fail(err)
-		}
-		allowed := false
-		for _, t := range list {
-			if t.ID == tenant.ID {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
-			return web.Abort(http.StatusForbidden)
-		}
+	if err != nil {
+		return web.Fail(err)
 	}
 	if tenant != nil && r.Session() != nil {
 		r.Session().Put(p.tenantSessionKey(), tenant.ID)
 	}
 	Notify(p.tr(r).T("tenantCreated", "name", body.Name)).Success().Send(r)
-	return web.Redirect(p.Prefix)
+	return accountRedirect(r, p.Prefix)
 }
 
 func (p *Panel) canCreateTenant(r *web.Request) bool {
@@ -187,7 +205,7 @@ func (p *Panel) handleTenantPage(r *web.Request) *web.Response {
 		return web.Fail(c.listErr)
 	}
 	if len(c.list) > 0 {
-		return web.Redirect(p.Prefix)
+		return accountRedirect(r, p.Prefix)
 	}
 	return inertia.Render("Admin/Auth/Tenant", inertia.Props{"panel": p.panelMeta(r)})
 }

@@ -557,7 +557,11 @@ func TestPackageListsGuardedPanelsBeforePublicOnes(t *testing.T) {
 	public := func() *asaka.Panel {
 		return pkPanel(dialect, "/public", func(p *asaka.Panel) { p.Guard = nil; p.WithoutAuth() })
 	}
-	guarded := func() *asaka.Panel { return pkPanel(dialect, "/admin") }
+	guarded := func() *asaka.Panel {
+		return pkPanel(dialect, "/admin", func(p *asaka.Panel) {
+			p.Resources[0].Fields = append(p.Resources[0].Fields, asaka.FileUploadInput("photo", "Photo"))
+		})
+	}
 
 	_, err := pkBuild(pkOptions(public(), guarded()))
 	if err == nil || !strings.Contains(err.Error(), "list guarded panels first") {

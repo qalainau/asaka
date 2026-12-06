@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"go.laravel.com/urls"
 	"net/http"
 	"reflect"
 	"strconv"
@@ -18,6 +17,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/rate"
 	"go.laravel.com/routing"
+	"go.laravel.com/urls"
 	"go.laravel.com/validation"
 	"go.laravel.com/web"
 )
@@ -55,7 +55,7 @@ func WithAccounts[U any, P interface {
 		if u == nil {
 			return nil
 		}
-		return accountView(u)
+		return a.view(u)
 	}}
 	return p
 }
@@ -71,16 +71,95 @@ type accounts[U any, P interface {
 	cfg Accounts[U]
 }
 
-func accountView[U any](u *U) map[string]any {
-	v := reflect.ValueOf(u).Elem()
-	text := func(name string) string {
-		f := v.FieldByName(name)
-		if !f.IsValid() {
-			return ""
+func accountColumn[U any](u *U, column string) (string, bool) {
+	for _, f := range db.Fields(reflect.TypeFor[U]()) {
+		if f.Column == column {
+			v := reflect.ValueOf(u).Elem().FieldByIndex(f.Index)
+			if v.Kind() == reflect.Pointer {
+				if v.IsNil() {
+					return "", true
+				}
+				v = v.Elem()
+			}
+			return fmt.Sprint(v.Interface()), true
 		}
-		return fmt.Sprint(f.Interface())
 	}
-	return map[string]any{"id": text("ID"), "name": text("Name"), "email": text("Email")}
+	return "", false
+}
+func (a *accounts[U, P]) emailColumn() string {
+	if a.cfg.EmailColumn != "" {
+		return a.cfg.EmailColumn
+	}
+	return "email"
+}
+func (a *accounts[U, P]) view(u *U) map[string]any {
+	nameCol := a.cfg.NameColumn
+	if nameCol == "" {
+		nameCol = "name"
+	}
+	id, _ := accountColumn(u, "id")
+	name, _ := accountColumn(u, nameCol)
+	email, _ := accountColumn(u, a.emailColumn())
+	return map[string]any{"id": id, "name": name, "email": email}
+}
+
+// Resolve the stored spelling before handing credentials to the configured provider.
+// Authentication and its provider's eligibility checks still run through auth.Attempt.
+func (a *accounts[U, P]) findEmail(r *web.Request, email string) (*U, error) {
+	u, err := model.Query[U]().WhereRaw("LOWER("+db.From(r).Dialect().Quote(a.emailColumn())+") = LOWER(?)", email).First(r)
+	return auth.Found(&u, err)
+}
+func accountRedirect(r *web.Request, target string) *web.Response {
+	if r.ExpectsJSON() {
+		return web.JSON(map[string]any{"redirect": target})
+	}
+	return web.Redirect(target)
+}
+func accountStatus(r *web.Request, message, target string) *web.Response {
+	if r.ExpectsJSON() {
+		return web.JSON(map[string]any{"status": message})
+	}
+	r.Session().Flash("flash", message)
+	return web.Redirect(target)
+}
+func accountIntended(r *web.Request, fallback string) *web.Response {
+	if !r.ExpectsJSON() {
+		return auth.RedirectIntended(fallback)
+	}
+	if target, ok := r.Session().Get("url.intended").(string); ok && target != "" {
+		fallback = target
+		r.Session().Forget("url.intended")
+	}
+	return accountRedirect(r, fallback)
+}
+func readAccountBody(r *web.Request) (map[string]any, error) {
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+		if err := r.ParseForm(); err != nil {
+			return nil, err
+		}
+		data := map[string]any{}
+		for key := range r.PostForm {
+			data[key] = r.PostForm.Get(key)
+		}
+		data["remember"] = r.PostForm.Get("remember") == "on" || r.PostForm.Get("remember") == "1"
+		return data, nil
+	}
+	return readJSONBody(r)
+}
+func (a *accounts[U, P]) sendVerification(r *web.Request, u *U) error {
+	if _, has := accountColumn(u, "email_verified_at"); !has {
+		if _, ok := reflect.TypeFor[U]().FieldByName("EmailVerified"); !ok {
+			return nil
+		}
+	}
+	return auth.SendVerificationLink[U, P](r, P(u))
+}
+func (p *Panel) accountBodyError(r *web.Request) *web.Response {
+	return accountError("_form", p.tr(r).T("authInvalidBody"), 422)
+}
+func (p *Panel) verificationFailure(r *web.Request, err error) {
+	r.Report(err)
+	r.Session().Flash("flash", p.tr(r).T("authVerificationFailed"))
 }
 func (a *accounts[U, P]) guard(r *web.Request, verified bool) *web.Response {
 	if !auth.Check(r) {
@@ -90,7 +169,7 @@ func (a *accounts[U, P]) guard(r *web.Request, verified bool) *web.Response {
 		if r.Method == http.MethodGet && r.HasSession() {
 			r.Session().Put("url.intended", r.FullURL())
 		}
-		return web.Redirect(a.p.Prefix + "/login")
+		return accountRedirect(r, a.p.Prefix+"/login")
 	}
 	if verified && a.cfg.RequireVerifiedEmail {
 		res := (auth.RequireVerifiedEmail{}).Handle(r, func(*web.Request) *web.Response { return nil })
@@ -98,6 +177,7 @@ func (a *accounts[U, P]) guard(r *web.Request, verified bool) *web.Response {
 			if r.ExpectsJSON() {
 				return accountError("email", a.p.tr(r).T("authVerificationRequired"), 403)
 			}
+			r.Session().Keep("flash")
 			return web.Redirect(a.p.Prefix + "/email/verify")
 		}
 		return nil
@@ -148,7 +228,7 @@ func (a *accounts[U, P]) mount(rt *routing.Router) {
 		if err := auth.Logout(r); err != nil {
 			return web.Fail(err)
 		}
-		return web.Redirect(p.Prefix + "/login")
+		return accountRedirect(r, p.Prefix+"/login")
 	}))
 	rt.Get(p.Prefix+"/forgot-password", local(func(r *web.Request) *web.Response { return a.page(r, "ForgotPassword", nil) }))
 	rt.Post(p.Prefix+"/forgot-password", local(a.forgot))
@@ -174,7 +254,7 @@ func (a *accounts[U, P]) mount(rt *routing.Router) {
 	named(notice, "verification.notice")
 	rt.Post(p.Prefix+"/email/verification-notification", protected(a.resend))
 	verify := rt.Get(p.Prefix+"/email/verify/{id}/{hash}", protected(func(r *web.Request) *web.Response {
-		if res := p.accountThrottle(r, "verify", auth.ID(r), false); res != nil {
+		if res := p.accountThrottle(r, "verify", auth.ID(r)); res != nil {
 			return res
 		}
 		if _, err := auth.VerifyEmail[U](r); err != nil {
@@ -197,7 +277,7 @@ func (a *accounts[U, P]) mount(rt *routing.Router) {
 	}
 	rt.Get(p.Prefix+"/profile", protected(func(r *web.Request) *web.Response {
 		props := p.sharedPageProps(r)
-		props["user"] = accountView(auth.User[U](r))
+		props["user"] = a.view(auth.User[U](r))
 		return inertia.Render("Admin/Auth/Profile", inertia.Props(props))
 	}))
 	rt.Put(p.Prefix+"/profile", protected(a.profile))
@@ -207,6 +287,7 @@ func (a *accounts[U, P]) page(r *web.Request, name string, props inertia.Props) 
 		props = inertia.Props{}
 	}
 	props["panel"] = a.p.panelMeta(r)
+	props["flash"] = r.Session().Get("flash")
 	return inertia.Render("Admin/Auth/"+name, props)
 }
 func (a *accounts[U, P]) loginPage(r *web.Request) *web.Response {
@@ -222,14 +303,12 @@ func payloadText(in map[string]any, key string) string { v, _ := in[key].(string
 func (p *Panel) accountRateKey(r *web.Request, action, email string) string {
 	return "asaka:" + p.Prefix + ":" + action + ":" + strings.ToLower(strings.TrimSpace(email)) + "|" + r.IP()
 }
-func (p *Panel) accountThrottle(r *web.Request, action, email string, check bool) *web.Response {
+func (p *Panel) accountThrottle(r *web.Request, action, email string) *web.Response {
 	key := p.accountRateKey(r, action, email)
-	var err error
-	if check {
-		_, err = rate.Check(r, key, rate.PerMinute(5))
-	} else {
-		_, err = rate.Attempt(r, key, rate.PerMinute(5))
-	}
+	return p.accountLimit(r, key, 5)
+}
+func (p *Panel) accountLimit(r *web.Request, key string, limit int) *web.Response {
+	_, err := rate.Attempt(r, key, rate.PerMinute(limit))
 	if err == nil {
 		return nil
 	}
@@ -241,51 +320,72 @@ func (p *Panel) accountThrottle(r *web.Request, action, email string, check bool
 	return web.Fail(err)
 }
 func (a *accounts[U, P]) login(r *web.Request) *web.Response {
-	in, err := readJSONBody(r)
+	in, err := readAccountBody(r)
+	if err != nil {
+		return a.p.accountBodyError(r)
+	}
+	email, password := strings.ToLower(strings.TrimSpace(payloadText(in, "email"))), payloadText(in, "password")
+	keys := []string{a.p.accountRateKey(r, "login", email), "asaka:" + a.p.Prefix + ":login-ip|" + r.IP()}
+	if res := a.p.accountLimit(r, keys[0], 5); res != nil {
+		return res
+	}
+	if res := a.p.accountLimit(r, keys[1], 20); res != nil {
+		return res
+	}
+	u, err := a.findEmail(r, email)
 	if err != nil {
 		return web.Fail(err)
 	}
-	email, password := strings.ToLower(strings.TrimSpace(payloadText(in, "email"))), payloadText(in, "password")
-	if res := a.p.accountThrottle(r, "login", email, true); res != nil {
-		return res
+	if u != nil {
+		email = a.view(u)["email"].(string)
+		keys = append(keys, "asaka:"+a.p.Prefix+":login-user|"+a.view(u)["id"].(string))
+		if res := a.p.accountLimit(r, keys[2], 5); res != nil {
+			return res
+		}
 	}
 	remember, _ := in["remember"].(bool)
 	if err := auth.Attempt(r, email, password, remember); err != nil {
-		if hitErr := rate.Hit(r, a.p.accountRateKey(r, "login", email), rate.PerMinute(5)); hitErr != nil {
-			return web.Fail(hitErr)
-		}
 		var input *web.InputError
 		if !errors.As(err, &input) {
 			return web.Fail(err)
 		}
 		return accountError("email", a.p.tr(r).T("authInvalid"), 422)
 	}
-	if err := rate.Clear(r, a.p.accountRateKey(r, "login", email)); err != nil {
-		return web.Fail(err)
+	for _, key := range keys {
+		if err := rate.Clear(r, key); err != nil {
+			return web.Fail(err)
+		}
 	}
-	return auth.RedirectIntended(a.p.Prefix)
+	return accountIntended(r, a.p.Prefix)
 }
 func (a *accounts[U, P]) forgot(r *web.Request) *web.Response {
-	in, err := readJSONBody(r)
+	in, err := readAccountBody(r)
+	if err != nil {
+		return a.p.accountBodyError(r)
+	}
+	email := strings.ToLower(strings.TrimSpace(payloadText(in, "email")))
+	if !strings.Contains(email, "@") || len([]rune(email)) > 255 {
+		return accountError("email", a.p.tr(r).T("authEmailRequired"), 422)
+	}
+	if res := a.p.accountThrottle(r, "forgot", email); res != nil {
+		return res
+	}
+	u, err := a.findEmail(r, email)
 	if err != nil {
 		return web.Fail(err)
 	}
-	email := strings.ToLower(strings.TrimSpace(payloadText(in, "email")))
-	if !strings.Contains(email, "@") {
-		return accountError("email", a.p.tr(r).T("authEmailRequired"), 422)
-	}
-	if res := a.p.accountThrottle(r, "forgot", email, false); res != nil {
-		return res
+	if u != nil {
+		email = a.view(u)["email"].(string)
 	}
 	if err := auth.SendResetLink[U, P](r, email); err != nil {
 		return web.Fail(err)
 	}
-	return web.JSON(map[string]any{"status": a.p.tr(r).T("authResetSent")})
+	return accountStatus(r, a.p.tr(r).T("authResetSent"), a.p.Prefix+"/forgot-password")
 }
 func (a *accounts[U, P]) reset(r *web.Request) *web.Response {
-	in, err := readJSONBody(r)
+	in, err := readAccountBody(r)
 	if err != nil {
-		return web.Fail(err)
+		return a.p.accountBodyError(r)
 	}
 	password := payloadText(in, "password")
 	if len(password) < 8 || len(password) > 72 {
@@ -295,8 +395,18 @@ func (a *accounts[U, P]) reset(r *web.Request) *web.Response {
 		return accountError("password_confirmation", a.p.tr(r).T("authPasswordConfirmation"), 422)
 	}
 	email := strings.ToLower(strings.TrimSpace(payloadText(in, "email")))
-	if res := a.p.accountThrottle(r, "reset", email, false); res != nil {
+	if len([]rune(email)) > 255 {
+		return accountError("email", a.p.tr(r).T("authEmailLength"), 422)
+	}
+	if res := a.p.accountThrottle(r, "reset", email); res != nil {
 		return res
+	}
+	u, err := a.findEmail(r, email)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if u != nil {
+		email = a.view(u)["email"].(string)
 	}
 	if _, err := auth.ResetPassword[U](r, email, payloadText(in, "token"), password); err != nil {
 		var input *web.InputError
@@ -305,24 +415,25 @@ func (a *accounts[U, P]) reset(r *web.Request) *web.Response {
 		}
 		return web.Fail(err)
 	}
-	return web.Redirect(a.p.Prefix + "/login")
+	return accountRedirect(r, a.p.Prefix+"/login")
 }
 func (a *accounts[U, P]) resend(r *web.Request) *web.Response {
-	if res := a.p.accountThrottle(r, "resend", auth.ID(r), false); res != nil {
+	if res := a.p.accountThrottle(r, "resend", auth.ID(r)); res != nil {
 		return res
 	}
-	if err := auth.SendVerificationLink[U, P](r, P(auth.User[U](r))); err != nil {
-		return web.Fail(err)
+	if err := a.sendVerification(r, auth.User[U](r)); err != nil {
+		r.Report(err)
+		return accountStatus(r, a.p.tr(r).T("authVerificationFailed"), a.p.Prefix+"/email/verify")
 	}
-	return web.JSON(map[string]any{"status": a.p.tr(r).T("authVerificationSent")})
+	return accountStatus(r, a.p.tr(r).T("authVerificationSent"), a.p.Prefix+"/email/verify")
 }
 func (a *accounts[U, P]) register(r *web.Request) *web.Response {
-	if res := a.p.accountThrottle(r, "register", "", false); res != nil {
+	if res := a.p.accountThrottle(r, "register", ""); res != nil {
 		return res
 	}
-	in, err := readJSONBody(r)
+	in, err := readAccountBody(r)
 	if err != nil {
-		return web.Fail(err)
+		return a.p.accountBodyError(r)
 	}
 	name, email, password, errs := validateProfilePayloadIn(a.p.tr(r), in)
 	email = strings.ToLower(email)
@@ -334,7 +445,12 @@ func (a *accounts[U, P]) register(r *web.Request) *web.Response {
 	}
 	u, err := a.cfg.Register(r, Registration{Name: name, Email: email, Password: password})
 	if err != nil {
-		return web.Fail(err)
+		var input *web.InputError
+		if errors.As(err, &input) {
+			return web.Fail(input)
+		}
+		r.Report(err)
+		return accountError("_form", a.p.tr(r).T("authRegisterFailed"), 422)
 	}
 	if u == nil {
 		return web.Fail(fmt.Errorf("asaka: Accounts.Register returned a nil user"))
@@ -342,15 +458,15 @@ func (a *accounts[U, P]) register(r *web.Request) *web.Response {
 	if err := auth.Login(r, u, false); err != nil {
 		return web.Fail(err)
 	}
-	if err := auth.SendVerificationLink[U, P](r, P(u)); err != nil {
-		return web.Fail(err)
+	if err := a.sendVerification(r, u); err != nil {
+		a.p.verificationFailure(r, err)
 	}
-	return auth.RedirectIntended(a.p.Prefix)
+	return accountIntended(r, a.p.Prefix)
 }
 func (a *accounts[U, P]) profile(r *web.Request) *web.Response {
-	in, err := readJSONBody(r)
+	in, err := readAccountBody(r)
 	if err != nil {
-		return web.Fail(err)
+		return a.p.accountBodyError(r)
 	}
 	name, email, password, errs := validateProfilePayloadIn(a.p.tr(r), in)
 	email = strings.ToLower(email)
@@ -358,14 +474,24 @@ func (a *accounts[U, P]) profile(r *web.Request) *web.Response {
 		errs["password"] = a.p.tr(r).T("authPasswordLength")
 	}
 	u := auth.User[U](r)
-	emailChanged := email != accountView(u)["email"]
+	emailChanged := !strings.EqualFold(email, a.view(u)["email"].(string))
 	if emailChanged || password != "" {
+		if res := a.p.accountLimit(r, "asaka:"+a.p.Prefix+":profile|"+auth.ID(r), 5); res != nil {
+			return res
+		}
 		if err := auth.CurrentPassword.Validate(r, validation.Field{Value: payloadText(in, "current_password"), Present: true}); err != nil {
 			errs["current_password"] = a.p.tr(r).T("authCurrentPassword")
 		}
 	}
 	if len(errs) > 0 {
 		return web.JSON(map[string]any{"errors": errs}).WithStatus(422)
+	}
+	other, err := a.findEmail(r, email)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if other != nil && a.view(other)["id"] != a.view(u)["id"] {
+		return accountError("email", a.p.tr(r).T("authEmailTaken"), 422)
 	}
 	change := ProfileChange{Name: name, Email: email}
 	nameCol, emailCol := a.cfg.NameColumn, a.cfg.EmailColumn
@@ -385,7 +511,7 @@ func (a *accounts[U, P]) profile(r *web.Request) *web.Response {
 			values[nameCol] = name
 			values[emailCol] = email
 		}
-		if emailChanged {
+		if _, has := accountColumn(u, "email_verified_at"); emailChanged && has {
 			values["email_verified_at"] = nil
 		}
 		return model.Update(ctx, u, values)
@@ -393,13 +519,14 @@ func (a *accounts[U, P]) profile(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	r.Session().Flash("flash", a.p.tr(r).T("authProfileUpdated"))
 	if emailChanged {
-		fresh, err := model.Find[U](r, accountView(u)["id"])
+		fresh, err := model.Find[U](r, a.view(u)["id"])
 		if err != nil {
 			return web.Fail(err)
 		}
-		if err := auth.SendVerificationLink[U, P](r, P(&fresh)); err != nil {
-			return web.Fail(err)
+		if err := a.sendVerification(r, &fresh); err != nil {
+			a.p.verificationFailure(r, err)
 		}
 	}
 	if password != "" {
@@ -407,6 +534,5 @@ func (a *accounts[U, P]) profile(r *web.Request) *web.Response {
 			return web.Fail(err)
 		}
 	}
-	r.Session().Flash("flash", a.p.tr(r).T("authProfileUpdated"))
-	return web.Redirect(a.p.Prefix + "/profile")
+	return accountRedirect(r, a.p.Prefix+"/profile")
 }

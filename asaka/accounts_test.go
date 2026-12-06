@@ -39,7 +39,7 @@ type AcUser struct {
 func (AcUser) TableName() string           { return "ac_users" }
 func (u AcUser) MailAddress() mail.Address { return mail.Address{Name: u.Name, Email: u.Email} }
 
-func acSetup(t *testing.T, legacy bool, change func(*asaka.Panel)) (*laraveltest.Client, *asaka.Panel, AcUser) {
+func acSetup(t *testing.T, legacy bool, change func(*asaka.Panel), configure ...func(*laravel.Options)) (*laraveltest.Client, *asaka.Panel, AcUser) {
 	t.Helper()
 	p := asaka.New("Accounts", "/accounts").WithDialect(asaka.DialectSQLite)
 	if legacy {
@@ -50,7 +50,7 @@ func acSetup(t *testing.T, legacy bool, change func(*asaka.Panel)) (*laraveltest
 	if change != nil {
 		change(p)
 	}
-	c := laraveltest.New(t, laravel.Options{
+	options := laravel.Options{
 		Env:     config.NewEnv(map[string]string{"APP_ENV": "testing", "APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")), "DATABASE_URL": "sqlite::memory:", "CACHE_STORE": "memory", "SESSION_DRIVER": "memory", "BCRYPT_ROUNDS": "4"}),
 		Drivers: []db.Driver{sqlite.Driver}, Packages: []laravel.Package{asaka.Package(p)},
 		Middleware: func(m *laravel.Middleware, _ *config.Config) {
@@ -62,7 +62,11 @@ func acSetup(t *testing.T, legacy bool, change func(*asaka.Panel)) (*laraveltest
 		Routes: laravel.Routes{Web: func(rt *routing.Router, _ *config.Config) {
 			rt.Get("/session-id", func(r *web.Request) *web.Response { return web.Text(r.Session().ID()) })
 		}},
-	})
+	}
+	for _, configure := range configure {
+		configure(&options)
+	}
+	c := laraveltest.New(t, options)
 	ctx := c.Context()
 	_, err := db.From(ctx).ExecContext(ctx, `CREATE TABLE ac_users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, email TEXT UNIQUE, password TEXT, remember_token TEXT NULL, email_verified_at DATETIME NULL, created_at DATETIME NULL, updated_at DATETIME NULL)`)
 	if err != nil {
@@ -80,14 +84,14 @@ func acSetup(t *testing.T, legacy bool, change func(*asaka.Panel)) (*laraveltest
 	return c.WithoutRedirects(), p, u
 }
 func acLogin(c *laraveltest.Client, email, password string) {
-	c.PostJSON("/accounts/login", map[string]any{"email": email, "password": password}).AssertStatus(http.StatusFound)
+	c.PostJSON("/accounts/login", map[string]any{"email": email, "password": password}).AssertOK().AssertSee(`"redirect":"/accounts"`)
 }
 
 func TestAccountsGuestAndIntended(t *testing.T) {
 	c, _, u := acSetup(t, false, nil)
 	c.GetJSON("/accounts").AssertUnauthorized()
 	c.Get("/accounts?filter=mine").AssertRedirect("/accounts/login")
-	c.PostJSON("/accounts/login?redirect=https://evil.example", map[string]any{"email": u.Email, "password": "password"}).AssertHeader("Location", "http://example.com/accounts?filter=mine")
+	c.PostJSON("/accounts/login?redirect=https://evil.example", map[string]any{"email": u.Email, "password": "password"}).AssertOK().AssertSee(`"redirect":"http://example.com/accounts?filter=mine"`)
 	c.WithHeader("X-Inertia", "true").WithHeader("X-Inertia-Version", "test").Get("/accounts/profile").AssertStatus(http.StatusOK)
 	c.Get("/accounts/logout").AssertStatus(http.StatusMethodNotAllowed)
 	c.Get("/accounts/register").AssertNotFound()
@@ -103,7 +107,7 @@ func TestAccountsSessionRotationAndLegacy(t *testing.T) {
 			if before == after {
 				t.Fatal("session ID unchanged on login")
 			}
-			c.PostJSON("/accounts/logout", nil).AssertRedirect("/accounts/login")
+			c.PostJSON("/accounts/logout", nil).AssertOK().AssertSee(`"redirect":"/accounts/login"`)
 			if after == string(c.Get("/session-id").AssertOK().Body) {
 				t.Fatal("session ID unchanged on logout")
 			}
@@ -158,7 +162,7 @@ func TestAccountsResetNeutralAndInvalidTokens(t *testing.T) {
 	messages = emails.Queued[auth.ResetPasswordEmail]()
 	link, _ = url.Parse(messages[len(messages)-1].Mailable.URL)
 	payload["token"] = strings.TrimPrefix(link.Path, "/accounts/reset-password/")
-	c.PostJSON("/accounts/reset-password", payload).AssertRedirect("/accounts/login")
+	c.PostJSON("/accounts/reset-password", payload).AssertOK().AssertSee(`"redirect":"/accounts/login"`)
 	c.PostJSON("/accounts/reset-password", payload).AssertStatus(422)
 	acLogin(c, u.Email, "new-password")
 }
@@ -169,7 +173,7 @@ func TestAccountsVerificationAndProfile(t *testing.T) {
 	change := map[string]any{"name": u.Name, "email": "changed@example.com"}
 	c.PutJSON("/accounts/profile", change).AssertStatus(422)
 	change["current_password"] = "password"
-	c.PutJSON("/accounts/profile", change).AssertRedirect("/accounts/profile")
+	c.PutJSON("/accounts/profile", change).AssertOK().AssertSee(`"redirect":"/accounts/profile"`)
 	fresh, err := model.Find[AcUser](c.Context(), u.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -196,7 +200,7 @@ func TestAccountsPasswordInvalidatesOtherSessions(t *testing.T) {
 	sessionCookie := (&http.Response{Header: c.Get("/session-id").Header}).Cookies()
 	c.WithSession(map[string]any{})
 	acLogin(c, u.Email, "password")
-	c.PutJSON("/accounts/profile", map[string]any{"name": u.Name, "email": u.Email, "password": "new-password", "current_password": "password"}).AssertStatus(302)
+	c.PutJSON("/accounts/profile", map[string]any{"name": u.Name, "email": u.Email, "password": "new-password", "current_password": "password"}).AssertOK()
 	c.WithHeader("X-Inertia", "true").WithHeader("X-Inertia-Version", "test").Get("/accounts/profile").AssertOK()
 	for _, cookie := range sessionCookie {
 		c.SetCookie(cookie.Name, cookie.Value)
@@ -245,7 +249,7 @@ func TestAccountsTenants(t *testing.T) {
 	c.Get("/session-id").AssertSessionMissing("asaka_tenant_id_accounts")
 	c.Get("/accounts").AssertRedirect("/accounts/tenant")
 	listed = true
-	c.PostJSON("/accounts/tenant/create", map[string]any{"name": strings.Repeat("界", 100)}).AssertStatus(302)
+	c.PostJSON("/accounts/tenant/create", map[string]any{"name": strings.Repeat("界", 100)}).AssertOK()
 }
 func TestAccountsModelPolicy(t *testing.T) {
 	c, _, u := acSetup(t, false, func(p *asaka.Panel) {
@@ -309,7 +313,7 @@ func TestAccountsRegistrationAndThrottles(t *testing.T) {
 		}})
 	})
 	emails := mailtest.New(c)
-	c.PostJSON("/accounts/register", map[string]any{"name": "New", "email": "new@example.com", "password": "new-password"}).AssertStatus(302)
+	c.PostJSON("/accounts/register", map[string]any{"name": "New", "email": "new@example.com", "password": "new-password"}).AssertOK()
 	c.WithHeader("X-Inertia", "true").WithHeader("X-Inertia-Version", "test").Get("/accounts/profile").AssertOK()
 	if len(emails.Queued[auth.VerificationEmail]()) != 1 {
 		t.Fatal("registration did not queue verification")
@@ -335,8 +339,8 @@ func TestAccountsTenantSwitchReturnsToList(t *testing.T) {
 		}}).Register(&asaka.Resource{Slug: "users", Model: asaka.Model[AcUser](), SkipTenant: true})
 	})
 	acLogin(c, u.Email, "password")
-	c.WithHeader("Referer", "http://example.com/accounts/users/123/edit").PostJSON("/accounts/tenant/switch", map[string]any{"tenant_id": "2"}).AssertRedirect("/accounts/users")
-	c.WithHeader("Referer", "https://evil.example/outside").PostJSON("/accounts/tenant/switch", map[string]any{"tenant_id": "1"}).AssertRedirect("/accounts")
+	c.WithHeader("Referer", "http://example.com/accounts/users/123/edit").PostJSON("/accounts/tenant/switch", map[string]any{"tenant_id": "2"}).AssertOK().AssertSee(`"redirect":"/accounts/users"`)
+	c.WithHeader("Referer", "https://evil.example/outside").PostJSON("/accounts/tenant/switch", map[string]any{"tenant_id": "1"}).AssertOK().AssertSee(`"redirect":"/accounts"`)
 }
 
 func TestAccountsProfileCallbackIsAtomicAndReloaded(t *testing.T) {
@@ -364,7 +368,7 @@ func TestAccountsProfileCallbackIsAtomicAndReloaded(t *testing.T) {
 		t.Fatal("failed callback left a partially updated account")
 	}
 	fail = false
-	c.PutJSON("/accounts/profile", in).AssertStatus(302)
+	c.PutJSON("/accounts/profile", in).AssertOK()
 	sent := emails.Queued[auth.VerificationEmail]()
 	if len(sent) != 1 {
 		t.Fatalf("got %d verification emails", len(sent))
