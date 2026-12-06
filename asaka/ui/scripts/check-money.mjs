@@ -34,6 +34,11 @@ for (const [l, table] of Object.entries(expect)) {
         }
     }
 }
+// Two currencies never share a symbol: in Chinese "¥" is the yuan, so the yen stays "JP¥".
+if (makeFormatter('zh').money(5, 'JPY') === makeFormatter('zh').money(5, 'CNY')) {
+    console.error(`FAIL zh: JPY and CNY look the same (${makeFormatter('zh').money(5, 'JPY')})`);
+    bad++;
+}
 // Whole amounts of a currency with decimals have none; a Latin code never replaces a non-Latin symbol.
 for (const c of ['SAR', 'AED', 'EGP']) {
     const got = makeFormatter('ar').money(100, c);

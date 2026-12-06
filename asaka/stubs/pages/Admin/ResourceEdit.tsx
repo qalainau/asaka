@@ -196,10 +196,13 @@ export default function ResourceEdit({
                 payload._version = version;
                 payload._original = original;
             }
+            // A save that worked answers with a redirect to the list. Following it would repeat the PUT
+            // on the list's URL, so it is not followed: the redirect itself is the success.
             const res = await fetch(`${panel.prefix}/${resource.slug}/${id}`, {
                 method: 'PUT',
                 headers: asakaHeaders(true),
                 body: JSON.stringify(payload),
+                redirect: 'manual',
             });
             if (res.status === 409) {
                 const body = await res.json().catch(() => null);
@@ -214,7 +217,7 @@ export default function ResourceEdit({
                 setErrors(body.errors ?? {});
                 return;
             }
-            if (!res.ok) {
+            if (!res.ok && res.type !== 'opaqueredirect') {
                 setErrors({ _form: t('bulkRequestFailedStatus', { status: res.status }) });
                 return;
             }

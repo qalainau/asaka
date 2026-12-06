@@ -115,6 +115,21 @@ export function makeFormatter(lang: string): Formatter {
     // the riyal in Arabic. Only the four currencies below, written as "US$", "$US", "JP¥" or even
     // "JPY" in some languages, are shortened to "$", "¥", "£" or "€", which is what a reader of any
     // language knows (and which does not turn around a number in a right-to-left line).
+    // A short symbol that the language already uses for another currency ("¥" is the yuan in
+    // Chinese) would make two currencies look the same, so it is not used there.
+    const symbolOfAnother = (loc: string, currency: string, short: string): boolean =>
+        ['USD', 'JPY', 'CNY', 'GBP', 'EUR', 'CAD', 'AUD', 'HKD', 'EGP'].some((other) => {
+            if (other === currency.toUpperCase()) return false;
+            try {
+                const sym = new Intl.NumberFormat(loc, { style: 'currency', currency: other })
+                    .formatToParts(0)
+                    .find((part) => part.type === 'currency')?.value;
+                return sym === short;
+            } catch {
+                return false;
+            }
+        });
+
     const money: Formatter['money'] = (value, currency = 'USD') => {
         const n = toNumber(value);
         if (n === null) return original(value);
@@ -134,7 +149,7 @@ export function makeFormatter(lang: string): Formatter {
             const short = new Intl.NumberFormat('en-US', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
                 .formatToParts(0)
                 .find((part) => part.type === 'currency')?.value;
-            if (!short) return nf.format(n);
+            if (!short || symbolOfAnother(locale, currency, short)) return nf.format(n);
             return nf
                 .formatToParts(n)
                 .map((part) => (part.type === 'currency' ? short : part.value))
