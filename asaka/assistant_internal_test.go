@@ -41,11 +41,11 @@ func (internalAssistant) Respond(context.Context, AssistantRequest) (AssistantRe
 	return AssistantReply{}, nil
 }
 
-func TestAssistantPropsTranslateTitleForRequest(t *testing.T) {
+func TestAssistantPropsSendUntranslatedTitle(t *testing.T) {
 	p := New("Test", "/admin").WithLabelTranslations("ja", map[string]string{"Record assistant": "レコードのアシスタント"}).
 		WithAssistant(AssistantConfig{Model: internalAssistant{}, Title: "Record assistant", Launcher: true})
 	for _, tc := range []struct{ locale, title string }{
-		{"ja", "レコードのアシスタント"}, {"en", "Record assistant"}, {"ja", "レコードのアシスタント"},
+		{"ja", "Record assistant"}, {"en", "Record assistant"},
 	} {
 		r := i18nRequest(tc.locale)
 		for _, props := range []map[string]any{p.assistantProps(r), p.assistantPageProps(r)["asaka"].(map[string]any)["assistant"].(map[string]any)} {

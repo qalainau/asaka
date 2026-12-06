@@ -667,7 +667,7 @@ export default function AssistantChat({ label, launcher = false }: { label?: str
             ? { resource: props.resource.slug, id }
             : undefined;
     const prefix = props.panel?.prefix ?? config.endpoint.replace(/\/assistant$/, '');
-    const title = label ? tLabel(label) : (launcher && config.title) || t('asaka.assistant.title');
+    const title = label ? tLabel(label) : (launcher && config.title && tLabel(config.title)) || t('asaka.assistant.title');
     return (
         <Chat
             key={launcher ? prefix : page.url}

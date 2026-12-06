@@ -167,8 +167,10 @@ func (p *Panel) assistantError(configs ...*config.Config) error {
 	}
 	return p.toolError(configs...)
 }
+
+// assistantProps sends the title untranslated: the browser translates it with tLabel, like every other panel label.
 func (p *Panel) assistantProps(r *web.Request) map[string]any {
-	return map[string]any{"title": p.tr(r).L(p.assistant.Title), "launcher": p.assistant.Launcher, "endpoint": p.Prefix + "/assistant", "confirm_endpoint": p.Prefix + "/assistant/confirm"}
+	return map[string]any{"title": p.assistant.Title, "launcher": p.assistant.Launcher, "endpoint": p.Prefix + "/assistant", "confirm_endpoint": p.Prefix + "/assistant/confirm"}
 }
 func (p *Panel) apiActions(r *web.Request, res *Resource, record map[string]any) []string {
 	names := []string{}
