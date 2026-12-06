@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/cache"
+	"go.laravel.com/date"
 	"go.laravel.com/middleware"
 	"go.laravel.com/rate"
 	"go.laravel.com/routing"
@@ -129,6 +131,10 @@ func (m apiGuardMiddleware) Handle(r *web.Request, next web.Next) *web.Response 
 	if r.HasSession() {
 		return web.JSON(map[string]any{"message": "Asaka API requires stateless requests; remove session middleware."}).WithStatus(403)
 	}
+	key := "asaka:api:guard:" + m.p.Prefix + ":" + r.IP()
+	if err := apiGuardHardLimit(r, key, false); err != nil {
+		return apiGuardRateResponse(r, err)
+	}
 	authenticated := false
 	response := m.p.api.Guard.Handle(r, func(r *web.Request) *web.Response {
 		if auth.ID(r) == "" {
@@ -138,17 +144,68 @@ func (m apiGuardMiddleware) Handle(r *web.Request, next web.Next) *web.Response 
 		return next(r)
 	})
 	if !authenticated {
-		if response != nil && (response.Status >= 500 || response.Cause() != nil && !errors.Is(response.Cause(), auth.ErrUnauthenticated)) {
+		if response != nil && (response.Status >= 500 || response.Cause() != nil && web.StatusOf(response.Cause()) >= 500) {
 			slog.ErrorContext(r, "asaka: API request guard failed", "panel", m.p.Prefix, "error", response.Cause())
 			return apiErrorResponse(500)
 		}
-		key := "asaka:api:guard:" + m.p.Prefix + ":" + r.IP()
-		if _, err := rate.Attempt(r, key, rate.PerMinute(60)); err != nil {
-			return apiErrorResponse(429).WithHeader("Retry-After", "1")
+		if err := apiGuardHardLimit(r, key, true); err != nil {
+			return apiGuardRateResponse(r, err)
+		}
+		if _, err := rate.Attempt(r, key, rate.PerMinute(apiGuardFailuresPerMinute)); err != nil {
+			return apiGuardRateResponse(r, err)
 		}
 		return apiErrorResponse(401)
 	}
 	return response
+}
+
+// The hard ceiling counts every guard failure, including failures refused by
+// the normal limiter. Its fixed window starts with the first failure; blocked
+// requests neither run the guard nor extend that window.
+const apiGuardFailuresPerMinute = 60
+
+type apiGuardWindow struct {
+	Failures int
+	Until    time.Time
+}
+
+func apiGuardHardLimit(r *web.Request, key string, hit bool) error {
+	key += ":hard"
+	for tries := 0; tries < 100; tries++ {
+		now := date.Now(r)
+		window, found, err := cache.Get[apiGuardWindow](r, key)
+		if err != nil {
+			return err
+		}
+		var old any
+		if found {
+			old = window
+		}
+		if !window.Until.After(now) {
+			window = apiGuardWindow{Until: now.Add(time.Minute)}
+		}
+		if !hit {
+			if window.Failures >= 10*apiGuardFailuresPerMinute {
+				return &rate.TooManyAttemptsError{Limit: 10 * apiGuardFailuresPerMinute, RetryAfter: window.Until.Sub(now)}
+			}
+			return nil
+		}
+		window.Failures++
+		swapped, err := cache.CompareAndSwap(r, key, old, window, window.Until.Sub(now))
+		if err != nil || swapped {
+			return err
+		}
+	}
+	return fmt.Errorf("asaka: API guard failure count kept changing")
+}
+
+func apiGuardRateResponse(r *web.Request, err error) *web.Response {
+	var tooMany *rate.TooManyAttemptsError
+	if errors.As(err, &tooMany) {
+		return apiErrorResponse(429).WithHeader("Retry-After", tooMany.Header().Get("Retry-After"))
+	}
+	slog.ErrorContext(r, "asaka: API guard limiter failed", "error", err)
+	return apiErrorResponse(500)
 }
 
 // apiPanelGate denies access if a UI gate depends on the absent session.

@@ -820,7 +820,7 @@ panel := asaka.New("Admin", "/admin").
 - `APIConfig.Guard` is required and must be a stateless request guard supplied by your application (for example `auth.Via(apitokens.User)`). The guard returns a user pointer or `nil`; Asaka does not issue or store API tokens.
 - `APIConfig.Prefix` is optional and relative to `/api`. It defaults to the panel prefix (`/admin` -> `/api/admin`).
 - `APIConfig.PerMinute` sets the per-user rate limit (defaults to `60` requests/minute/user).
-- Failed request-guard authentication has a separate limit of 60 failed attempts per minute per IP and panel prefix. The guard runs first: successful authentication is never blocked by this limit. Only failed authentication is counted; further failures return `429` after the allowance is exhausted. Internal guard errors are logged and return generic `500` JSON without consuming the allowance.
+- Failed request-guard authentication has a separate normal limit of 60 failures per minute per IP and panel prefix. Valid credentials bypass this normal failure limit. A hard ceiling counts every guard failure, including failures over the normal limit: after 600 failures within a one-minute window starting at the first failure, every request from that IP receives `429` before the guard runs, until the window ends. These responses include the actual remaining wait in `Retry-After`. Guard 4xx errors return generic `401` JSON and count as failures; internal errors (5xx) are logged and return generic `500` JSON without counting. Tokens must be long random values; rate limits do not make short or predictable tokens safe.
 - Behind a reverse proxy, configure the framework's `m.Proxies` so `r.IP()` resolves the client IP through trusted proxies.
 - Legacy `WithAuth` cannot be combined with `WithAPI`; startup returns an error. Use `WithAccounts` or `WithAuthGuard` for the panel and supply a separate stateless API guard.
 
@@ -876,8 +876,8 @@ Common error status codes:
 - `401` — Unauthenticated request (missing or rejected token).
 - `403` — Policy denial, invalid or unauthorized tenant, or unavailable header action.
 - `404` — Unknown resource, record, or action not enabled with `.WithAPI()`.
-- `422` — Validation failure with per-field `errors`. Only the API rejects invalid `page` values: non-numbers report `must be a number`, and values above 1000000 report `at most 1000000`. The UI falls back to page 1 for non-numbers and clamps large pages to 1000000 (or uses page 1 on parse overflow).
-- `429` — Per-user rate limit exceeded (`APIConfig.PerMinute`, default `60`/min/user), or the separate per-IP failed-guard limit exceeded.
+- `422` — Validation failure with per-field `errors`. Only the API rejects invalid `page` values: non-numbers report `must be a number`, values above 1000000 (including integer overflow) report `at most 1000000`, and zero or negative pages report `must be at least 1`. The UI falls back to page 1 for non-numbers and clamps large pages to 1000000 (or uses page 1 on parse overflow).
+- `429` — Per-user rate limit exceeded (`APIConfig.PerMinute`, default `60`/min/user), or a per-IP failed-guard limit exceeded (the normal failure allowance or the hard ceiling that blocks all requests before authentication).
 - `500` — Internal request-guard error (logged; generic JSON without error details).
 
 ### Actions and Typed Input

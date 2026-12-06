@@ -99,9 +99,9 @@ func TestAPISecondReviewPageValidation(t *testing.T) {
 		if tc.page == "1000001" {
 			expectedPage = `"current_page":1000000`
 		}
-		c.ActingAs(&RsUser{ID: 1}).WithHeader("X-Inertia", "true").Get("/admin/docs?page=" + tc.page).AssertStatus(200).AssertSee(expectedPage)
+		c.ActingAs(&RsUser{ID: 1}).WithHeader("X-Inertia", "true").WithHeader("X-Inertia-Version", "test").Get("/admin/docs?page=" + tc.page).AssertStatus(200).AssertSee(expectedPage)
 	}
-	c.ActingAs(&RsUser{ID: 1}).WithHeader("X-Inertia", "true").Get("/admin/docs?page=abc").AssertStatus(200).AssertSee(`"current_page":1`)
+	c.ActingAs(&RsUser{ID: 1}).WithHeader("X-Inertia", "true").WithHeader("X-Inertia-Version", "test").Get("/admin/docs?page=abc").AssertStatus(200).AssertSee(`"current_page":1`)
 }
 
 func TestAPISecondReviewBulkViewPermission(t *testing.T) {
@@ -116,7 +116,7 @@ func TestAPISecondReviewBulkViewPermission(t *testing.T) {
 			})
 			apiSeed(t, c, 1, "SECRET")
 			body := map[string]any{"ids": []int{1}, "data": map[string]any{"note": "OK"}}
-			c.ActingAs(&RsUser{ID: 1}).WithHeader("X-Inertia", "true").Get("/admin/docs").AssertStatus(200).AssertSee("SECRET")
+			c.ActingAs(&RsUser{ID: 1}).WithHeader("X-Inertia", "true").WithHeader("X-Inertia-Version", "test").Get("/admin/docs").AssertStatus(200).AssertSee("SECRET")
 			c.ActingAs(&RsUser{ID: 1}).WithoutRedirects().PostJSON("/admin/docs/actions/touch", body).AssertStatus(302)
 			want := 1
 			if refused {
@@ -125,7 +125,7 @@ func TestAPISecondReviewBulkViewPermission(t *testing.T) {
 			if calls != want {
 				t.Fatalf("UI calls %d, want %d", calls, want)
 			}
-			result := (&bkEnv{}).result(t, c.ActingAs(&RsUser{ID: 1}).WithHeader("X-Inertia", "true"), "docs")
+			result := (&bkEnv{}).result(t, c.ActingAs(&RsUser{ID: 1}).WithHeader("X-Inertia", "true").WithHeader("X-Inertia-Version", "test"), "docs")
 			if refused && (len(result.Entries) != 1 || result.Entries[0].Label != "") {
 				t.Fatalf("label leaked: %+v", result)
 			}
@@ -146,7 +146,7 @@ func TestAPISecondReviewUIBulkDeleteLabels(t *testing.T) {
 			})
 			apiSeed(t, c, 1, "SECRET")
 			c.ActingAs(&RsUser{ID: 1}).WithoutRedirects().PostJSON("/admin/docs/bulk-delete", map[string]any{"ids": []int{1}}).AssertStatus(302)
-			result := (&bkEnv{}).result(t, c.ActingAs(&RsUser{ID: 1}).WithHeader("X-Inertia", "true"), "docs")
+			result := (&bkEnv{}).result(t, c.ActingAs(&RsUser{ID: 1}).WithHeader("X-Inertia", "true").WithHeader("X-Inertia-Version", "test"), "docs")
 			want := ""
 			if viewable {
 				want = "SECRET"

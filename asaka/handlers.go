@@ -2,6 +2,7 @@ package asaka
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -167,7 +168,11 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	page, pageErr := strconv.Atoi(r.URL.Query().Get("page"))
 	if pageErr != nil && r.URL.Query().Get("page") != "" {
 		if isAPI(r) {
-			return web.JSON(map[string]any{"errors": map[string]string{"page": "Page must be a number."}}).WithStatus(422)
+			message := "Page must be a number."
+			if errors.Is(pageErr, strconv.ErrRange) {
+				message = "Page must be at most 1000000."
+			}
+			return web.JSON(map[string]any{"errors": map[string]string{"page": message}}).WithStatus(422)
 		}
 		page = 1
 	}
@@ -178,6 +183,9 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		page = 1_000_000
 	}
 	if page < 1 {
+		if isAPI(r) && r.URL.Query().Get("page") != "" {
+			return web.JSON(map[string]any{"errors": map[string]string{"page": "Page must be at least 1."}}).WithStatus(422)
+		}
 		page = 1
 	}
 	perPage, _ := strconv.Atoi(r.URL.Query().Get("per_page"))

@@ -60,7 +60,7 @@ func apiClient(t *testing.T, mutate ...func(*asaka.Panel)) *laraveltest.Client {
 	for _, m := range mutate {
 		m(p)
 	}
-	return laraveltest.New(t, laravel.Options{Drivers: []db.Driver{sqlite.Driver}, Packages: []laravel.Package{asaka.Package(p)}, Middleware: func(m *laravel.Middleware, _ *config.Config) { m.Web.Append(inertia.Middleware{}) }}, laraveltest.Env(map[string]string{"DATABASE_URL": dsn, "APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}))
+	return laraveltest.New(t, laravel.Options{Drivers: []db.Driver{sqlite.Driver}, Packages: []laravel.Package{asaka.Package(p)}, Middleware: func(m *laravel.Middleware, _ *config.Config) { m.Web.Append(inertia.Middleware{Version: func(*web.Request) string { return "test" }}) }}, laraveltest.Env(map[string]string{"DATABASE_URL": dsn, "APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}))
 }
 
 func TestAPIExposureAndGuard(t *testing.T) {
@@ -335,7 +335,7 @@ func TestAPIReviewHiddenBulkLabel(t *testing.T) {
 				r.AssertStatus(200).AssertDontSee("TOP-SECRET-NAME").AssertDontSee(`"label":`).AssertSee(`"skipped":1`).AssertSee(`"code":"not_found"`)
 			} else {
 				r.AssertStatus(302)
-				c.ActingAs(&RsUser{ID: 1}).WithHeader("X-Inertia", "true").Get("/admin/docs").AssertStatus(200).AssertSee("TOP-SECRET-NAME").AssertSee(`"done":1`).AssertSee(`"skipped":0`)
+				c.ActingAs(&RsUser{ID: 1}).WithHeader("X-Inertia", "true").WithHeader("X-Inertia-Version", "test").Get("/admin/docs").AssertStatus(200).AssertSee("TOP-SECRET-NAME").AssertSee(`"done":1`).AssertSee(`"skipped":0`)
 			}
 		})
 	}
@@ -402,7 +402,7 @@ func TestAPIReviewTypedInputErrors(t *testing.T) {
 func TestAPIReviewHugePage(t *testing.T) {
 	c := apiClient(t)
 	c.WithToken("test").Get("/api/admin/docs?page=922337203685477580&limit=100").AssertStatus(422)
-	c.ActingAs(&RsUser{ID: 1}).WithHeader("X-Inertia", "true").Get("/admin/docs?page=922337203685477580&limit=100").AssertStatus(200).AssertSee(`"current_page":1000000`)
+	c.ActingAs(&RsUser{ID: 1}).WithHeader("X-Inertia", "true").WithHeader("X-Inertia-Version", "test").Get("/admin/docs?page=922337203685477580&limit=100").AssertStatus(200).AssertSee(`"current_page":1000000`)
 }
 
 func TestAPIReviewDescribePolicy(t *testing.T) {
