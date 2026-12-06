@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -950,6 +951,38 @@ func (p *Panel) prepareBulkAction(r *web.Request, res *Resource, action *Action,
 
 // runBulkAction runs a row or bulk action on the selected rows.
 func (p *Panel) runBulkAction(r *web.Request, res *Resource, action *Action, entries []*bulkEntry, body bulkBody, formData map[string]any) *web.Response {
+	if !isAPI(r) || body.Versions == nil {
+		return p.runBulkActionNow(r, res, action, entries, body, formData)
+	}
+	tc := p.tenantCondOf(r, res)
+	// Lock base rows before the API-shaped reread (which can contain outer joins).
+	keys := make([]any, 0, len(entries))
+	for _, e := range entries {
+		if e.key != nil {
+			keys = append(keys, e.key)
+		}
+	}
+	sort.Slice(keys, func(i, j int) bool { return fmt.Sprint(keys[i]) < fmt.Sprint(keys[j]) })
+	var response *web.Response
+	err := db.Transaction(r, func(ctx context.Context) error {
+		tr := r.WithContext(ctx)
+		defer p.tenantChoice.Delete(tr)
+		for _, key := range keys {
+			if _, err := p.readRecordRow(tr, tc, res, key, true); err != nil {
+				return err
+			}
+		}
+		// Each/Run receive the transaction through the same framework request.
+		response = p.runBulkActionNow(tr, res, action, entries, body, formData)
+		return response.Cause()
+	})
+	if err != nil {
+		return web.Fail(err)
+	}
+	return response
+}
+
+func (p *Panel) runBulkActionNow(r *web.Request, res *Resource, action *Action, entries []*bulkEntry, body bulkBody, formData map[string]any) *web.Response {
 	run, response := p.prepareBulkAction(r, res, action, entries, body)
 	if response != nil {
 		return response

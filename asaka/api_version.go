@@ -56,12 +56,16 @@ func apiTimestamp(v any) string {
 }
 
 func apiVersion(r *web.Request, res *Resource, row, output map[string]any) string {
+	timestamp := ""
 	if state, _ := r.Value(apiRequestKey{}).(*apiRequestState); state != nil {
 		if saved, ok := state.rows[fmt.Sprintf("%p", row)]; ok && saved.version != "" {
-			return saved.version
+			timestamp = saved.version
 		}
 	}
 	b, _ := json.Marshal(output)
+	if timestamp != "" {
+		b = append(append([]byte(timestamp), 0), b...)
+	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }

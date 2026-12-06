@@ -907,7 +907,7 @@ approveAction := asaka.ActionInput(
 
 ## MCP (v0.31+)
 
-Asaka exposes an optional Model Context Protocol (MCP) server per panel, built on the official MCP Go SDK (`v1.9`) using stateless Streamable HTTP with JSON responses (no SSE streams and no server-side MCP sessions).
+Asaka exposes an optional Model Context Protocol (MCP) server per panel, built on the official MCP Go SDK (`v1.9`) using stateless Streamable HTTP with JSON responses (no SSE streams and no server-side MCP sessions). JSON-RPC batches are refused with HTTP 400 before reaching the SDK.
 
 ### Enabling MCP
 
@@ -961,11 +961,13 @@ Include `-H "X-Asaka-Tenant: <tenant>"` when calling a multi-tenant panel.
 
 ### Optimistic Concurrency (`_version` and `versions`)
 
-Every record returned by `list` and `get` includes a `_version` field. Asaka uses `updated_at` when available and falls back to a hash of the API-visible row otherwise.
+Every record returned by `list` and `get` includes a `_version` field. The version hashes the API-visible output together with `updated_at` when available; hidden fields are excluded from the output hash.
 
 - **REST API actions**: the `versions` map is optional; when provided, every supplied ID is validated.
 - **MCP record actions**: `versions` is **required** for all target `ids`.
 - **MCP header actions** (actions with no `ids`): `versions` is not required.
+
+For versioned REST API and MCP record actions, the server locks and rereads the target rows, checks versions, and runs the synchronous action in the same database transaction (`FOR UPDATE` on PostgreSQL/MySQL; a plain transaction on SQLite). Action callbacks must use the supplied context for database work to join this transaction; writes on independent connections and external side effects are outside it.
 
 If any target row has changed since it was read, the affected row is rejected with error code `stale`. Callers should reread the affected record(s) and reconsider before retrying.
 
@@ -976,7 +978,9 @@ Actions marked with `RequiresConfirmation` use a two-step flow over MCP:
 1. **First call**: executes nothing and returns the target rows (`label` and `version`), the submitted `data`, and a confirmation token.
 2. **Second call**: repeat the call with the exact same `ids`, `versions`, `data`, and confirmation token within **10 minutes**.
 
-Confirmation tokens are signed with HMAC-SHA256 using the application key and bind the action, user, tenant, and expiry. Any change to `ids`, `versions`, or `data`, as well as an expired or tampered token, is refused.
+Confirmation tokens are single-use and signed with HMAC-SHA256 using a purpose key derived as `HMAC(APP_KEY, "asaka:mcp-confirm")`. They bind the action, user, tenant, and expiry. Changed inputs, expired or tampered tokens, and reused tokens are refused. The framework cache stores each consumed MAC until expiry; use a shared, atomic cache store across server processes.
+
+Confirmation is an agent-safety step, not a security boundary: the same bearer token can call the REST action directly without MCP confirmation.
 
 ### Responses and Errors
 

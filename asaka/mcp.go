@@ -1,6 +1,7 @@
 package asaka
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/hmac"
@@ -19,6 +20,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.laravel.com/auth"
+	"go.laravel.com/cache"
 	"go.laravel.com/config"
 	"go.laravel.com/date"
 	"go.laravel.com/routing"
@@ -45,14 +47,26 @@ func (p *Panel) mcpError() error {
 			continue
 		}
 		toolNames := []string{res.Slug + "_list", res.Slug + "_get"}
-		for _, group := range [][]Action{res.HeaderActions, res.RowActions, res.BulkActions} {
+		for i, group := range [][]Action{res.HeaderActions, res.RowActions, res.BulkActions} {
 			for _, a := range group {
 				if a.API {
 					toolNames = append(toolNames, res.Slug+"_"+a.Name)
-					if a.inputType != nil {
-						if _, err := jsonschema.ForType(a.inputType, nil); err != nil {
-							return fmt.Errorf("asaka: MCP action %s schema: %w", a.Name, err)
-						}
+					found, _ := findAction(res, a.Name)
+					if found == nil || a.Run == nil && a.RunWithForm == nil && a.Each == nil || i == 0 && a.Run == nil && a.RunWithForm == nil {
+						return fmt.Errorf("asaka: MCP action %s requires a synchronous handler", a.Name)
+					}
+					var fields []Field
+					collectSchemaFields(a.Form, &fields)
+					inputs := make([]mcpFormField, 0, len(fields))
+					for _, f := range fields {
+						inputs = append(inputs, mcpFormField{Name: f.Name, Type: f.Type, Required: f.Required})
+					}
+					schema, err := mcpActionSchema(&a, inputs, i == 0)
+					if err == nil {
+						_, err = resolveMCPSchema(schema)
+					}
+					if err != nil {
+						return fmt.Errorf("asaka: MCP action %s schema: %w", a.Name, err)
 					}
 				}
 			}
@@ -76,10 +90,36 @@ func (mcpRequestMiddleware) Handle(r *web.Request, next web.Next) *web.Response 
 func (p *Panel) mountMCP(route *routing.Router) {
 	sdk := mcp.NewStreamableHTTPHandler(func(hr *http.Request) *mcp.Server {
 		return (&mcpRequest{p: p, r: hr.Context().Value(mcpRequestKey{}).(*web.Request)}).server()
-	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true,
+		// Bearer-only authentication and session refusal make DNS rebinding harmless behind loopback proxies.
+		DisableLocalhostProtection: true})
 	route.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, hr *http.Request) {
 		r := hr.Context().Value(mcpRequestKey{}).(*web.Request)
 		defer p.tenantChoice.Delete(r)
+		if hr.Method == http.MethodPost && hr.Body != nil {
+			reader := bufio.NewReader(hr.Body)
+			hr.Body = struct {
+				io.Reader
+				io.Closer
+			}{reader, hr.Body}
+			for {
+				b, err := reader.Peek(1)
+				if err != nil {
+					break
+				}
+				if bytes.ContainsRune([]byte(" \t\r\n"), rune(b[0])) {
+					_, _ = reader.ReadByte()
+					continue
+				}
+				if b[0] == '[' {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusBadRequest)
+					_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32600, "message": "JSON-RPC batches are not supported."}})
+					return
+				}
+				break
+			}
+		}
 		sdk.ServeHTTP(w, hr)
 	})).Middleware(mcpRequestMiddleware{})
 }
@@ -130,10 +170,7 @@ func (m *mcpRequest) server() *mcp.Server {
 			Actions []struct {
 				Name   string
 				Header bool
-				Fields []struct {
-					Name, Type string
-					Required   bool
-				}
+				Fields []mcpFormField
 			} `json:"actions"`
 		} `json:"resources"`
 	}
@@ -179,50 +216,112 @@ func (m *mcpRequest) server() *mcp.Server {
 		m.add(server, res, "get", nil, objectSchema(map[string]any{"id": map[string]any{"type": []string{"integer", "string"}}}, "id"), true)
 		for _, ad := range desc.Actions {
 			action, _ := findAction(res, ad.Name)
-			props := map[string]any{}
-			required := []string{}
-			for _, f := range ad.Fields {
-				props[f.Name] = scalarSchema(f.Type)
-				if f.Required {
-					required = append(required, f.Name)
-				}
-			}
-			dataSchema := objectSchema(props, required...)
-			var definitions any
-			if action.inputType != nil {
-				typed, _ := jsonschema.ForType(action.inputType, nil)
-				b, _ := json.Marshal(typed)
-				var ts map[string]any
-				_ = json.Unmarshal(b, &ts)
-				if tp, ok := ts["properties"].(map[string]any); ok {
-					for k := range props {
-						if v, ok := tp[k]; ok {
-							props[k] = v
-						}
-					}
-				}
-				if defs, ok := ts["$defs"]; ok {
-					definitions = defs
-				}
-			}
-			input := map[string]any{"data": dataSchema, "confirmation": scalarSchema("string")}
-			req := []string{}
-			if len(required) > 0 {
-				req = append(req, "data")
-			}
-			if !ad.Header {
-				input["ids"] = map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": []string{"integer", "string"}}}
-				input["versions"] = map[string]any{"type": "object", "additionalProperties": scalarSchema("string")}
-				req = append(req, "ids", "versions")
-			}
-			schema := objectSchema(input, req...)
-			if definitions != nil {
-				schema["$defs"] = definitions
+			if action == nil {
+				continue
+			} // Startup validates every published action.
+			schema, err := mcpActionSchema(action, ad.Fields, ad.Header)
+			if err != nil {
+				continue
 			}
 			m.add(server, res, ad.Name, action, schema, false)
 		}
 	}
 	return server
+}
+
+type mcpFormField struct {
+	Name, Type string
+	Required   bool
+}
+
+func mcpActionSchema(action *Action, fields []mcpFormField, header bool) (map[string]any, error) {
+	props := map[string]any{}
+	required := []string{}
+	for _, f := range fields {
+		props[f.Name] = scalarSchema(f.Type)
+		if f.Required {
+			required = append(required, f.Name)
+		}
+	}
+	dataSchema := objectSchema(props, required...)
+	var definitions any
+	if action.inputType != nil {
+		typed, err := jsonschema.ForType(action.inputType, nil)
+		if err != nil {
+			return nil, err
+		}
+		b, _ := json.Marshal(typed)
+		var ts map[string]any
+		_ = json.Unmarshal(b, &ts)
+		if tp, ok := ts["properties"].(map[string]any); ok {
+			for k := range props {
+				if v, ok := tp[k]; ok {
+					props[k] = v
+				}
+			}
+		}
+		if defs, ok := ts["$defs"]; ok {
+			definitions = defs
+		}
+	}
+	input := map[string]any{"data": dataSchema, "confirmation": scalarSchema("string")}
+	req := []string{}
+	if len(required) > 0 {
+		req = append(req, "data")
+	}
+	if !header {
+		input["ids"] = map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": []string{"integer", "string"}}}
+		input["versions"] = map[string]any{"type": "object", "additionalProperties": scalarSchema("string")}
+		req = append(req, "ids", "versions")
+	}
+	schema := objectSchema(input, req...)
+	if definitions != nil {
+		schema["$defs"] = reachableMCPDefinitions(schema, definitions)
+	}
+	return schema, nil
+}
+
+// Only publish definitions referenced by the visible form properties, including transitive references.
+func reachableMCPDefinitions(schema map[string]any, definitions any) map[string]any {
+	defs, _ := definitions.(map[string]any)
+	used := map[string]any{}
+	var visit func(any)
+	visit = func(value any) {
+		switch v := value.(type) {
+		case map[string]any:
+			if ref, ok := v["$ref"].(string); ok && strings.HasPrefix(ref, "#/$defs/") {
+				name := strings.Split(strings.TrimPrefix(ref, "#/$defs/"), "/")[0]
+				name = strings.ReplaceAll(strings.ReplaceAll(name, "~1", "/"), "~0", "~")
+				if _, seen := used[name]; !seen {
+					if def, exists := defs[name]; exists {
+						used[name] = def
+						visit(def)
+					}
+				}
+			}
+			for _, child := range v {
+				visit(child)
+			}
+		case []any:
+			for _, child := range v {
+				visit(child)
+			}
+		}
+	}
+	visit(schema)
+	return used
+}
+
+func resolveMCPSchema(schema map[string]any) (*jsonschema.Resolved, error) {
+	raw, err := json.Marshal(schema)
+	if err != nil {
+		return nil, err
+	}
+	var js jsonschema.Schema
+	if err := json.Unmarshal(raw, &js); err != nil {
+		return nil, err
+	}
+	return js.Resolve(nil)
 }
 
 func (m *mcpRequest) add(s *mcp.Server, res *Resource, operation string, action *Action, schema map[string]any, read bool) {
@@ -231,16 +330,11 @@ func (m *mcpRequest) add(s *mcp.Server, res *Resource, operation string, action 
 		destructive := action.RequiresConfirmation
 		annotations.DestructiveHint = &destructive
 	}
-	raw, _ := json.Marshal(schema)
-	var js jsonschema.Schema
-	err := json.Unmarshal(raw, &js)
-	var resolved *jsonschema.Resolved
-	if err == nil {
-		resolved, err = js.Resolve(nil)
-	}
+	resolved, err := resolveMCPSchema(schema)
 	if err != nil {
-		panic(fmt.Errorf("asaka: MCP schema %s_%s: %w", res.Slug, operation, err))
-	}
+		return
+	} // Action schemas are resolved during startup as well.
+
 	s.AddTool(&mcp.Tool{Name: res.Slug + "_" + operation, InputSchema: schema, Annotations: annotations}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		args := map[string]any{}
 		if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
@@ -255,7 +349,7 @@ func (m *mcpRequest) add(s *mcp.Server, res *Resource, operation string, action 
 		if err := resolved.Validate(args); err != nil {
 			return mcpFailure("Invalid tool arguments: " + err.Error()), nil
 		}
-		r := m.r.WithContext(ctx)
+		r := m.r.WithContext(context.WithValue(ctx, apiRequestKey{}, &apiRequestState{rows: map[string]apiRowValues{}}))
 		// SDK contexts preserve application services; authentication also lives in
 		// the original request context, which is inherited by the stateless transport.
 		hr := r.Request.Clone(r.Context())
@@ -268,6 +362,10 @@ func (m *mcpRequest) add(s *mcp.Server, res *Resource, operation string, action 
 		var response *web.Response
 		switch {
 		case action == nil && operation == "list":
+			// Preserve numeric spelling for query parameters; schema validation uses JSON scalar types.
+			decoder := json.NewDecoder(bytes.NewReader(req.Params.Arguments))
+			decoder.UseNumber()
+			_ = decoder.Decode(&args)
 			q := r.URL.Query()
 			for k, v := range args {
 				q.Set(k, fmt.Sprint(v))
@@ -410,11 +508,20 @@ func (m *mcpRequest) confirm(r *web.Request, res *Resource, a *Action, b bulkBod
 		return nil, fmt.Errorf("An application key is required for confirmation.")
 	}
 	data, _ := json.Marshal(payload)
-	mac := hmac.New(sha256.New, []byte(key))
+	purpose := hmac.New(sha256.New, []byte(key))
+	_, _ = purpose.Write([]byte("asaka:mcp-confirm"))
+	mac := hmac.New(sha256.New, purpose.Sum(nil))
 	_, _ = mac.Write(data)
 	expected := strconv.FormatInt(expiry, 10) + "." + hex.EncodeToString(mac.Sum(nil))
 	if token != "" {
 		if !hmac.Equal([]byte(token), []byte(expected)) {
+			return nil, fmt.Errorf(reread)
+		}
+		added, err := cache.Add(r, "asaka:mcp-confirm:used:"+hex.EncodeToString(mac.Sum(nil)), true, time.Unix(expiry, 0).Sub(date.Now(r)))
+		if err != nil {
+			return nil, fmt.Errorf("Unable to consume confirmation.")
+		}
+		if !added {
 			return nil, fmt.Errorf(reread)
 		}
 		return nil, nil
