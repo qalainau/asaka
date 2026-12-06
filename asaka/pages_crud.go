@@ -41,6 +41,24 @@ func (p *Panel) fetchRecordByID(r *web.Request, res *Resource, id any, includeTr
 }
 
 // buildResourceSchema constructs the JSON-serializable schema for any resource page.
+// toSchemaFor is the schema as the user of r sees it: a header action that its
+// Authorize refuses is left out, as a row or bulk action that it refuses is.
+func (res *Resource) toSchemaFor(r *web.Request) ResourceSchema {
+	s := res.toSchema()
+	if len(s.HeaderActions) == 0 {
+		return s
+	}
+	shown := make([]Action, 0, len(s.HeaderActions))
+	for _, a := range s.HeaderActions {
+		if a.Authorize != nil && !a.Authorize(r, nil) {
+			continue
+		}
+		shown = append(shown, a)
+	}
+	s.HeaderActions = shown
+	return s
+}
+
 func (res *Resource) toSchema() ResourceSchema {
 	pageMode := res.PageMode
 	if pageMode == "" {
@@ -188,7 +206,7 @@ func (p *Panel) handleCreatePage(r *web.Request, res *Resource) *web.Response {
 	relationOptions := p.loadRelationOptions(r, conn, res)
 
 	props := p.sharedPageProps(r)
-	props["resource"] = res.toSchema()
+	props["resource"] = res.toSchemaFor(r)
 	props["relation_options"] = relationOptions
 	props["header_widgets"] = resolveWidgets(r, res.HeaderWidgets, nil)
 	props["footer_widgets"] = resolveWidgets(r, res.FooterWidgets, nil)
@@ -215,7 +233,7 @@ func (p *Panel) handleViewPage(r *web.Request, res *Resource) *web.Response {
 	}
 
 	props := p.sharedPageProps(r)
-	props["resource"] = res.toSchema()
+	props["resource"] = res.toSchemaFor(r)
 	props["record_meta"] = res.evaluateRecordPageMeta(r, record, p.recordTrashed(r, res, record))
 	res.stripPolicyColumns(record)
 	props["record"] = record
@@ -260,7 +278,7 @@ func (p *Panel) handleEditPage(r *web.Request, res *Resource) *web.Response {
 	relationOptions := p.loadRelationOptions(r, conn, res)
 
 	props := p.sharedPageProps(r)
-	props["resource"] = res.toSchema()
+	props["resource"] = res.toSchemaFor(r)
 	props["record_meta"] = meta
 	props["record"] = record
 	if version != "" {

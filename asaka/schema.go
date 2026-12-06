@@ -323,7 +323,8 @@ type Action struct {
 	OnRecordPage bool `json:"on_record_page,omitempty"`
 	// Authorize decides who may press the action. A row or bulk action is
 	// refused (403) and hidden when it returns false for a selected record; a
-	// header action is asked with a nil record. Unset, it allows everyone.
+	// header action is asked with a nil record, and is left off the page when
+	// it returns false (v0.26). Unset, it allows everyone.
 	Authorize func(r *web.Request, record map[string]any) bool `json:"-"`
 	resume    resumer
 	// Each runs the action one record at a time (see WithEach).

@@ -1039,3 +1039,11 @@ func TestMixedBulkResultFlashesNoSuccessMessage(t *testing.T) {
 		t.Fatal("a clean run lost its message")
 	}
 }
+
+// A header action whose Authorize refuses the user is not in the page's schema (it was shown and then refused).
+func TestHeaderActionThatAuthorizeRefusesIsNotOnThePage(t *testing.T) {
+	e := bkSetup(t)
+	as := e.as("1")
+	res := as.Get("/admin/bk-plain").AssertOK()
+	res.AssertSee(`"name":"head"`).AssertDontSee(`"name":"head-denied"`)
+}
