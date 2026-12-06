@@ -2070,6 +2070,7 @@ export default function ResourceIndex({
                                             <button
                                                 type="button"
                                                 onClick={() => setColumnsMenuOpen((prev) => !prev)}
+                                                aria-expanded={columnsMenuOpen}
                                                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                                             >
                                                 <Columns3 className="h-3.5 w-3.5 text-slate-400" />

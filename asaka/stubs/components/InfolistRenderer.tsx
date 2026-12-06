@@ -323,7 +323,7 @@ function SectionNode({ node, record }: { node: InfolistNode; record: Record<stri
                                 ) : <bdi>{tLabel(node.label || '')}</bdi>}
                             </h3>
                         )}
-                        {node.description && (
+                        {node.description && (!node.collapsible || node.label) && (
                             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                                 <bdi>{tLabel(node.description)}</bdi>
                             </p>

@@ -959,6 +959,8 @@ function MultiSelectField({
     const [query, setQuery] = useState('');
     const containerRef = useRef<HTMLDivElement | null>(null);
     const inputRef = useRef<HTMLInputElement | null>(null);
+    const removeButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+    const toggleRef = useRef<HTMLButtonElement | null>(null);
 
     const optByVal = useMemo(() => new Map(options.map((o) => [o.value, o])), [options]);
 
@@ -1000,7 +1002,7 @@ function MultiSelectField({
                 className="flex min-h-[38px] w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm transition hover:border-slate-400 focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800"
             >
                 {selected.length > 0 && (
-                    selected.map((val) => {
+                    selected.map((val, index) => {
                         const opt = optByVal.get(val);
                         return (
                             <span
@@ -1010,8 +1012,18 @@ function MultiSelectField({
                                 <span>{opt ? tLabel(opt.label) : val}</span>
                                 <button
                                     type="button"
+                                    ref={(button) => {
+                                        if (button) removeButtonRefs.current.set(val, button);
+                                        else removeButtonRefs.current.delete(val);
+                                    }}
                                     onClick={(e) => {
                                         e.stopPropagation();
+                                        if (document.activeElement === e.currentTarget) {
+                                            const next = removeButtonRefs.current.get(selected[index + 1])
+                                                ?? removeButtonRefs.current.get(selected[index - 1])
+                                                ?? toggleRef.current;
+                                            next?.focus();
+                                        }
                                         toggleOption(val);
                                     }}
                                     className="rounded hover:text-rose-600"
@@ -1024,7 +1036,9 @@ function MultiSelectField({
                     })
                 )}
                 <button
-                    type="button" aria-expanded={open} id={id} aria-labelledby={`${labelId} ${id}-placeholder`}
+                    ref={toggleRef}
+                    type="button" aria-expanded={open} id={id}
+                    aria-labelledby={[labelId, selected.length === 0 ? `${id}-placeholder` : undefined].filter(Boolean).join(' ') || undefined}
                     aria-label={t('selectPlaceholder', { label: tLabel(field.label) })}
                     onClick={(e) => { e.stopPropagation(); setOpen((prev) => !prev); }}
                     className="flex min-w-4 flex-1 items-center justify-between self-stretch rounded text-start focus-visible:ring-2 focus-visible:ring-cyan-500"
@@ -2062,9 +2076,10 @@ function CodeEditorField({
                     spellCheck={false}
                     onBlur={() => { escapeTab.current = false; }}
                     value={strValue}
-                    onChange={(e) => onChange(e.target.value)}
+                    onChange={(e) => { escapeTab.current = false; onChange(e.target.value); }}
                     onKeyDown={(e) => {
                         if (e.key === 'Escape') {
+                            if (escapeTab.current) return;
                             escapeTab.current = true;
                             e.preventDefault();
                             e.stopPropagation();
@@ -2080,6 +2095,8 @@ function CodeEditorField({
                             window.setTimeout(() => {
                                 el.selectionStart = el.selectionEnd = start + 2;
                             }, 0);
+                        } else {
+                            escapeTab.current = false;
                         }
                     }}
                     className="w-full resize-y bg-transparent px-3 py-2.5 leading-5 text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
@@ -2916,6 +2933,7 @@ function FieldNodeView({
             ? `${prefix}/${resourceSlug}/_api/options/${field.name}`
             : undefined;
     const selfLabeled = field.type === 'checkbox' || field.type === 'toggle';
+    const LabelTag = ['checkbox_list', 'radio', 'toggle_buttons', 'rich_editor', 'key_value', 'builder', 'repeater', 'custom'].includes(field.type) ? 'div' : 'label';
 
     const CustomComp =
         field.type === 'custom' && field.custom_component ? getAsakaField(field.custom_component) : undefined;
@@ -2923,13 +2941,13 @@ function FieldNodeView({
     return (
         <div className={field.span_full ? 'col-span-full' : ''}>
             {!selfLabeled && (
-                <label id={`${fieldId}-label`} htmlFor={fieldId} className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <LabelTag id={`${fieldId}-label`} htmlFor={LabelTag === 'label' ? fieldId : undefined} className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     <bdi>{tLabel(field.label)}</bdi>
                     {field.required && <span className="ms-1 text-rose-500">*</span>}
                     {field.not_editable && (
                         <span className="ms-2 text-[10px] font-medium uppercase tracking-wide text-slate-400">{t('readOnlyField')}</span>
                     )}
-                </label>
+                </LabelTag>
             )}
 
             <fieldset disabled={field.not_editable} className={`m-0 min-w-0 border-0 p-0 ${field.not_editable ? 'opacity-70' : ''}`}>
@@ -3324,7 +3342,7 @@ function CollapsibleSectionNodeView({
                                 ) : <bdi>{tLabel(node.label || '')}</bdi>}
                             </h3>
                         )}
-                        {node.description && (
+                        {node.description && (!node.collapsible || node.label) && (
                             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                                 <bdi>{tLabel(node.description)}</bdi>
                             </p>

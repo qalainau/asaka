@@ -75,7 +75,7 @@ export function usePopoverFocus<T extends HTMLElement = HTMLDivElement>(open: bo
         candidates(container)[0]?.focus();
         const onKey = (event: KeyboardEvent) => {
             if (event.key !== 'Escape' || event.defaultPrevented || layers[layers.length - 1] !== container) return;
-            if (!container.contains(event.target as Node) && event.target !== previous) return;
+            if (!container.contains(event.target as Node) && event.target !== previous && event.target !== document.body) return;
             event.preventDefault();
             event.stopPropagation();
             close.current();
