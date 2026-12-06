@@ -34,6 +34,7 @@ import { useAccountSubmit } from '@/pages/Admin/Auth/AccountForm';
 import GlobalSearchModal from '@/components/GlobalSearchModal';
 import { type AsakaNotification, NotificationBell, ToastStack } from '@/components/NotificationCenter';
 import { isRTLLocale, registerPanelI18n, useI18n } from '@/lib/i18n';
+import { useDialogFocus, usePopoverFocus } from '@/lib/useDialogFocus';
 import { asakaHeaders } from '@/lib/csrf';
 
 export type NavItemDef = {
@@ -194,6 +195,10 @@ export default function AdminLayout({
     const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
     const [newTenantOpen, setNewTenantOpen] = useState(false);
     const [newTenantName, setNewTenantName] = useState('');
+    const shortcutsRef = useDialogFocus(shortcutsOpen, () => setShortcutsOpen(false));
+    const mobileRef = useDialogFocus(mobileMenuOpen, () => setMobileMenuOpen(false));
+    const tenantDialogRef = useDialogFocus<HTMLFormElement>(newTenantOpen, () => setNewTenantOpen(false));
+    const themeFocusRef = usePopoverFocus(themeMenuOpen, () => setThemeMenuOpen(false));
     const tenantCreate = useAccountSubmit(`${panel.prefix}/tenant/create`);
     const [tenantError, setTenantError] = useState('');
 
@@ -261,14 +266,9 @@ export default function AdminLayout({
                 setThemeMenuOpen(false);
             }
         };
-        const onEsc = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') setThemeMenuOpen(false);
-        };
         document.addEventListener('mousedown', onClickOutside);
-        window.addEventListener('keydown', onEsc);
         return () => {
             document.removeEventListener('mousedown', onClickOutside);
-            window.removeEventListener('keydown', onEsc);
         };
     }, [themeMenuOpen]);
 
@@ -288,10 +288,6 @@ export default function AdminLayout({
                     e.preventDefault();
                     targetForm.requestSubmit();
                 }
-                return;
-            }
-            if (e.key === 'Escape' && shortcutsOpen) {
-                setShortcutsOpen(false);
                 return;
             }
             if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -431,6 +427,7 @@ export default function AdminLayout({
                     <div key={group}>
                         <button
                             type="button"
+                            aria-expanded={panel.collapsible_nav_groups !== false ? !isCollapsed : undefined}
                             onClick={() =>
                                 panel.collapsible_nav_groups !== false &&
                                 setCollapsedGroups((prev) => ({ ...prev, [group]: !prev[group] }))
@@ -486,6 +483,7 @@ export default function AdminLayout({
                     <select
                         id="asaka-tenant-select"
                         value={panel.tenancy.current_id}
+                        aria-label={tLabel(panel.tenancy.label)}
                         onChange={(e) => switchTenant(e.target.value)}
                         className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-medium text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                     >
@@ -591,11 +589,12 @@ export default function AdminLayout({
                     onClick={() => setShortcutsOpen(false)}
                 >
                     <div
+                        ref={shortcutsRef} role="dialog" aria-modal="true" aria-labelledby="asaka-shortcuts-title" tabIndex={-1}
                         className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
                         onClick={(e) => e.stopPropagation()}
                     >
                         <div className="mb-3 flex items-center justify-between">
-                            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                            <h3 id="asaka-shortcuts-title" className="text-sm font-bold text-slate-900 dark:text-slate-100">
                                 {t('shortcutsHeading')}
                             </h3>
                             <button
@@ -658,10 +657,10 @@ export default function AdminLayout({
                 {mobileMenuOpen && (
                     <div className="fixed inset-0 z-40 flex lg:hidden">
                         <div className="fixed inset-0 bg-slate-950/50" onClick={() => setMobileMenuOpen(false)} />
-                        <div className="relative flex w-64 flex-col bg-white shadow-xl dark:bg-slate-900">
+                        <div ref={mobileRef} role="dialog" aria-modal="true" aria-labelledby="asaka-mobile-title" tabIndex={-1} className="relative flex w-64 flex-col bg-white shadow-xl dark:bg-slate-900">
                             <div className="flex h-14 items-center justify-between border-b border-slate-200 px-4 dark:border-slate-800">
-                                <span className="truncate text-sm font-bold">{panel.title}</span>
-                                <button type="button" onClick={() => setMobileMenuOpen(false)}>
+                                <span id="asaka-mobile-title" className="truncate text-sm font-bold">{panel.title}</span>
+                                <button type="button" aria-label={t('close')} onClick={() => setMobileMenuOpen(false)}>
                                     <X className="h-4 w-4" />
                                 </button>
                             </div>
@@ -780,7 +779,7 @@ export default function AdminLayout({
                                     <Palette className="h-4 w-4" />
                                 </button>
                                 {themeMenuOpen && (
-                                    <div className="absolute end-0 top-10 z-50 w-72 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                                    <div ref={themeFocusRef} className="absolute end-0 top-10 z-50 w-72 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
                                         <div className="mb-3 flex items-center justify-between">
                                             <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
                                                 {t('themeCustomizer')}
@@ -924,7 +923,8 @@ export default function AdminLayout({
             {newTenantOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
                     <form
-                        ref={tenantCreate.formRef}
+                        ref={(node) => { tenantCreate.formRef.current = node; tenantDialogRef.current = node; }}
+                        tabIndex={-1}
                         role="dialog" aria-modal="true" aria-labelledby="tenant-create-title"
                         onSubmit={createTenant}
                         className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900"
@@ -934,7 +934,7 @@ export default function AdminLayout({
                         </h3>
                         <label htmlFor="tenant-name" className="mt-3 block text-sm text-slate-600 dark:text-slate-300">{t('workspaceName')}</label>
                         <input
-                            id="tenant-name" name="name" autoComplete="organization" autoFocus
+                            id="tenant-name" name="name" autoComplete="organization"
                             type="text"
                             required
                             aria-invalid={!!tenantCreate.errors.name}
@@ -944,7 +944,7 @@ export default function AdminLayout({
                             placeholder={t('workspaceName')}
                             className="mt-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                         />
-                        {Object.entries(tenantCreate.errors).map(([key, text]) => <p key={key} id={key === 'name' ? 'tenant-name-error' : undefined} role="alert" tabIndex={-1} className="mt-1 text-xs text-rose-600">{text}</p>)}
+                        {Object.entries(tenantCreate.errors).map(([key, text]) => <p key={key} id={key === 'name' ? 'tenant-name-error' : undefined} role="alert" tabIndex={-1} className="focus-visible:ring-2 focus-visible:ring-cyan-500 mt-1 text-xs text-rose-600">{text}</p>)}
                         <div className="mt-4 flex justify-end gap-2">
                             <button
                                 type="button"

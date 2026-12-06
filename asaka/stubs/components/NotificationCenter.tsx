@@ -10,9 +10,10 @@ import {
     X,
     XCircle,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { asakaHeaders } from '@/lib/csrf';
 import { useFormat } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
@@ -79,7 +80,7 @@ export function ToastStack({
     notifications?: AsakaNotification[] | null;
     flash?: string | null;
 }) {
-    const { tLabel } = useI18n();
+    const { t, tLabel } = useI18n();
     const [items, setItems] = useState<(AsakaNotification & { _key: string })[]>([]);
 
     useEffect(() => {
@@ -150,7 +151,7 @@ export function ToastStack({
                             )}
                         </div>
                         <button
-                            type="button"
+                            aria-label={t('close')} type="button"
                             onClick={() => setItems((prev) => prev.filter((x) => x._key !== item._key))}
                             className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
                         >
@@ -189,6 +190,8 @@ export function NotificationBell({ prefix }: { prefix: string }) {
     const { t, tLabel } = useI18n();
     const fmt = useFormat();
     const [open, setOpen] = useState(false);
+    const dialogTitleId = useId();
+    const dialogRef = useDialogFocus(open, () => setOpen(false));
     const [items, setItems] = useState<AsakaNotification[]>([]);
     const [unread, setUnread] = useState(0);
     const [loading, setLoading] = useState(false);
@@ -328,13 +331,14 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                         onClick={() => setOpen(false)}
                     >
                         <div
+                            ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={dialogTitleId} tabIndex={-1}
                             className="flex h-full w-full max-w-md flex-col bg-white shadow-2xl dark:bg-slate-900"
                             onClick={(e) => e.stopPropagation()}
                         >
                         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
                             <div className="flex items-center gap-2">
                                 <Bell className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
-                                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                                <h3 id={dialogTitleId} className="text-sm font-semibold text-slate-900 dark:text-white">
                                     {t('bellTitle')}
                                 </h3>
                                 {unread > 0 && (
@@ -503,7 +507,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                         )}
                                     </div>
                                     <button
-                                        type="button"
+                                        aria-label={t('close')} type="button"
                                         onClick={() =>
                                             setLiveToasts((prev) => prev.filter((x) => x._key !== item._key))
                                         }

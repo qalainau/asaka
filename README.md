@@ -23,6 +23,10 @@ Built for Go from day one — not ported from PHP abstractions. Declare a resour
 - **Built for AI-assisted development**: Flat Go struct schemas, fast Go rebuilds, and a bundled Agent Skill (`.agents/skills/asaka`) let coding agents scaffold complete resources accurately.
 - **Drop-in React ecosystem**: Declare 90% of your admin in Go, and plug any React component (shadcn/ui, TanStack, Recharts, WarpUI) into fields, widgets, or custom pages in 10 lines via `registerAsakaField` / `registerAsakaWidget`.
 
+## Keyboard and focus
+
+Controls in Asaka operate with `Tab` and `Enter`. Press `Cmd+K` or `Ctrl+K` to open search, use `ArrowUp` and `ArrowDown` to choose a result, and press `Enter` to navigate. Modal dialogs move focus inside when opened, trap `Tab` and `Shift+Tab`, close on `Escape`, and restore focus afterward. Menus use plain links and buttons, and pressing `Escape` returns focus to the triggering control. Projects with previously copied pages need to re-copy them with `asaka install` to receive these changes.
+
 ## Status and tested databases
 
 Asaka is young: the first public release was on 2026-12-03, so expect rough edges and API changes between minor versions.

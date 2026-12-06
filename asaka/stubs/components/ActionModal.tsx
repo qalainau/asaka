@@ -1,8 +1,9 @@
 import { router } from '@inertiajs/react';
 import { Loader2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 import SchemaRenderer, { type SchemaField, type SchemaNode, type SchemaOption } from '@/components/SchemaRenderer';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { asakaHeaders } from '@/lib/csrf';
 import { useI18n } from '@/lib/i18n';
 
@@ -63,6 +64,8 @@ export default function ActionModal({
     onClose: () => void;
 }) {
     const { t, tLabel } = useI18n();
+    const titleId = useId();
+    const dialogRef = useDialogFocus(Boolean(action), onClose);
     const [formData, setFormData] = useState<Record<string, unknown>>({});
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [submitting, setSubmitting] = useState(false);
@@ -131,13 +134,14 @@ export default function ActionModal({
         <form onSubmit={handleSubmit} className="flex h-full flex-col">
             <div className="flex items-start justify-between border-b border-slate-200 px-6 py-4 dark:border-slate-800">
                 <div>
-                    <h3 className="text-base font-semibold text-slate-900 dark:text-white">{heading}</h3>
+                    <h3 id={titleId} className="text-base font-semibold text-slate-900 dark:text-white">{heading}</h3>
                     {description && (
                         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{description}</p>
                     )}
                 </div>
                 <button
                     type="button"
+                    aria-label={t('close')}
                     onClick={onClose}
                     className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
                 >
@@ -190,14 +194,14 @@ export default function ActionModal({
     if (action.slide_over) {
         return (
             <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-xs">
-                <div className="h-full w-full max-w-xl bg-white shadow-2xl dark:bg-slate-900">{panelBody}</div>
+                <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className="h-full w-full max-w-xl bg-white shadow-2xl dark:bg-slate-900">{panelBody}</div>
             </div>
         );
     }
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
-            <div className="max-h-[90vh] w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className="max-h-[90vh] w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
                 {panelBody}
             </div>
         </div>

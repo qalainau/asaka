@@ -381,12 +381,19 @@ export default function Dashboard({
                                                 return (
                                                     <tr
                                                         key={order.id}
+                                                        role="row" tabIndex={0}
+                                                        onKeyDown={(e) => {
+                                                            if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                                                                e.preventDefault();
+                                                                router.visit(`${prefix}/orders?search=${encodeURIComponent(order.order_number)}`);
+                                                            }
+                                                        }}
                                                         onClick={() =>
                                                             router.visit(
                                                                 `${prefix}/orders?search=${encodeURIComponent(order.order_number)}`,
                                                             )
                                                         }
-                                                        className="cursor-pointer transition hover:bg-cyan-50/50 dark:hover:bg-slate-800/60"
+                                                        className="focus-visible:ring-2 focus-visible:ring-cyan-500 cursor-pointer transition hover:bg-cyan-50/50 dark:hover:bg-slate-800/60"
                                                     >
                                                         <td className="whitespace-nowrap px-5 py-3 font-mono text-xs font-medium text-slate-800 dark:text-slate-200">
                                                             {order.order_number}

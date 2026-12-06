@@ -29,8 +29,9 @@ import {
     UploadCloud,
     X,
 } from 'lucide-react';
-import { type ClipboardEvent, type ComponentType, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { type ClipboardEvent, type ComponentType, createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 
+import { useDialogFocus, usePopoverFocus } from '@/lib/useDialogFocus';
 import { asakaHeaders } from '@/lib/csrf';
 import { useFormat } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
@@ -193,7 +194,7 @@ function StarRatingCustomField({ value, onChange }: AsakaCustomFieldProps) {
                             onMouseEnter={() => setHover(star)}
                             onClick={() => onChange(star)}
                             aria-label={t('rateStars', { star })}
-                            className="rounded-md p-1 transition hover:scale-110 focus:outline-none"
+                            className="rounded-md p-1 transition hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
                         >
                             <Star
                                 className={`h-5 w-5 transition ${
@@ -705,7 +706,7 @@ function PasswordInputField({
                 placeholder={field.placeholder}
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white py-2 pe-9 ps-3 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-300 bg-white py-2 pe-9 ps-3 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
             />
             <button
                 type="button"
@@ -737,6 +738,7 @@ function SearchableSelect({
     asyncEndpoint?: string;
 }) {
     const [open, setOpen] = useState(false);
+    const popoverRef = usePopoverFocus(open, () => { setOpen(false); setQuery(''); });
     const [query, setQuery] = useState('');
     const [remoteOptions, setRemoteOptions] = useState<SchemaOption[]>([]);
     const [loadingRemote, setLoadingRemote] = useState(false);
@@ -819,21 +821,10 @@ function SearchableSelect({
                 setQuery('');
             }
         };
-        const onKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') {
-                e.preventDefault();
-                setOpen(false);
-                setQuery('');
-                triggerRef.current?.focus();
-            }
-        };
-
         document.addEventListener('mousedown', onMouseDown);
-        document.addEventListener('keydown', onKeyDown);
         return () => {
             window.clearTimeout(timer);
             document.removeEventListener('mousedown', onMouseDown);
-            document.removeEventListener('keydown', onKeyDown);
         };
     }, [open]);
 
@@ -862,7 +853,7 @@ function SearchableSelect({
                         return !prev;
                     });
                 }}
-                className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-start text-sm transition hover:border-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:hover:border-slate-600"
+                className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-start text-sm transition hover:border-slate-400 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:hover:border-slate-600"
             >
                 <span
                     className={
@@ -879,7 +870,7 @@ function SearchableSelect({
             </button>
 
             {open && (
-                <div className="absolute start-0 z-50 mt-1.5 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                <div ref={popoverRef} className="absolute start-0 z-50 mt-1.5 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
                     <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2 dark:border-slate-800">
                         <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                         <input
@@ -888,7 +879,7 @@ function SearchableSelect({
                             value={query}
                             onChange={(e) => setQuery(e.target.value)}
                             placeholder={t('searchOptionsPlaceholder')}
-                            className="w-full bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none dark:text-slate-100 dark:placeholder:text-slate-500"
+                            className="w-full bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-slate-100 dark:placeholder:text-slate-500"
                         />
                         {loadingRemote && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-slate-400" />}
                     </div>
@@ -910,6 +901,7 @@ function SearchableSelect({
                                                 onChange(opt.value);
                                                 setOpen(false);
                                                 setQuery('');
+                                                triggerRef.current?.focus();
                                             }}
                                             className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-start text-xs transition ${
                                                 isSelected
@@ -950,6 +942,7 @@ function MultiSelectField({
 }) {
     const selected = useMemo(() => parseStringArray(value), [value]);
     const [open, setOpen] = useState(false);
+    const popoverRef = usePopoverFocus(open, () => { setOpen(false); setQuery(''); });
     const [query, setQuery] = useState('');
     const containerRef = useRef<HTMLDivElement | null>(null);
     const inputRef = useRef<HTMLInputElement | null>(null);
@@ -990,17 +983,9 @@ function MultiSelectField({
     return (
         <div ref={containerRef} className="relative">
             <div
-                onClick={() => {
-                    setOpen(true);
-                    window.setTimeout(() => inputRef.current?.focus(), 0);
-                }}
                 className="flex min-h-[38px] w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm transition hover:border-slate-400 focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800"
             >
-                {selected.length === 0 ? (
-                    <span className="px-0.5 text-slate-400 dark:text-slate-500">
-                        {t('selectPlaceholder', { label: tLabel(field.label) })}
-                    </span>
-                ) : (
+                {selected.length > 0 && (
                     selected.map((val) => {
                         const opt = optByVal.get(val);
                         return (
@@ -1024,13 +1009,19 @@ function MultiSelectField({
                         );
                     })
                 )}
-                <ChevronDown
-                    className={`ms-auto h-4 w-4 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`}
-                />
+                <button
+                    type="button" aria-expanded={open}
+                    aria-label={t('selectPlaceholder', { label: tLabel(field.label) })}
+                    onClick={() => setOpen((prev) => !prev)}
+                    className="flex min-w-4 flex-1 items-center justify-between self-stretch rounded text-start focus-visible:ring-2 focus-visible:ring-cyan-500"
+                >
+                    {selected.length === 0 && <span className="px-0.5 text-slate-400 dark:text-slate-500">{t('selectPlaceholder', { label: tLabel(field.label) })}</span>}
+                    <ChevronDown className={`ms-auto h-4 w-4 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+                </button>
             </div>
 
             {open && (
-                <div className="absolute start-0 z-50 mt-1.5 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                <div ref={popoverRef} className="absolute start-0 z-50 mt-1.5 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
                     {field.searchable && (
                         <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2 dark:border-slate-800">
                             <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
@@ -1040,7 +1031,7 @@ function MultiSelectField({
                                 value={query}
                                 onChange={(e) => setQuery(e.target.value)}
                                 placeholder={t('searchOptionsPlaceholder')}
-                                className="w-full bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none dark:text-slate-100"
+                                className="w-full bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-slate-100"
                             />
                         </div>
                     )}
@@ -1125,7 +1116,7 @@ function ToggleField({
                 role="switch"
                 aria-checked={checked}
                 onClick={() => onChange(!checked)}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 focus:ring-2 focus:ring-cyan-500 focus:ring-offset-1 focus:outline-none dark:focus:ring-offset-slate-900 ${
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 focus:ring-2 focus:ring-cyan-500 focus:ring-offset-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:focus:ring-offset-slate-900 ${
                     checked ? 'bg-emerald-500 dark:bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
                 }`}
             >
@@ -1338,7 +1329,7 @@ function ColorPickerField({
                     value={value}
                     onChange={(e) => onChange(e.target.value)}
                     placeholder="#06b6d4"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-900"
                 />
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1458,8 +1449,14 @@ function FileUploadField({
                     setDragActive(false);
                     void handleFiles(e.dataTransfer.files);
                 }}
+                role="button" tabIndex={0} aria-label={t('uploadFiles')}
+                onKeyDown={(e) => {
+                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                        e.preventDefault(); fileInputRef.current?.click();
+                    }
+                }}
                 onClick={() => fileInputRef.current?.click()}
-                className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed px-4 py-5 text-center transition ${
+                className={`focus-visible:ring-2 focus-visible:ring-cyan-500 flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed px-4 py-5 text-center transition ${
                     dragActive
                         ? 'border-cyan-500 bg-cyan-50/70 dark:bg-cyan-950/30'
                         : 'border-slate-300 bg-slate-50/70 hover:border-cyan-400 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900/40 dark:hover:border-cyan-600'
@@ -1654,7 +1651,7 @@ function RichEditorField({
                 onInput={emitHtml}
                 onBlur={handleBlur}
                 onPaste={handlePaste}
-                className="min-h-[130px] px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none dark:text-slate-100 [&_blockquote]:border-s-2 [&_blockquote]:border-cyan-500 [&_blockquote]:ps-3 [&_h2]:text-base [&_h2]:font-bold [&_h3]:text-sm [&_h3]:font-semibold [&_ol]:list-decimal [&_ol]:ps-5 [&_pre]:rounded [&_pre]:bg-slate-900 [&_pre]:p-2 [&_pre]:font-mono [&_pre]:text-xs [&_pre]:text-slate-100 [&_ul]:list-disc [&_ul]:ps-5"
+                className="min-h-[130px] px-3.5 py-2.5 text-sm text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-slate-100 [&_blockquote]:border-s-2 [&_blockquote]:border-cyan-500 [&_blockquote]:ps-3 [&_h2]:text-base [&_h2]:font-bold [&_h3]:text-sm [&_h3]:font-semibold [&_ol]:list-decimal [&_ol]:ps-5 [&_pre]:rounded [&_pre]:bg-slate-900 [&_pre]:p-2 [&_pre]:font-mono [&_pre]:text-xs [&_pre]:text-slate-100 [&_ul]:list-disc [&_ul]:ps-5"
             />
         </div>
     );
@@ -1694,9 +1691,10 @@ function MarkdownEditorField({
     return (
         <div className="overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-2 py-1.5 dark:border-slate-700 dark:bg-slate-900/70">
-                <div className="flex items-center gap-1">
+                <div role="tablist" className="flex items-center gap-1">
                     <button
                         type="button"
+                        role="tab" aria-selected={tab === 'write'}
                         onClick={() => setTab('write')}
                         className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
                             tab === 'write'
@@ -1708,6 +1706,7 @@ function MarkdownEditorField({
                     </button>
                     <button
                         type="button"
+                        role="tab" aria-selected={tab === 'preview'}
                         onClick={() => setTab('preview')}
                         className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
                             tab === 'preview'
@@ -1753,7 +1752,7 @@ function MarkdownEditorField({
                     placeholder={field.placeholder}
                     value={value}
                     onChange={(e) => onChange(e.target.value)}
-                    className="w-full resize-y bg-transparent px-3.5 py-2.5 font-mono text-xs text-slate-800 focus:outline-none dark:text-slate-100"
+                    className="w-full resize-y bg-transparent px-3.5 py-2.5 font-mono text-xs text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-slate-100"
                 />
             ) : (
                 <div
@@ -1830,7 +1829,7 @@ function TagsInputField({
                         if (draft.trim()) addTag(draft);
                     }}
                     placeholder={field.placeholder || t('tagPlaceholder')}
-                    className="min-w-[140px] flex-1 bg-transparent py-0.5 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none dark:text-slate-100"
+                    className="min-w-[140px] flex-1 bg-transparent py-0.5 text-xs text-slate-800 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-slate-100"
                 />
             </div>
 
@@ -1898,7 +1897,7 @@ function KeyValueField({
                                 const next = rows.map((r, i) => (i === idx ? { ...r, k: e.target.value } : r));
                                 sync(next);
                             }}
-                            className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                            className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
                         />
                         <input
                             type="text"
@@ -1908,7 +1907,7 @@ function KeyValueField({
                                 const next = rows.map((r, i) => (i === idx ? { ...r, v: e.target.value } : r));
                                 sync(next);
                             }}
-                            className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                            className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
                         />
                         <button
                             type="button"
@@ -2007,7 +2006,7 @@ function CodeEditorField({
                             }, 0);
                         }
                     }}
-                    className="w-full resize-y bg-transparent px-3 py-2.5 leading-5 text-emerald-300 focus:outline-none"
+                    className="w-full resize-y bg-transparent px-3 py-2.5 leading-5 text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
                 />
             </div>
         </div>
@@ -2142,7 +2141,7 @@ function BuilderField({
                                                         required={bf.required}
                                                         value={String(item.data[bf.name] ?? '')}
                                                         onChange={(e) => updateBlockField(idx, bf.name, e.target.value)}
-                                                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
                                                     >
                                                         {(bf.options ?? []).map((opt) => (
                                                             <option key={opt.value} value={opt.value}>
@@ -2157,7 +2156,7 @@ function BuilderField({
                                                         placeholder={bf.placeholder}
                                                         value={String(item.data[bf.name] ?? '')}
                                                         onChange={(e) => updateBlockField(idx, bf.name, e.target.value)}
-                                                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
                                                     />
                                                 ) : bf.type === 'checkbox' || bf.type === 'toggle' ? (
                                                     <input
@@ -2173,7 +2172,7 @@ function BuilderField({
                                                         placeholder={bf.placeholder}
                                                         value={String(item.data[bf.name] ?? '')}
                                                         onChange={(e) => updateBlockField(idx, bf.name, e.target.value)}
-                                                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
                                                     />
                                                 )}
                                             </div>
@@ -2328,7 +2327,7 @@ function RepeaterField({
                                                             required={sf.required}
                                                             value={String(row[sf.name] ?? '')}
                                                             onChange={(e) => updateRow(idx, sf.name, e.target.value)}
-                                                            className="h-7 w-full rounded border border-transparent bg-transparent px-1.5 text-xs hover:border-slate-200 focus:border-cyan-500 focus:bg-white focus:outline-none dark:hover:border-slate-700 dark:focus:bg-slate-800"
+                                                            className="h-7 w-full rounded border border-transparent bg-transparent px-1.5 text-xs hover:border-slate-200 focus:border-cyan-500 focus:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:hover:border-slate-700 dark:focus:bg-slate-800"
                                                         >
                                                             {(sf.options ?? []).map((opt) => (
                                                                 <option key={opt.value} value={opt.value}>
@@ -2360,7 +2359,7 @@ function RepeaterField({
                                                             placeholder={sf.placeholder}
                                                             value={String(row[sf.name] ?? '')}
                                                             onChange={(e) => updateRow(idx, sf.name, e.target.value)}
-                                                            className={`h-7 w-full rounded border border-transparent bg-transparent px-1.5 text-xs hover:border-slate-200 focus:border-cyan-500 focus:bg-white focus:outline-none dark:hover:border-slate-700 dark:focus:bg-slate-800 ${
+                                                            className={`h-7 w-full rounded border border-transparent bg-transparent px-1.5 text-xs hover:border-slate-200 focus:border-cyan-500 focus:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:hover:border-slate-700 dark:focus:bg-slate-800 ${
                                                                 sf.type === 'number' ? 'text-end tabular-nums' : ''
                                                             }`}
                                                         />
@@ -2507,7 +2506,7 @@ function RepeaterField({
                                                     required={sf.required}
                                                     value={String(row[sf.name] ?? '')}
                                                     onChange={(e) => updateRow(idx, sf.name, e.target.value)}
-                                                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
                                                 >
                                                     {(sf.options ?? []).map((opt) => (
                                                         <option key={opt.value} value={opt.value}>
@@ -2532,7 +2531,7 @@ function RepeaterField({
                                                     placeholder={sf.placeholder}
                                                     value={String(row[sf.name] ?? '')}
                                                     onChange={(e) => updateRow(idx, sf.name, e.target.value)}
-                                                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
                                                 />
                                             )}
                                         </div>
@@ -2599,6 +2598,8 @@ function CreateOptionModal({
     onCreated: (opt: SchemaOption) => void;
     onClose: () => void;
 }) {
+    const dialogTitleId = useId();
+    const dialogRef = useDialogFocus(true, onClose);
     const formNodes = field.create_option_form ?? [];
     const [values, setValues] = useState<Record<string, unknown>>(() => {
         const init: Record<string, unknown> = {};
@@ -2658,14 +2659,15 @@ function CreateOptionModal({
         >
             <div
                 onClick={(e) => e.stopPropagation()}
+                ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={dialogTitleId} tabIndex={-1}
                 className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
             >
                 <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    <h3 id={dialogTitleId} className="text-sm font-bold text-slate-900 dark:text-slate-100">
                         {t('newRecord', { label: tLabel(field.label) })}
                     </h3>
                     <button
-                        type="button"
+                        aria-label={t('close')} type="button"
                         onClick={onClose}
                         className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
                     >
@@ -2735,7 +2737,7 @@ function TabsNodeView({
 
     return (
         <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 dark:border-slate-800">
+            <div role="tablist" className="flex flex-wrap items-center gap-1 border-b border-slate-200 dark:border-slate-800">
                 {visibleTabs.map((tab, idx) => {
                     const isActive = idx === safeIdx;
                     const hasErr = nodeHasError(tab, formErrors);
@@ -2743,8 +2745,9 @@ function TabsNodeView({
                         <button
                             key={tab.label || `tab-${idx}`}
                             type="button"
+                            role="tab" aria-selected={isActive}
                             onClick={() => setActiveIdx(idx)}
-                            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold transition ${
+                            className={`focus-visible:ring-2 focus-visible:ring-cyan-500 inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold transition ${
                                 isActive
                                     ? 'border-cyan-600 text-cyan-700 dark:text-cyan-300'
                                     : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -2976,7 +2979,7 @@ function FieldNodeView({
                                 required={field.required}
                                 value={String(formValues[field.name] ?? '')}
                                 onChange={(e) => onChange(field.name, e.target.value)}
-                                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
                             >
                                 {field.type === 'belongs_to' && (
                                     <option value="">
@@ -3031,7 +3034,7 @@ function FieldNodeView({
                     value={String(formValues[field.name] ?? '')}
                     placeholder={field.placeholder}
                     onChange={(e) => onChange(field.name, e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
                 />
             ) : field.type === 'password' ? (
                 <PasswordInputField
@@ -3045,7 +3048,7 @@ function FieldNodeView({
                     required={field.required}
                     value={normalizeDateTimeLocal(formValues[field.name])}
                     onChange={(e) => onChange(field.name, e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
                 />
             ) : (
                 <input
@@ -3058,7 +3061,7 @@ function FieldNodeView({
                     placeholder={field.placeholder}
                     value={String(formValues[field.name] ?? '')}
                     onChange={(e) => onChange(field.name, e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
                 />
             )}
             </fieldset>
@@ -3186,8 +3189,16 @@ function CollapsibleSectionNodeView({
         <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-900/40">
             {(node.label || node.description) && (
                 <div
+                    role={node.collapsible ? 'button' : undefined}
+                    tabIndex={node.collapsible ? 0 : undefined}
+                    aria-expanded={node.collapsible ? !collapsed : undefined}
+                    onKeyDown={(e) => {
+                        if (node.collapsible && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault(); setCollapsed((c) => !c);
+                        }
+                    }}
                     onClick={() => node.collapsible && setCollapsed((c) => !c)}
-                    className={`flex items-center justify-between border-b border-slate-200 pb-2 dark:border-slate-800 ${
+                    className={`focus-visible:ring-2 focus-visible:ring-cyan-500 flex items-center justify-between border-b border-slate-200 pb-2 dark:border-slate-800 ${
                         collapsed ? '' : 'mb-3.5'
                     } ${node.collapsible ? 'cursor-pointer select-none' : ''}`}
                 >

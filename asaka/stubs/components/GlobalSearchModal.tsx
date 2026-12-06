@@ -1,6 +1,8 @@
 import { router } from '@inertiajs/react';
 import { Activity, Building2, CornerDownLeft, Search, ShoppingCart, X, Zap } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+
+import { useDialogFocus } from '@/lib/useDialogFocus';
 
 type SearchItem = {
     id: number;
@@ -38,6 +40,9 @@ function GroupIcon({ name, className = 'h-3.5 w-3.5' }: { name: string; classNam
 }
 
 export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tLabel }: Props) {
+    const titleId = useId();
+    const resultsId = useId();
+    const dialogRef = useDialogFocus(open, onClose);
     const [query, setQuery] = useState('');
     const [groups, setGroups] = useState<SearchGroup[]>([]);
     const [serverMs, setServerMs] = useState<number | null>(null);
@@ -56,21 +61,16 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                 } else {
                     onOpen();
                 }
-            } else if (open && e.key === 'Escape') {
-                e.preventDefault();
-                onClose();
             }
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [open, onOpen, onClose]);
 
-    // Focus input when opened
+    // Reset the active result when opened
     useEffect(() => {
         if (open) {
             setActiveIdx(0);
-            const id = window.setTimeout(() => inputRef.current?.focus(), 10);
-            return () => window.clearTimeout(id);
         }
     }, [open]);
 
@@ -121,6 +121,10 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
         return list;
     }, [groups]);
 
+    useEffect(() => {
+        if (open) document.getElementById(`${resultsId}-${activeIdx}`)?.scrollIntoView({ block: 'nearest' });
+    }, [open, activeIdx, groups, resultsId]);
+
     function navigateTo(item: SearchItem) {
         onClose();
         setQuery('');
@@ -157,20 +161,25 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
             className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/55 px-4 pt-[12vh] backdrop-blur-xs"
         >
             <div
+                ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
                 onClick={(e) => e.stopPropagation()}
                 className="flex max-h-[72vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
             >
+                <h2 id={titleId} className="sr-only">{t('globalSearch')}</h2>
                 {/* Search Input Row */}
                 <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-3.5 dark:border-slate-800">
                     <Search className="h-4 w-4 shrink-0 text-slate-400" />
                     <input
                         ref={inputRef}
+                        role="combobox" aria-expanded={flatItems.length > 0} aria-controls={resultsId}
+                        aria-autocomplete="list" aria-label={t('globalSearch')}
+                        aria-activedescendant={flatItems.length ? `${resultsId}-${activeIdx}` : undefined}
                         type="text"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                         onKeyDown={handleInputKeyDown}
                         placeholder={t('searchPlaceholder')}
-                        className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-slate-100"
+                        className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-slate-100"
                     />
                     {serverMs !== null && query.trim() !== '' && (
                         <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300">
@@ -181,6 +190,7 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                     {query && (
                         <button
                             type="button"
+                            aria-label={t('clear')}
                             onClick={() => setQuery('')}
                             className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                         >
@@ -197,7 +207,7 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                 </div>
 
                 {/* Results Body */}
-                <div className="flex-1 overflow-y-auto p-2">
+                <div id={resultsId} role="listbox" aria-label={t('globalSearch')} className="flex-1 overflow-y-auto p-2">
                     {query.trim() === '' ? (
                         <div className="px-4 py-10 text-center text-xs text-slate-400">{t('searchHint')}</div>
                     ) : loading && groups.length === 0 ? (
@@ -222,6 +232,7 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                                             return (
                                                 <button
                                                     key={`${group.slug}-${item.id}`}
+                                                    id={`${resultsId}-${idx}`} role="option" aria-selected={isSelected} tabIndex={-1}
                                                     type="button"
                                                     onMouseEnter={() => setActiveIdx(idx)}
                                                     onClick={() => navigateTo(item)}

@@ -78,6 +78,11 @@ export function registerPanelI18n(cfg?: PanelI18nConfig | null) {
 
 const MESSAGES: Record<string, Record<string, string>> = {
     en: {
+        selectPageRows: 'Select rows on this page',
+        selectRow: 'Select row {id}',
+        globalSearch: 'Global search',
+        clear: 'Clear search',
+        uploadFiles: 'Upload files',
         rememberMe: "Remember me",
         forgotPassword: "Forgot your password?",
         forgotPasswordHelp: "Enter your email address to request a password reset link.",
@@ -506,6 +511,11 @@ const MESSAGES: Record<string, Record<string, string>> = {
         'sys:on': 'on',
     },
     ja: {
+        selectPageRows: 'このページの行を選択',
+        selectRow: '行 {id} を選択',
+        globalSearch: '全体検索',
+        clear: '検索をクリア',
+        uploadFiles: 'ファイルをアップロード',
         rememberMe: "ログインしたままにする",
         forgotPassword: "パスワードを忘れた場合",
         forgotPasswordHelp: "再設定のリンクを送るメールアドレスを入力してください。",
@@ -934,6 +944,11 @@ const MESSAGES: Record<string, Record<string, string>> = {
         customFieldMissing: 'カスタムフィールド {name} が登録されていません。registerAsakaField(...) を呼び出してください。',
     },
     ar: {
+        selectPageRows: 'تحديد الصفوف في هذه الصفحة',
+        selectRow: 'تحديد الصف {id}',
+        globalSearch: 'البحث العام',
+        clear: 'مسح البحث',
+        uploadFiles: 'رفع الملفات',
         rememberMe: "تذكرني",
         forgotPassword: "هل نسيت كلمة المرور؟",
         forgotPasswordHelp: "أدخل بريدك الإلكتروني لطلب رابط إعادة تعيين كلمة المرور.",

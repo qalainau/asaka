@@ -1,7 +1,8 @@
 import { Link2, Loader2, Pencil, Plus, Search, Trash2, Unlink, X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 
 import SchemaRenderer, { type SchemaField, type SchemaNode, type SchemaOption } from '@/components/SchemaRenderer';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { asakaHeaders } from '@/lib/csrf';
 import { useI18n } from '@/lib/i18n';
 
@@ -38,6 +39,8 @@ export default function RelationManagerPanel({
     const [loading, setLoading] = useState(false);
 
     const [modalMode, setModalMode] = useState<'create' | 'edit' | 'attach' | null>(null);
+    const dialogTitleId = useId();
+    const dialogRef = useDialogFocus<HTMLFormElement>(Boolean(modalMode), () => setModalMode(null));
     const [editingId, setEditingId] = useState<number | null>(null);
     const [formData, setFormData] = useState<Record<string, unknown>>({});
     const [errors, setErrors] = useState<Record<string, string>>({});
@@ -276,11 +279,12 @@ export default function RelationManagerPanel({
             {modalMode && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
                     <form
+                        ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={dialogTitleId} tabIndex={-1}
                         onSubmit={handleSave}
                         className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
                     >
                         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-                            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                            <h3 id={dialogTitleId} className="text-sm font-semibold text-slate-900 dark:text-white">
                                 {modalMode === 'attach'
                                     ? t('relAttachTitle', { label: tLabel(relation.label) })
                                     : modalMode === 'edit'
@@ -288,7 +292,7 @@ export default function RelationManagerPanel({
                                       : t('relAddTitle', { label: tLabel(relation.label) })}
                             </h3>
                             <button
-                                type="button"
+                                aria-label={t('close')} type="button"
                                 onClick={() => setModalMode(null)}
                                 className="rounded p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                             >

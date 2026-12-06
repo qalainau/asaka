@@ -8,8 +8,8 @@ import (
 )
 
 func TestEmbeddedStubsPresent(t *testing.T) {
-	if len(stubs.Paths) != 29 {
-		t.Fatalf("expected 29 stub paths, got %d", len(stubs.Paths))
+	if len(stubs.Paths) != 30 {
+		t.Fatalf("expected 30 stub paths, got %d", len(stubs.Paths))
 	}
 	for _, p := range stubs.Paths {
 		data, err := fs.ReadFile(stubs.Files, p)

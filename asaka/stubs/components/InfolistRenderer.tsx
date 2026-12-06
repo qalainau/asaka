@@ -272,13 +272,14 @@ function TabsNode({ node, record }: { node: InfolistNode; record: Record<string,
 
     return (
         <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex gap-1 border-b border-slate-200 px-3 pt-2 dark:border-slate-800">
+            <div role="tablist" className="flex gap-1 border-b border-slate-200 px-3 pt-2 dark:border-slate-800">
                 {tabs.map((tab, i) => (
                     <button
                         key={i}
                         type="button"
+                        role="tab" aria-selected={i === active}
                         onClick={() => setActive(i)}
-                        className={`border-b-2 px-3 py-2 text-xs font-semibold transition ${
+                        className={`focus-visible:ring-2 focus-visible:ring-cyan-500 border-b-2 px-3 py-2 text-xs font-semibold transition ${
                             i === active
                                 ? 'border-cyan-500 text-cyan-600 dark:text-cyan-400'
                                 : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400'
@@ -305,8 +306,16 @@ function SectionNode({ node, record }: { node: InfolistNode; record: Record<stri
         <div className="rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
             {(node.label || node.description) && (
                 <div
+                    role={node.collapsible ? 'button' : undefined}
+                    tabIndex={node.collapsible ? 0 : undefined}
+                    aria-expanded={node.collapsible ? !collapsed : undefined}
+                    onKeyDown={(e) => {
+                        if (node.collapsible && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault(); setCollapsed((c) => !c);
+                        }
+                    }}
                     onClick={() => node.collapsible && setCollapsed((c) => !c)}
-                    className={`flex items-center justify-between border-b border-slate-100 px-5 py-3.5 dark:border-slate-800 ${
+                    className={`focus-visible:ring-2 focus-visible:ring-cyan-500 flex items-center justify-between border-b border-slate-100 px-5 py-3.5 dark:border-slate-800 ${
                         node.collapsible ? 'cursor-pointer select-none' : ''
                     }`}
                 >

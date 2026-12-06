@@ -42,6 +42,7 @@ import SchemaRenderer, {
     type SchemaNode,
 } from '@/components/SchemaRenderer';
 import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer';
+import { useDialogFocus, usePopoverFocus } from '@/lib/useDialogFocus';
 import { asakaHeaders } from '@/lib/csrf';
 import { useFormat } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
@@ -303,7 +304,7 @@ function BulkResultBanner({
             role="status"
             aria-live="polite"
             aria-label={t('bulkResultTitle', { action: tLabel(result.action) })}
-            className={`rounded-xl border p-4 text-sm ${
+            className={`focus-visible:ring-2 focus-visible:ring-cyan-500 rounded-xl border p-4 text-sm ${
                 problems
                     ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100'
                     : 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-100'
@@ -548,6 +549,8 @@ export default function ResourceIndex({
     const [formErrors, setFormErrors] = useState<Record<string, string>>({});
     const [submitting, setSubmitting] = useState(false);
     const [importOpen, setImportOpen] = useState(false);
+    const drawerRef = useDialogFocus(drawerOpen, () => setDrawerOpen(false));
+    const importRef = useDialogFocus(importOpen, () => setImportOpen(false));
     const [importFile, setImportFile] = useState<File | null>(null);
     const [importText, setImportText] = useState('');
     const [importHeaders, setImportHeaders] = useState<string[]>([]);
@@ -593,6 +596,8 @@ export default function ResourceIndex({
     const [draggedId, setDraggedId] = useState<RecordKey | null>(null);
     const [dragOverId, setDragOverId] = useState<RecordKey | null>(null);
     const [openActionGroup, setOpenActionGroup] = useState<string | null>(null);
+    const columnsFocusRef = usePopoverFocus(columnsMenuOpen, () => setColumnsMenuOpen(false));
+    const actionMenuRef = usePopoverFocus(openActionGroup, () => setOpenActionGroup(null));
     const [layout, setLayout] = useState<'table' | 'grid'>(() =>
         schema.table_layout === 'grid' ? 'grid' : 'table',
     );
@@ -629,17 +634,9 @@ export default function ResourceIndex({
                 }
             }
         };
-        const onKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') {
-                setColumnsMenuOpen(false);
-                setOpenActionGroup(null);
-            }
-        };
         document.addEventListener('mousedown', onMouseDown);
-        document.addEventListener('keydown', onKeyDown);
         return () => {
             document.removeEventListener('mousedown', onMouseDown);
-            document.removeEventListener('keydown', onKeyDown);
         };
     }, [columnsMenuOpen, openActionGroup]);
 
@@ -705,17 +702,6 @@ export default function ResourceIndex({
         setRangeDraft({ ...(query.filters || {}) });
     }, [schema.slug, query.filters]);
 
-    useEffect(() => {
-        if (!drawerOpen && !importOpen) return;
-        const onKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') {
-                setDrawerOpen(false);
-                setImportOpen(false);
-            }
-        };
-        window.addEventListener('keydown', onKeyDown);
-        return () => window.removeEventListener('keydown', onKeyDown);
-    }, [drawerOpen, importOpen]);
 
     useEffect(() => {
         if (!flash) return;
@@ -1511,7 +1497,7 @@ export default function ResourceIndex({
                                     {groupName && <span>{tLabel(groupName)}</span>}
                                 </button>
                                 {isOpen && (
-                                    <div className="absolute end-0 z-30 mt-1 min-w-[140px] rounded-lg border border-slate-200 bg-white py-1 text-start shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                                    <div ref={actionMenuRef} className="absolute end-0 z-30 mt-1 min-w-[140px] rounded-lg border border-slate-200 bg-white py-1 text-start shadow-lg dark:border-slate-700 dark:bg-slate-900">
                                         {visibleGroupActs.map((act) => {
                                             const rm = recordMeta[String(id)]?.actions?.[act.name];
                                             return (
@@ -1693,7 +1679,6 @@ export default function ResourceIndex({
             <div key={menuKey} className="relative" data-action-group-menu>
                 <button
                     type="button"
-                    aria-haspopup="menu"
                     aria-expanded={isOpen}
                     onClick={() => setOpenActionGroup(isOpen ? null : menuKey)}
                     className={HEADER_BTN}
@@ -1704,14 +1689,13 @@ export default function ResourceIndex({
                 </button>
                 {isOpen && (
                     <div
-                        role="menu"
+                        ref={actionMenuRef}
                         className="absolute end-0 z-40 mt-1 min-w-[150px] rounded-lg border border-slate-200 bg-white py-1 text-start shadow-lg dark:border-slate-700 dark:bg-slate-900"
                     >
                         {items.map((item) =>
                             item.href ? (
                                 <a
                                     key={item.key}
-                                    role="menuitem"
                                     href={item.href}
                                     target={item.newTab ? '_blank' : undefined}
                                     rel={item.newTab ? 'noopener noreferrer' : undefined}
@@ -1724,7 +1708,6 @@ export default function ResourceIndex({
                                 <button
                                     key={item.key}
                                     type="button"
-                                    role="menuitem"
                                     onClick={() => {
                                         setOpenActionGroup(null);
                                         item.onSelect?.();
@@ -1904,15 +1887,16 @@ export default function ResourceIndex({
 
                         {/* List Page Tabs */}
                         {schema.tabs && schema.tabs.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2 dark:border-slate-800">
+                            <div role="tablist" className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2 dark:border-slate-800">
                                 {schema.tabs.map((tab) => {
                                     const isActive = (query.tab || '') === tab.key;
                                     return (
                                         <button
                                             key={tab.key}
                                             type="button"
+                                            role="tab" aria-selected={isActive}
                                             onClick={() => visitWithParams({ tab: tab.key, page: 1 })}
-                                            className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                                            className={`focus-visible:ring-2 focus-visible:ring-cyan-500 inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                                                 isActive
                                                     ? 'bg-cyan-600 text-white shadow-xs'
                                                     : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800'
@@ -1968,7 +1952,7 @@ export default function ResourceIndex({
                                     <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                                     {toast}
                                 </span>
-                                <button type="button" onClick={() => setToast(null)}>
+                                <button aria-label={t('close')} type="button" onClick={() => setToast(null)}>
                                     <X className="h-4 w-4 opacity-60 hover:opacity-100" />
                                 </button>
                             </div>
@@ -2010,7 +1994,7 @@ export default function ResourceIndex({
                                             value={searchText}
                                             onChange={(e) => setSearchText(e.target.value)}
                                             placeholder={t('liveSearchPlaceholder')}
-                                            className="w-64 rounded-lg border border-slate-300 bg-slate-50 py-1.5 pe-3 ps-9 text-sm focus:border-cyan-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                            className="w-64 rounded-lg border border-slate-300 bg-slate-50 py-1.5 pe-3 ps-9 text-sm focus:border-cyan-500 focus:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
                                         />
                                     </form>
 
@@ -2029,7 +2013,7 @@ export default function ResourceIndex({
                                                 onChange={(e) =>
                                                     visitWithParams({ [`filter_${f.name}`]: e.target.value, page: 1 })
                                                 }
-                                                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                             >
                                                 <option value="">{t('filterAll', { label: tLabel(f.label) })}</option>
                                                 {opts.map((opt) => (
@@ -2057,7 +2041,7 @@ export default function ResourceIndex({
                                             onChange={(e) =>
                                                 visitWithParams({ group: e.target.value, page: 1 })
                                             }
-                                            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                         >
                                             <option value="">{t('groupByEllipsis')}</option>
                                             {schema.groups.map((g) => (
@@ -2079,7 +2063,7 @@ export default function ResourceIndex({
                                                 <span>{t('columns')}</span>
                                             </button>
                                             {columnsMenuOpen && (
-                                                <div className="absolute start-0 z-30 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                                                <div ref={columnsFocusRef} className="absolute start-0 z-30 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
                                                     <div className="mb-1 px-2 py-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
                                                         {t('toggleColumns')}
                                                     </div>
@@ -2161,7 +2145,7 @@ export default function ResourceIndex({
 
                                 {selectedCount > 0 && (
                                     <div className="flex flex-wrap items-center gap-2">
-                                        <span className="text-xs text-slate-600 dark:text-slate-300" role="status">
+                                        <span className="focus-visible:ring-2 focus-visible:ring-cyan-500 text-xs text-slate-600 dark:text-slate-300" role="status">
                                             {allMatching
                                                 ? t('allMatchingSelected', { count: selectedCount })
                                                 : canSelectAllMatching
@@ -2236,7 +2220,7 @@ export default function ResourceIndex({
                                                         onChange={(e) =>
                                                             handleRangeChange(`${f.name}_from`, e.target.value)
                                                         }
-                                                        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                                        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                                     />
                                                     <span className="text-slate-400">–</span>
                                                     <input
@@ -2246,7 +2230,7 @@ export default function ResourceIndex({
                                                         onChange={(e) =>
                                                             handleRangeChange(`${f.name}_to`, e.target.value)
                                                         }
-                                                        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                                        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                                     />
                                                 </div>
                                             );
@@ -2264,7 +2248,7 @@ export default function ResourceIndex({
                                                     onChange={(e) =>
                                                         handleRangeChange(`${f.name}_min`, e.target.value, 300)
                                                     }
-                                                    className="w-24 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                                    className="w-24 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                                 />
                                                 <span className="text-slate-400">–</span>
                                                 <input
@@ -2275,7 +2259,7 @@ export default function ResourceIndex({
                                                     onChange={(e) =>
                                                         handleRangeChange(`${f.name}_max`, e.target.value, 300)
                                                     }
-                                                    className="w-24 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                                    className="w-24 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                                 />
                                             </div>
                                         );
@@ -2322,8 +2306,15 @@ export default function ResourceIndex({
                                             return (
                                                 <div
                                                     key={id}
+                                                    role={permissions.update ? 'group' : undefined}
+                                                    tabIndex={permissions.update ? 0 : undefined}
+                                                    onKeyDown={(e) => {
+                                                        if (permissions.update && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                                                            e.preventDefault(); openEdit(row);
+                                                        }
+                                                    }}
                                                     onClick={permissions.update ? () => openEdit(row) : undefined}
-                                                    className={`flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-cyan-400/70 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900/70 dark:hover:border-cyan-600/60 ${
+                                                    className={`focus-visible:ring-2 focus-visible:ring-cyan-500 flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-cyan-400/70 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900/70 dark:hover:border-cyan-600/60 ${
                                                         permissions.update ? 'cursor-pointer' : ''
                                                     }`}
                                                 >
@@ -2345,6 +2336,7 @@ export default function ResourceIndex({
                                                                 <div onClick={(e) => e.stopPropagation()}>
                                                                     <input
                                                                         type="checkbox"
+                                                                        aria-label={t('selectRow', { id })}
                                                                         checked={checked}
                                                                         onChange={(e) => toggleRow(id, e.target.checked)}
                                                                         className="h-4 w-4 rounded border-slate-300 text-cyan-600"
@@ -2391,6 +2383,7 @@ export default function ResourceIndex({
                                                 <th className="w-10 px-4 py-3">
                                                     <input
                                                         type="checkbox"
+                                                        aria-label={t('selectPageRows')}
                                                         checked={allSelected}
                                                         onChange={(e) => {
                                                             if (e.target.checked) {
@@ -2489,8 +2482,15 @@ export default function ResourceIndex({
                                                                   }
                                                                 : undefined
                                                         }
+                                                        role="row"
+                                                        tabIndex={permissions.update ? 0 : undefined}
+                                                        onKeyDown={(e) => {
+                                                            if (permissions.update && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                                                                e.preventDefault(); openEdit(row);
+                                                            }
+                                                        }}
                                                         onClick={permissions.update ? () => openEdit(row) : undefined}
-                                                        className={`${permissions.update ? 'cursor-pointer ' : ''}${
+                                                        className={`focus-visible:ring-2 focus-visible:ring-cyan-500 ${permissions.update ? 'cursor-pointer ' : ''}${
                                                             dragOverId === id && draggedId !== id
                                                                 ? 'border-t-2 border-t-cyan-500 '
                                                                 : ''
@@ -2512,6 +2512,7 @@ export default function ResourceIndex({
                                                             >
                                                                 <input
                                                                     type="checkbox"
+                                                                    aria-label={t('selectRow', { id })}
                                                                     checked={checked}
                                                                     onChange={(e) => toggleRow(id, e.target.checked)}
                                                                     className="h-4 w-4 rounded border-slate-300 text-cyan-600"
@@ -2667,6 +2668,12 @@ export default function ResourceIndex({
                                                                 return (
                                                                     <td
                                                                         key={col.name}
+                                                                        role="cell" tabIndex={canInlineEdit && !isEditingThis ? 0 : undefined}
+                                                                        onKeyDown={(e) => {
+                                                                            if (canInlineEdit && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                                                                                e.preventDefault(); e.currentTarget.click();
+                                                                            }
+                                                                        }}
                                                                         onClick={
                                                                             canInlineEdit
                                                                                 ? (e) => {
@@ -2690,7 +2697,7 @@ export default function ResourceIndex({
                                                                                 ? t('clickAmountHint')
                                                                                 : undefined
                                                                         }
-                                                                        className={`px-4 py-3 text-end font-mono font-semibold tabular-nums ${
+                                                                        className={`focus-visible:ring-2 focus-visible:ring-cyan-500 px-4 py-3 text-end font-mono font-semibold tabular-nums ${
                                                                             canInlineEdit
                                                                                 ? 'cursor-text hover:bg-cyan-50/70 dark:hover:bg-slate-800'
                                                                                 : ''
@@ -2723,7 +2730,7 @@ export default function ResourceIndex({
                                                                                         setEditingCell(null);
                                                                                     }
                                                                                 }}
-                                                                                className="w-28 rounded border border-cyan-500 bg-white px-2 py-0.5 text-end font-mono text-sm font-semibold focus:outline-none dark:bg-slate-900"
+                                                                                className="w-28 rounded border border-cyan-500 bg-white px-2 py-0.5 text-end font-mono text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:bg-slate-900"
                                                                             />
                                                                         ) : (
                                                                             <span
@@ -2743,7 +2750,13 @@ export default function ResourceIndex({
                                                             return (
                                                                 <td
                                                                     key={col.name}
-                                                                    onClick={
+                                                                    role="cell" tabIndex={canInlineEditText && !isEditingThis ? 0 : undefined}
+                                                                        onKeyDown={(e) => {
+                                                                            if (canInlineEditText && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                                                                                e.preventDefault(); e.currentTarget.click();
+                                                                            }
+                                                                        }}
+                                                                        onClick={
                                                                         canInlineEditText
                                                                             ? (e) => {
                                                                                   e.stopPropagation();
@@ -2768,7 +2781,7 @@ export default function ResourceIndex({
                                                                               ? undefined
                                                                               : String(val)
                                                                     }
-                                                                    className={`px-4 py-3 font-medium text-slate-800 dark:text-slate-200 ${
+                                                                    className={`focus-visible:ring-2 focus-visible:ring-cyan-500 px-4 py-3 font-medium text-slate-800 dark:text-slate-200 ${
                                                                         col.type === 'date' ||
                                                                         col.name === 'order_number'
                                                                             ? 'whitespace-nowrap font-mono text-xs'
@@ -2808,7 +2821,7 @@ export default function ResourceIndex({
                                                                                     setEditingCell(null);
                                                                                 }
                                                                             }}
-                                                                            className="rounded border border-cyan-500 bg-white px-2 py-0.5 font-mono text-xs focus:outline-none dark:bg-slate-900"
+                                                                            className="rounded border border-cyan-500 bg-white px-2 py-0.5 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:bg-slate-900"
                                                                         />
                                                                     ) : (
                                                                         <span
@@ -2847,19 +2860,17 @@ export default function ResourceIndex({
                                                     return (
                                                         <Fragment key={`group-${grp.key}`}>
                                                             <tr
-                                                                onClick={() =>
-                                                                    setCollapsedGroups((prev) => ({
-                                                                        ...prev,
-                                                                        [grp.key]: !prev[grp.key],
-                                                                    }))
-                                                                }
                                                                 className="cursor-pointer bg-slate-50/90 transition hover:bg-slate-100/80 dark:bg-slate-800/60 dark:hover:bg-slate-800"
                                                             >
                                                                 <td
                                                                     colSpan={totalColSpan}
                                                                     className="px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-200"
                                                                 >
-                                                                    <div className="flex items-center gap-2">
+                                                                    <button
+                                                                        type="button" aria-expanded={!isCollapsed}
+                                                                        onClick={() => setCollapsedGroups((prev) => ({ ...prev, [grp.key]: !prev[grp.key] }))}
+                                                                        className="flex w-full items-center gap-2 text-start focus-visible:ring-2 focus-visible:ring-cyan-500"
+                                                                    >
                                                                         {isCollapsed ? (
                                                                             <ChevronRight className="h-3.5 w-3.5 text-slate-400 rtl:rotate-180" />
                                                                         ) : (
@@ -2903,7 +2914,7 @@ export default function ResourceIndex({
                                                                                         </span>
                                                                                     );
                                                                                 })}
-                                                                    </div>
+                                                                    </button>
                                                                 </td>
                                                             </tr>
                                                             {!isCollapsed && grp.rows.map((r) => renderRow(r))}
@@ -3091,16 +3102,17 @@ export default function ResourceIndex({
                 >
                     <div
                         onClick={(e) => e.stopPropagation()}
+                        ref={drawerRef} role="dialog" aria-modal="true" aria-labelledby="asaka-record-title" tabIndex={-1}
                         className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
                     >
                         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 dark:border-slate-800">
-                            <h2 className="text-lg font-bold">
+                            <h2 id="asaka-record-title" className="text-lg font-bold">
                                 {editingId
                                     ? t('editRecord', { label: tLabel(schema.singular_label), id: editingId })
                                     : t('newRecord', { label: tLabel(schema.singular_label) })}
                             </h2>
                             <button
-                                type="button"
+                                aria-label={t('close')} type="button"
                                 onClick={() => setDrawerOpen(false)}
                                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
                             >
@@ -3109,11 +3121,12 @@ export default function ResourceIndex({
                         </div>
 
                         {editingId !== null && (schema.relations?.length ?? 0) > 0 && (
-                            <div className="flex items-center gap-1 border-b border-slate-200 bg-slate-50/70 px-6 pt-2 dark:border-slate-800 dark:bg-slate-900/50">
+                            <div role="tablist" className="flex items-center gap-1 border-b border-slate-200 bg-slate-50/70 px-6 pt-2 dark:border-slate-800 dark:bg-slate-900/50">
                                 <button
                                     type="button"
+                                    role="tab" aria-selected={activeTab === 'details'}
                                     onClick={() => setActiveTab('details')}
-                                    className={`border-b-2 px-3.5 py-2 text-xs font-semibold transition ${
+                                    className={`focus-visible:ring-2 focus-visible:ring-cyan-500 border-b-2 px-3.5 py-2 text-xs font-semibold transition ${
                                         activeTab === 'details'
                                             ? 'border-cyan-600 text-cyan-700 dark:text-cyan-300'
                                             : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -3128,13 +3141,14 @@ export default function ResourceIndex({
                                         <button
                                             key={rel.slug}
                                             type="button"
+                                            role="tab" aria-selected={isActive}
                                             onClick={() => {
                                                 setActiveTab(rel.slug);
                                                 if (editingId !== null) {
                                                     void fetchRelated(editingId, rel.slug);
                                                 }
                                             }}
-                                            className={`inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2 text-xs font-semibold transition ${
+                                            className={`focus-visible:ring-2 focus-visible:ring-cyan-500 inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2 text-xs font-semibold transition ${
                                                 isActive
                                                     ? 'border-cyan-600 text-cyan-700 dark:text-cyan-300'
                                                     : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -3217,7 +3231,7 @@ export default function ResourceIndex({
                                                                             [f.name]: e.target.value,
                                                                         }))
                                                                     }
-                                                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
                                                                 >
                                                                     {f.type === 'belongs_to' && (
                                                                         <option value="">
@@ -3245,7 +3259,7 @@ export default function ResourceIndex({
                                                                             [f.name]: e.target.value,
                                                                         }))
                                                                     }
-                                                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
                                                                 />
                                                             ) : (
                                                                 <input
@@ -3259,7 +3273,7 @@ export default function ResourceIndex({
                                                                             [f.name]: e.target.value,
                                                                         }))
                                                                     }
-                                                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
                                                                 />
                                                             )}
                                                             {formErrors[f.name] && (
@@ -3432,11 +3446,12 @@ export default function ResourceIndex({
                 >
                     <div
                         onClick={(e) => e.stopPropagation()}
+                        ref={importRef} role="dialog" aria-modal="true" aria-labelledby="asaka-import-title" tabIndex={-1}
                         className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
                     >
                         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 dark:border-slate-800">
                             <div>
-                                <h2 className="text-lg font-bold">
+                                <h2 id="asaka-import-title" className="text-lg font-bold">
                                     {t('importCsvTitle', { label: tLabel(schema.label) })}
                                 </h2>
                                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
@@ -3444,7 +3459,7 @@ export default function ResourceIndex({
                                 </p>
                             </div>
                             <button
-                                type="button"
+                                aria-label={t('close')} type="button"
                                 onClick={() => setImportOpen(false)}
                                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
                             >
@@ -3492,7 +3507,7 @@ export default function ResourceIndex({
                                         }
                                     }}
                                     placeholder={t('importCsvPastePlaceholder')}
-                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
                                 />
                             </div>
 
@@ -3533,7 +3548,7 @@ export default function ResourceIndex({
                                                                 [header]: e.target.value,
                                                             }))
                                                         }
-                                                        className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                                                        className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                                                     >
                                                         <option value="">{t('skipColumn')}</option>
                                                         {effectiveFields.map((f) => (

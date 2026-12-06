@@ -2,6 +2,17 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.29.0] - Unreleased (2026-12-06)
+
+### Added
+
+- Shared dialog focus hook supporting nested dialogs.
+- Keyboard controls and accessible labels for `en`, `ja`, and `ar`.
+
+### Changed
+
+- Rebuilt the embedded UI bundle with the updated keyboard and focus behavior; copied pages need re-copying with `asaka install` to pick up these changes.
+
 ## [v0.28.0] - 2026-12-06
 
 ### Security
