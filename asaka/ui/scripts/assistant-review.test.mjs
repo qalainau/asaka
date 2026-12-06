@@ -55,3 +55,17 @@ test('confirmation posts large ids using the lossless input JSON', async () => {
     assert.equal(typeof posted, 'string');
     assert.ok(posted.includes('"ids":[9007199254740993]'));
 });
+
+test('already used confirmation stays neutral', async () => {
+    const h = harness(async () => ({item: {role: 'event', ok: false, status: 'already_used'}}));
+    await h.confirm('0:0', {});
+    assert.equal(h.cards.at(-1)[1], 'already_used');
+    assert.match(source, /item.status === 'already_used'/);
+});
+
+test('model error events remain in the transcript and use the failure card', () => {
+    assert.match(source, /item.role === 'event' \? \(\s*event\(item,/);
+    const event = source.slice(source.indexOf('    const event ='), source.indexOf('    const renderDisplay'));
+    assert.match(event, /item.ok \|\| cancelled \? neutral : danger/);
+    assert.match(event, /item.text/);
+});

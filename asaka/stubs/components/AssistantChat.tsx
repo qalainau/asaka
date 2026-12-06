@@ -31,7 +31,7 @@ type Display = {
     confirmation?: string;
     ok?: boolean;
     message?: string;
-    state?: 'running' | 'done' | 'cancelled' | 'failed';
+    state?: 'running' | 'done' | 'cancelled' | 'failed' | 'already_used';
 };
 type Item = {
     role: 'user' | 'assistant' | 'tool' | 'event';
@@ -289,7 +289,7 @@ function Chat({
             tokens.current.delete(key);
             if (data.item?.role !== 'event') throw new Error('Invalid confirmation response');
             if (!alive.current) return;
-            setCard(key, data.item.ok ? 'done' : 'failed');
+            setCard(key, data.item.ok ? 'done' : data.item.status === 'already_used' ? 'already_used' : 'failed');
             setItems((current) => [...current, withoutTokens(data.item as Item)]);
         } catch (error) {
             if (alive.current) {
@@ -310,7 +310,7 @@ function Chat({
     };
     const event = (item: Item, key: string) => {
         const stale = item.status === 'stale';
-        const cancelled = item.status === 'cancelled';
+        const cancelled = item.status === 'cancelled' || item.status === 'already_used';
         return (
             <div
                 key={key}
@@ -459,7 +459,7 @@ function Chat({
                     </div>
                 ) : (
                     <p className="mt-3 font-medium">
-                        {t(`asaka.assistant.${d.state === 'running' ? 'unavailable' : (d.state ?? 'unavailable')}`)}
+                        {t(`asaka.assistant.${d.state === 'running' || d.state === 'already_used' ? 'unavailable' : (d.state ?? 'unavailable')}`)}
                     </p>
                 )}
             </div>

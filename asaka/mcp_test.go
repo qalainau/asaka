@@ -327,6 +327,13 @@ func TestMCPConfirmation(t *testing.T) {
 				if calls != 1 || second["isError"] == true {
 					t.Fatalf("second: %+v calls %d", second, calls)
 				}
+				if _, err := db.From(c.Context()).ExecContext(c.Context(), `UPDATE rs_docs SET title='Changed after execution' WHERE id=1`); err != nil {
+					t.Fatal(err)
+				}
+				replay := mcpCall(t, c, "docs_touch", args)
+				if replay["isError"] != true || replay["structuredContent"].(map[string]any)["status"] != "already_used" || calls != 1 {
+					t.Fatalf("replay: %v calls=%d", replay, calls)
+				}
 			} else if calls != 0 || second["isError"] != true {
 				t.Fatalf("second: %+v calls %d", second, calls)
 			}

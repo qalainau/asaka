@@ -3,6 +3,8 @@ package asaka
 import (
 	"context"
 	"encoding/json"
+	"go.laravel.com/web"
+	"reflect"
 	"testing"
 
 	"go.laravel.com/config"
@@ -74,5 +76,32 @@ func TestAssistantEntryAtInfolistRoot(t *testing.T) {
 	}
 	if len(nodes) != 1 || nodes[0].Kind != "entry" || nodes[0].Entry == nil || nodes[0].Entry.Type != "assistant" || nodes[0].Entry.Label != "Help" {
 		t.Fatalf("root assistant lost in infolist: %s", data)
+	}
+}
+
+func TestAPIActionsDedupeAndPreferRowChecks(t *testing.T) {
+	for _, mode := range []string{"enabled", "disabled", "hidden", "denied", "not_api"} {
+		t.Run(mode, func(t *testing.T) {
+			row := NewAction("touch", "Touch").WithAPI()
+			switch mode {
+			case "disabled":
+				row.Disabled = func(map[string]any) bool { return true }
+			case "hidden":
+				row.Visible = func(map[string]any) bool { return false }
+			case "denied":
+				row.Authorize = func(*web.Request, map[string]any) bool { return false }
+			case "not_api":
+				row.API = false
+			}
+			res := &Resource{RowActions: []Action{row}, BulkActions: []Action{NewAction("touch", "Bulk").WithAPI(), NewAction("other", "Other").WithAPI()}}
+			names := New("Test", "/admin").apiActions(i18nRequest("en"), res, map[string]any{"id": 1})
+			want := []string{"other"}
+			if mode == "enabled" {
+				want = []string{"touch", "other"}
+			}
+			if !reflect.DeepEqual(names, want) {
+				t.Fatalf("got %v want %v", names, want)
+			}
+		})
 	}
 }

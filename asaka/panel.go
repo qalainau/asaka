@@ -25,9 +25,11 @@ type PanelLink struct {
 
 // Panel holds registered admin resources, custom pages, widgets, clusters, auth, tenancy, and theme settings.
 type Panel struct {
-	assistant *AssistantConfig
-	api       *APIConfig
-	mcp       *MCPConfig
+	assistant          *AssistantConfig
+	assistantLimitOnce sync.Once
+	assistantLimitOK   bool
+	api                *APIConfig
+	mcp                *MCPConfig
 	// tenantChoice caches the tenant that a request resolved (see currentTenantID).
 	tenantChoice          sync.Map
 	ID                    string

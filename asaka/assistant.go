@@ -3,9 +3,11 @@ package asaka
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/url"
 	"reflect"
 	"sort"
@@ -182,7 +184,12 @@ func (p *Panel) apiActions(r *web.Request, res *Resource, record map[string]any)
 		shown[k] = v
 	}
 	res.stripPolicyColumns(shown)
+	seen := map[string]bool{}
 	for _, a := range append(append([]Action{}, res.RowActions...), res.BulkActions...) {
+		if seen[a.Name] {
+			continue
+		}
+		seen[a.Name] = true
 		if !a.API || a.Visible != nil && !a.Visible(shown) || a.Authorize != nil && !a.Authorize(r, shown) || a.Disabled != nil && a.Disabled(shown) {
 			continue
 		}
@@ -320,6 +327,20 @@ func (p *Panel) assistantBody(r *web.Request, dest any) *web.Response {
 	return nil
 }
 func (p *Panel) assistantLimit(r *web.Request, turn bool) *web.Response {
+	p.assistantLimitOnce.Do(func() {
+		key := "asaka:assistant:probe:" + rand.Text()
+		first, err := cache.IncrementOrAdd(r, key, 1, time.Minute)
+		if err == nil && first == 1 {
+			second, secondErr := cache.IncrementOrAdd(r, key, 1, time.Minute)
+			p.assistantLimitOK = secondErr == nil && second == 2
+		}
+		if !p.assistantLimitOK {
+			slog.ErrorContext(r, "asaka: assistant limits require a counting cache store", "panel", p.Prefix)
+		}
+	})
+	if !p.assistantLimitOK {
+		return web.JSON(map[string]any{"error": "limit_store"}).WithStatus(500)
+	}
 	now := date.Now(r)
 	identity := p.assistantIdentity(r)
 	if identity == "" {
@@ -362,7 +383,9 @@ func (p *Panel) handleAssistant(r *web.Request) *web.Response {
 		Context *struct {
 			Resource string          `json:"resource"`
 			ID       json.RawMessage `json:"id"`
-		} `json:"context"`
+		} `json:"context"
+"crypto/rand"
+"log/slog"`
 		Transcript []assistantItem `json:"transcript"`
 	}
 	if response := p.assistantBody(r, &body); response != nil {
@@ -402,11 +425,19 @@ func (p *Panel) handleAssistant(r *web.Request) *web.Response {
 	}
 	items := []assistantItem{{Role: "user", Text: body.Message}}
 	messages = append(messages, AssistantMessage{Role: "user", Text: body.Message})
+	toolRan := false
 	for step := 0; step < p.assistant.MaxSteps; step++ {
 		modelCtx, modelCancel := context.WithTimeout(ctx, 60*time.Second)
 		reply, err := p.assistant.Model.Respond(modelCtx, AssistantRequest{System: system, Messages: messages, Tools: tools})
+		if err == nil {
+			err = modelCtx.Err()
+		}
 		modelCancel()
 		if err != nil {
+			if toolRan {
+				items = append(items, assistantItem{Role: "event", OK: false, Status: "model_error", Text: p.tr(r).T("assistantModelError")})
+				return web.JSON(map[string]any{"items": items})
+			}
 			return web.JSON(map[string]any{"error": "model_error", "message": p.tr(r).T("assistantModelError")}).WithStatus(502)
 		}
 		for i := range reply.ToolCalls {
@@ -432,6 +463,7 @@ func (p *Panel) handleAssistant(r *web.Request) *web.Response {
 			result := mcpFailure(p.tr(r).T("assistantToolError"))
 			if ok {
 				result = m.execute(ctx, binding, call.Input)
+				toolRan = true
 			}
 			visible := p.assistantDisplay(r, binding, call.Input, result)
 			content := assistantContent(result)

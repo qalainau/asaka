@@ -1,16 +1,19 @@
 package asaka_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	laravel "go.laravel.com"
+	"go.laravel.com/cache"
 	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/inertia"
 	"go.laravel.com/laraveltest"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -19,9 +22,10 @@ import (
 )
 
 type scriptedAssistant struct {
-	replies  []asaka.AssistantReply
-	requests []asaka.AssistantRequest
-	err      error
+	replies         []asaka.AssistantReply
+	requests        []asaka.AssistantRequest
+	err             error
+	errAfterReplies bool
 }
 
 func (m *scriptedAssistant) Respond(_ context.Context, r asaka.AssistantRequest) (asaka.AssistantReply, error) {
@@ -29,7 +33,7 @@ func (m *scriptedAssistant) Respond(_ context.Context, r asaka.AssistantRequest)
 	var copy asaka.AssistantRequest
 	_ = json.Unmarshal(b, &copy)
 	m.requests = append(m.requests, copy)
-	if m.err != nil {
+	if m.err != nil && (!m.errAfterReplies || len(m.replies) == 0) {
 		return asaka.AssistantReply{}, m.err
 	}
 	if len(m.replies) == 0 {
@@ -184,7 +188,7 @@ func TestAssistantConfirmationAndPermissions(t *testing.T) {
 			// An altered payload cannot spend the original token.
 			c.PostJSON("/admin/assistant/confirm", map[string]any{"tool": "docs_touch", "input": map[string]any{"ids": []int{2}, "versions": map[string]string{"2": version}}, "confirmation": token}).AssertOK().AssertSee("false")
 			c.PostJSON("/admin/assistant/confirm", body).AssertOK().AssertSee(`"ok":true`)
-			c.PostJSON("/admin/assistant/confirm", body).AssertOK().AssertSee(`"ok":false`)
+			c.PostJSON("/admin/assistant/confirm", body).AssertOK().AssertSee(`"status":"already_used"`).AssertSee("This was already run or the confirmation was used. Check the record.")
 		})
 	}
 }
@@ -306,7 +310,7 @@ func TestAssistantSessionConfirmationStaleAndUserBinding(t *testing.T) {
 				t.Fatal("confirmation called model")
 			}
 			if mode == "run" {
-				c.PostJSON("/admin/assistant/confirm", body).AssertOK().AssertSee(`"ok":false`)
+				c.PostJSON("/admin/assistant/confirm", body).AssertOK().AssertSee(`"status":"already_used"`).AssertSee("This was already run or the confirmation was used. Check the record.")
 			}
 		})
 	}
@@ -356,5 +360,54 @@ func TestAssistantCannotSpendModelSuppliedConfirmation(t *testing.T) {
 	// The original MCP token was valid and has not been consumed by the model.
 	if result := mcpCall(t, c, "docs_touch", args); result["isError"] == true || calls != 1 {
 		t.Fatalf("calls=%d result=%v", calls, result)
+	}
+}
+
+func TestAssistantModelFailurePreservesAction(t *testing.T) {
+	for _, modelErr := range []error{errors.New("SECRET provider"), context.DeadlineExceeded} {
+		t.Run(modelErr.Error(), func(t *testing.T) {
+			m := &scriptedAssistant{err: modelErr, errAfterReplies: true}
+			calls := 0
+			c := mcpClient(t, func(p *asaka.Panel) {
+				p.WithAssistant(asaka.AssistantConfig{Model: m})
+				p.Resources[0].Policy = asaka.Policy{}
+				p.Resources[0].HeaderActions = []asaka.Action{asaka.NewAction("mark", "Mark").WithAPI().WithRun(func(context.Context, []int64) (string, error) { calls++; return "Marked", nil })}
+			})
+			m.replies = []asaka.AssistantReply{{ToolCalls: []asaka.AssistantToolCall{{ID: "a", Name: "docs_mark", Input: json.RawMessage(`{}`)}}}}
+			out := c.PostJSON("/admin/assistant", map[string]any{"message": "Mark"}).AssertOK().JSON[map[string]any]()
+			items := out["items"].([]any)
+			if calls != 1 || len(items) != 4 {
+				t.Fatalf("calls=%d items=%v", calls, items)
+			}
+			event := items[3].(map[string]any)
+			if event["role"] != "event" || event["ok"] != false || event["status"] != "model_error" || event["text"] != "The assistant could not respond. Please try again." {
+				t.Fatalf("event=%v", event)
+			}
+			if items[2].(map[string]any)["results"].([]any)[0].(map[string]any)["is_error"] != false {
+				t.Fatal(items)
+			}
+			m.err = nil
+			c.PostJSON("/admin/assistant", map[string]any{"message": "Again", "transcript": items}).AssertOK()
+		})
+	}
+}
+
+func TestAssistantRejectsDiscardCacheOverride(t *testing.T) {
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	m := &scriptedAssistant{}
+	p := asaka.New("Test", "/admin").WithoutAuth().WithAssistant(asaka.AssistantConfig{Model: m}).Register(&asaka.Resource{Slug: "items", Table: "items", API: true})
+	c := laraveltest.New(t, laravel.Options{Cache: cache.DiscardStore{}, Packages: []laravel.Package{asaka.Package(p)}}, laraveltest.Env(map[string]string{"DATABASE_URL": ""}))
+	for range 2 {
+		c.PostJSON("/admin/assistant", map[string]any{"message": "Hi"}).AssertStatus(500).AssertSee(`"error":"limit_store"`)
+		c.PostJSON("/admin/assistant/confirm", map[string]any{}).AssertStatus(500).AssertSee(`"error":"limit_store"`)
+	}
+	if len(m.requests) != 0 {
+		t.Fatal("model ran with broken limits")
+	}
+	if got := strings.Count(logs.String(), "assistant limits require a counting cache store"); got != 1 {
+		t.Fatalf("logged %d times: %s", got, logs.String())
 	}
 }

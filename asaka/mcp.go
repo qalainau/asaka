@@ -543,34 +543,6 @@ func (m *mcpRequest) confirm(r *web.Request, res *Resource, a *Action, b bulkBod
 	if !res.Policy.AllowsView(r) || !res.Policy.AllowsUpdate(r) {
 		return nil, fmt.Errorf("Forbidden")
 	}
-	rows := []map[string]any{}
-	if !header {
-		entries, resp := m.p.bulkEntries(r, res, a, b)
-		if resp != nil {
-			return mcpResponse(resp), nil
-		}
-		run, response := m.p.prepareBulkAction(r, res, a, entries, b)
-		if response != nil {
-			return mcpResponse(response), nil
-		}
-		for _, e := range run.entries {
-			if !e.pending() {
-				return mcpResponse(run.finish("")), nil
-			}
-			if a.resume != nil {
-				waiting, err := a.resume.waiting(r, e.rec)
-				if err != nil {
-					return nil, err
-				}
-				if !waiting {
-					return mcpResponse(web.JSON(map[string]any{"status": "not_waiting", "message": m.p.tr(r).T("flashNotAwaiting")}).WithStatus(409)), nil
-				}
-			}
-			rows = append(rows, map[string]any{"id": e.id(), "label": res.bulkLabel(e), "version": apiRecord(r, res, e.rec)["_version"]})
-		}
-	} else if a.Authorize != nil && !a.Authorize(r, nil) {
-		return nil, fmt.Errorf("Forbidden")
-	}
 	token, _ := args["confirmation"].(string)
 	expiry := date.Now(r).Add(10 * time.Minute).Unix()
 	if token != "" {
@@ -603,19 +575,60 @@ func (m *mcpRequest) confirm(r *web.Request, res *Resource, a *Action, b bulkBod
 	mac := hmac.New(sha256.New, purpose.Sum(nil))
 	_, _ = mac.Write(data)
 	expected := strconv.FormatInt(expiry, 10) + "." + hex.EncodeToString(mac.Sum(nil))
+	alreadyUsed := func() *mcp.CallToolResult {
+		return mcpResponse(web.JSON(map[string]any{"status": "already_used", "message": "This was already run or the confirmation was used. Check the record."}).WithStatus(409))
+	}
+	usedKey := "asaka:mcp-confirm:used:" + hex.EncodeToString(mac.Sum(nil))
 	if token != "" {
 		if !hmac.Equal([]byte(token), []byte(expected)) {
 			return nil, fmt.Errorf(reread)
 		}
-		added, err := cache.Add(r, "asaka:mcp-confirm:used:"+hex.EncodeToString(mac.Sum(nil)), true, time.Unix(expiry, 0).Sub(date.Now(r)))
+		used, err := cache.Has(r, usedKey)
+		if err != nil {
+			return nil, fmt.Errorf("Unable to consume confirmation.")
+		}
+		if used {
+			return alreadyUsed(), nil
+		}
+	}
+	rows := []map[string]any{}
+	if !header {
+		entries, resp := m.p.bulkEntries(r, res, a, b)
+		if resp != nil {
+			return mcpResponse(resp), nil
+		}
+		run, response := m.p.prepareBulkAction(r, res, a, entries, b)
+		if response != nil {
+			return mcpResponse(response), nil
+		}
+		for _, e := range run.entries {
+			if !e.pending() {
+				return mcpResponse(run.finish("")), nil
+			}
+			if a.resume != nil {
+				waiting, err := a.resume.waiting(r, e.rec)
+				if err != nil {
+					return nil, err
+				}
+				if !waiting {
+					return mcpResponse(web.JSON(map[string]any{"status": "not_waiting", "message": m.p.tr(r).T("flashNotAwaiting")}).WithStatus(409)), nil
+				}
+			}
+			rows = append(rows, map[string]any{"id": e.id(), "label": res.bulkLabel(e), "version": apiRecord(r, res, e.rec)["_version"]})
+		}
+	} else if a.Authorize != nil && !a.Authorize(r, nil) {
+		return nil, fmt.Errorf("Forbidden")
+	}
+	if token != "" {
+		added, err := cache.Add(r, usedKey, true, time.Unix(expiry, 0).Sub(date.Now(r)))
 		if err != nil {
 			return nil, fmt.Errorf("Unable to consume confirmation.")
 		}
 		if !added {
-			return nil, fmt.Errorf(reread)
+			return alreadyUsed(), nil
 		}
 		// Fail closed for overridden/custom stores that claim every Add wins.
-		duplicate, err := cache.Add(r, "asaka:mcp-confirm:used:"+hex.EncodeToString(mac.Sum(nil)), true, time.Unix(expiry, 0).Sub(date.Now(r)))
+		duplicate, err := cache.Add(r, usedKey, true, time.Unix(expiry, 0).Sub(date.Now(r)))
 		if err != nil || duplicate {
 			return nil, fmt.Errorf("MCP confirmation requires an atomic cache store that retains single-use tokens.")
 		}
