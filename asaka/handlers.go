@@ -632,5 +632,5 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		"flash":         r.Session().Get("flash"),
 		"bulkResult":    p.bulkResultProp(r),
 		"notifications": p.popSessionNotifications(r),
-	})
+	}, p.assistantPageProps())
 }

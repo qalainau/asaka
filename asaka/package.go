@@ -45,6 +45,9 @@ func (a *asakaPackage) Register(app *laravel.Registrar) error {
 		return err
 	}
 	for _, p := range a.panels {
+		if err := p.assistantError(app.Config()); err != nil {
+			return err
+		}
 		if err := p.mcpError(app.Config()); err != nil {
 			return err
 		}

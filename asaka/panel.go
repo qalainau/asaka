@@ -25,8 +25,9 @@ type PanelLink struct {
 
 // Panel holds registered admin resources, custom pages, widgets, clusters, auth, tenancy, and theme settings.
 type Panel struct {
-	api *APIConfig
-	mcp *MCPConfig
+	assistant *AssistantConfig
+	api       *APIConfig
+	mcp       *MCPConfig
 	// tenantChoice caches the tenant that a request resolved (see currentTenantID).
 	tenantChoice          sync.Map
 	ID                    string
@@ -491,6 +492,9 @@ func (p *Panel) accessControlError() error {
 // It panics if the panel has no Guard, no enabled Auth and WithoutAuth was not called,
 // and if the panel uses WithQueuedCSV, which needs asaka.Package to register its jobs.
 func (p *Panel) Mount(route *routing.Router) {
+	if err := p.assistantError(); err != nil {
+		panic(err.Error())
+	}
 	if err := p.mcpError(); err != nil {
 		panic(err.Error())
 	}
@@ -543,6 +547,10 @@ func (p *Panel) mount(route *routing.Router) {
 		}
 	}
 
+	if p.assistant != nil {
+		route.Post(p.Prefix+"/assistant", p.withGuard(p.handleAssistant))
+		route.Post(p.Prefix+"/assistant/confirm", p.withGuard(p.handleAssistantConfirm))
+	}
 	// Core Panel routes
 	route.Get(p.Prefix, p.withGuard(func(r *web.Request) *web.Response { return p.handleDashboard(r) }))
 	route.Get(p.Prefix+"/search", p.withGuard(func(r *web.Request) *web.Response { return p.handleGlobalSearch(r) }))
@@ -712,12 +720,16 @@ func (p *Panel) sharedPageProps(r *web.Request) map[string]any {
 	if r != nil && r.Session() != nil {
 		flash = r.Session().Get("flash")
 	}
-	return map[string]any{
+	props := map[string]any{
 		"panel":         p.panelMeta(r),
 		"nav":           p.navigation(r),
 		"flash":         flash,
 		"notifications": p.popSessionNotifications(r),
 	}
+	if p.assistant != nil {
+		props["asaka"] = map[string]any{"assistant": p.assistantProps()}
+	}
+	return props
 }
 
 // allTenants is the type of AllTenants.

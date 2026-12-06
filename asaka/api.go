@@ -86,6 +86,9 @@ func apiErrorResponse(status int) *web.Response {
 	return web.JSON(map[string]any{"message": http.StatusText(status)}).WithStatus(status)
 }
 func (p *Panel) apiError() error {
+	if err := p.assistantError(); err != nil {
+		return err
+	}
 	if err := p.mcpError(); err != nil {
 		return err
 	}
@@ -124,7 +127,7 @@ func (p *Panel) apiError() error {
 					return fmt.Errorf("asaka: resource %q: API action name %q is ambiguous", res.Slug, a.Name)
 				}
 				names[a.Name] = a
-				if a.API && (a.resume != nil || a.replicate || a.Run == nil && a.RunWithForm == nil && a.Each == nil || i == 0 && a.Run == nil && a.RunWithForm == nil) {
+				if a.API && (a.replicate || a.resume == nil && a.Run == nil && a.RunWithForm == nil && a.Each == nil || i == 0 && a.Run == nil && a.RunWithForm == nil) {
 					return fmt.Errorf("asaka: resource %q: API action %q must be a synchronous executable action", res.Slug, a.Name)
 				}
 			}
@@ -463,7 +466,7 @@ func (p *Panel) describeAPI(r *web.Request) *web.Response {
 					}
 					inputs = append(inputs, map[string]any{"name": f.Name, "type": f.Type, "required": f.Required})
 				}
-				actions = append(actions, map[string]any{"name": a.Name, "header": i == 0, "fields": inputs})
+				actions = append(actions, map[string]any{"name": a.Name, "header": i == 0, "resume": a.resume != nil, "fields": inputs})
 			}
 		}
 		resources = append(resources, map[string]any{"name": res.Slug, "fields": fields, "actions": actions})

@@ -10,6 +10,12 @@ package asaka
 // database.
 var serverMessages = map[string]map[string]string{
 	"en": {
+		"assistantToolError":  "The tool could not complete the request.",
+		"assistantModelError": "The assistant could not respond. Please try again.",
+		"assistantLimit":      "Too many assistant requests. Please try again later.",
+		"assistantSteps":      "I stopped after too many steps.",
+		"assistantStale":      "The record changed after it was read. Read it again.",
+
 		"authThrottled":            "Too many attempts. Try again in {seconds} seconds.",
 		"authCurrentPassword":      "The current password is incorrect.",
 		"authResetSent":            "If that email has an account, we have sent a password reset link.",
@@ -172,6 +178,12 @@ var serverMessages = map[string]map[string]string{
 		"pdfDateTimeLayout": "2006-01-02 15:04",
 	},
 	"ja": {
+		"assistantToolError":  "ツールがリクエストを完了できませんでした。",
+		"assistantModelError": "アシスタントが応答できませんでした。もう一度お試しください。",
+		"assistantLimit":      "アシスタントへのリクエストが多すぎます。しばらくしてからお試しください。",
+		"assistantSteps":      "手順が多すぎたため停止しました。",
+		"assistantStale":      "読み取り後にレコードが変更されました。もう一度読み取ってください。",
+
 		"authThrottled":            "試行回数が多すぎます。{seconds} 秒後にお試しください。",
 		"authCurrentPassword":      "現在のパスワードが正しくありません。",
 		"authResetSent":            "該当するアカウントがある場合は、パスワード再設定のメールを送りました。",
@@ -326,6 +338,12 @@ var serverMessages = map[string]map[string]string{
 		"pdfDateTimeLayout": "2006年1月2日 15:04",
 	},
 	"ar": {
+		"assistantToolError":  "تعذر على الأداة إكمال الطلب.",
+		"assistantModelError": "تعذر على المساعد الرد. يرجى المحاولة مرة أخرى.",
+		"assistantLimit":      "طلبات المساعد كثيرة جدًا. يرجى المحاولة لاحقًا.",
+		"assistantSteps":      "توقفت بعد عدد كبير من الخطوات.",
+		"assistantStale":      "تغير السجل بعد قراءته. اقرأه مرة أخرى.",
+
 		"authThrottled":            "محاولات كثيرة. حاول مجددًا بعد {seconds} ثانية.",
 		"authCurrentPassword":      "كلمة المرور الحالية غير صحيحة.",
 		"authResetSent":            "إذا كان لهذا البريد حساب، فقد أرسلنا رابط إعادة تعيين كلمة المرور.",

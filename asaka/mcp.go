@@ -20,7 +20,6 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"go.laravel.com/auth"
 	"go.laravel.com/cache"
 	"go.laravel.com/config"
 	"go.laravel.com/date"
@@ -42,6 +41,10 @@ func (p *Panel) mcpError(configs ...*config.Config) error {
 	if p.api == nil {
 		return fmt.Errorf("asaka: WithMCP requires WithAPI")
 	}
+	return p.toolError(configs...)
+}
+
+func (p *Panel) toolError(configs ...*config.Config) error {
 	// Register has the final cache configuration; structural validation also
 	// runs without it from apiError and Mount.
 	for _, cfg := range configs {
@@ -68,13 +71,21 @@ func (p *Panel) mcpError(configs ...*config.Config) error {
 				return fmt.Errorf("asaka: MCP %s_%s schema: %w", res.Slug, operation, err)
 			}
 		}
+		if err := res.resumeActionError(); err != nil {
+			return err
+		}
 		toolNames := []string{res.Slug + "_list", res.Slug + "_get"}
+		actionNames := map[string]Action{}
 		for i, group := range [][]Action{res.HeaderActions, res.RowActions, res.BulkActions} {
 			for _, a := range group {
+				if old, ok := actionNames[a.Name]; ok && (old.API || a.API) {
+					return fmt.Errorf("asaka: resource %q: API action name %q is ambiguous", res.Slug, a.Name)
+				}
+				actionNames[a.Name] = a
 				if a.API {
 					toolNames = append(toolNames, res.Slug+"_"+a.Name)
 					found, _ := findAction(res, a.Name)
-					if found == nil || a.Run == nil && a.RunWithForm == nil && a.Each == nil || i == 0 && a.Run == nil && a.RunWithForm == nil {
+					if found == nil || a.replicate || a.resume == nil && a.Run == nil && a.RunWithForm == nil && a.Each == nil || i == 0 && a.Run == nil && a.RunWithForm == nil {
 						return fmt.Errorf("asaka: MCP action %s requires a synchronous handler", a.Name)
 					}
 					var fields []Field
@@ -153,8 +164,9 @@ func (p *Panel) mountMCP(route *routing.Router) {
 }
 
 type mcpRequest struct {
-	p *Panel
-	r *web.Request
+	p     *Panel
+	r     *web.Request
+	tools map[string]assistantBinding
 }
 
 func objectSchema(properties map[string]any, required ...string) map[string]any {
@@ -183,11 +195,15 @@ func scalarSchema(typ string) map[string]any {
 	return out
 }
 func (m *mcpRequest) server() *mcp.Server {
-	name := m.p.mcp.Name
+	cfg := MCPConfig{}
+	if m.p.mcp != nil {
+		cfg = *m.p.mcp
+	}
+	name := cfg.Name
 	if name == "" {
 		name = m.p.Title
 	}
-	server := mcp.NewServer(&mcp.Implementation{Name: name, Version: "0.31.0"}, &mcp.ServerOptions{Instructions: m.p.mcp.Instructions})
+	server := mcp.NewServer(&mcp.Implementation{Name: name, Version: "0.31.0"}, &mcp.ServerOptions{Instructions: cfg.Instructions})
 	var discovery struct {
 		Resources []struct {
 			Name   string `json:"name"`
@@ -236,7 +252,7 @@ func (p *Panel) mcpNeedsConfirmation() bool {
 		}
 		for _, group := range [][]Action{res.HeaderActions, res.RowActions, res.BulkActions} {
 			for _, action := range group {
-				if action.RequiresConfirmation {
+				if res.API && action.API && action.RequiresConfirmation {
 					return true
 				}
 			}
@@ -326,6 +342,9 @@ func mcpActionSchema(action *Action, fields []mcpFormField, header bool) (map[st
 	}
 	if !header {
 		input["ids"] = map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": []string{"integer", "string"}}}
+		if action.resume != nil {
+			input["ids"].(map[string]any)["maxItems"] = 1
+		}
 		input["versions"] = map[string]any{"type": "object", "additionalProperties": scalarSchema("string")}
 		req = append(req, "ids", "versions")
 	}
@@ -390,7 +409,7 @@ func (m *mcpRequest) add(s *mcp.Server, res *Resource, operation string, action 
 		panic(fmt.Sprintf("asaka: MCP %s_%s schema: %v", res.Slug, operation, err))
 	} // Schemas are also resolved at startup.
 
-	s.AddTool(&mcp.Tool{Name: res.Slug + "_" + operation, InputSchema: schema, Annotations: annotations}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	handler := func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		args := map[string]any{}
 		if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
 			return mcpFailure("Invalid tool arguments."), nil
@@ -469,7 +488,14 @@ func (m *mcpRequest) add(s *mcp.Server, res *Resource, operation string, action 
 			response = m.p.handleAction(r, out)
 		}
 		return mcpResponse(response), nil
-	})
+	}
+	name := res.Slug + "_" + operation
+	description := toolDescription(res, operation, action)
+	if m.tools == nil {
+		m.tools = map[string]assistantBinding{}
+	}
+	m.tools[name] = assistantBinding{tool: AssistantTool{Name: name, Description: description, InputSchema: schema}, res: res, action: action, operation: operation, call: handler}
+	s.AddTool(&mcp.Tool{Name: name, Description: description, InputSchema: schema, Annotations: annotations}, handler)
 }
 func mcpFailure(message string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: message}}}
@@ -531,6 +557,15 @@ func (m *mcpRequest) confirm(r *web.Request, res *Resource, a *Action, b bulkBod
 			if !e.pending() {
 				return mcpResponse(run.finish("")), nil
 			}
+			if a.resume != nil {
+				waiting, err := a.resume.waiting(r, e.rec)
+				if err != nil {
+					return nil, err
+				}
+				if !waiting {
+					return mcpResponse(web.JSON(map[string]any{"status": "not_waiting", "message": m.p.tr(r).T("flashNotAwaiting")}).WithStatus(409)), nil
+				}
+			}
 			rows = append(rows, map[string]any{"id": e.id(), "label": res.bulkLabel(e), "version": apiRecord(r, res, e.rec)["_version"]})
 		}
 	} else if a.Authorize != nil && !a.Authorize(r, nil) {
@@ -550,7 +585,7 @@ func (m *mcpRequest) confirm(r *web.Request, res *Resource, a *Action, b bulkBod
 		}
 	}
 	tenant, _ := m.p.SelectedTenantID(r)
-	payload := map[string]any{"panel": m.p.Prefix, "resource": res.Slug, "action": a.Name, "ids": b.IDs, "versions": b.Versions, "data": b.Data, "user": auth.ID(r), "tenant": tenant, "expiry": expiry}
+	payload := map[string]any{"panel": m.p.Prefix, "resource": res.Slug, "action": a.Name, "ids": b.IDs, "versions": b.Versions, "data": b.Data, "user": m.p.assistantIdentity(r), "tenant": tenant, "expiry": expiry}
 	key := config.From(r).App.Key
 	if strings.HasPrefix(key, "base64:") {
 		raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(key, "base64:"))

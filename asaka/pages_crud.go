@@ -265,7 +265,10 @@ func (p *Panel) handleViewPage(r *web.Request, res *Resource) *web.Response {
 	}
 
 	if isAPI(r) {
-		return web.JSON(map[string]any{"data": apiRecord(r, res, record)})
+		// Action availability is transient and deliberately excluded from _version.
+		out := apiRecord(r, res, record)
+		out["_actions"] = p.apiActions(r, res, record)
+		return web.JSON(map[string]any{"data": out})
 	}
 	props := p.sharedPageProps(r)
 	props["resource"] = res.toSchemaFor(r)

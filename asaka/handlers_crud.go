@@ -597,10 +597,29 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 // store is asked anything, because a token is an identifier, not a secret.
 func (p *Panel) handleResumeAction(r *web.Request, res *Resource, action *Action) *web.Response {
 	var body struct {
-		IDs []int64 `json:"ids"`
+		IDs      []int64           `json:"ids"`
+		Versions map[string]string `json:"versions"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.IDs) != 1 {
-		return web.JSON(map[string]any{"errors": map[string]string{"_form": p.tr(r).T("errSelectOne")}}).WithStatus(http.StatusUnprocessableEntity)
+	invalid := func() *web.Response {
+		return web.JSON(map[string]any{"errors": map[string]string{"_form": p.tr(r).T("errSelectOne")}}).WithStatus(422)
+	}
+	if isAPI(r) {
+		input, err := readBulkBody(r)
+		if err != nil || len(input.IDs) != 1 || input.Selection != nil {
+			return invalid()
+		}
+		id, err := strconv.ParseInt(rawBulkID(input.IDs[0]), 10, 64)
+		if err != nil {
+			return invalid()
+		}
+		body.IDs = []int64{id}
+		body.Versions = input.Versions
+	} else if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.IDs) != 1 {
+		return invalid()
+	}
+
+	if isAPI(r) && !res.Policy.AllowsView(r) {
+		return apiErrorResponse(403)
 	}
 	id := body.IDs[0]
 
@@ -609,24 +628,45 @@ func (p *Panel) handleResumeAction(r *web.Request, res *Resource, action *Action
 		return web.Fail(err)
 	}
 	if record == nil {
+		if isAPI(r) {
+			return apiErrorResponse(404)
+		}
 		return web.Abort(http.StatusNotFound)
 	}
-	if !res.Policy.AllowsUpdateRecord(r, record) {
+	if isAPI(r) && !res.Policy.AllowsViewRecord(r, record) {
+		return apiErrorResponse(404)
+	}
+	if !res.Policy.AllowsUpdateRecord(r, record) || !res.Policy.AllowsUpdate(r) {
+		if isAPI(r) {
+			return apiErrorResponse(403)
+		}
 		return res.denied(record)
 	}
 	res.stripPolicyColumns(record)
 	if action.Visible != nil && !action.Visible(record) {
+		if isAPI(r) {
+			return apiErrorResponse(403)
+		}
 		return web.Abort(http.StatusForbidden)
 	}
 	if action.Authorize != nil && !action.Authorize(r, record) {
+		if isAPI(r) {
+			return apiErrorResponse(403)
+		}
 		return web.Abort(http.StatusForbidden)
 	}
 
-	back := web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
-	notice := func(msg string, n *Notification) *web.Response {
+	notice := func(status, msg string, n *Notification) *web.Response {
+		if isAPI(r) {
+			code := 200
+			if status != "done" {
+				code = 409
+			}
+			return web.JSON(map[string]any{"status": status, "message": msg}).WithStatus(code)
+		}
 		n.Send(r)
 		r.Session().Flash("flash", msg)
-		return back
+		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 	}
 
 	// An early press is queued by the framework when the run only claimed the
@@ -638,7 +678,20 @@ func (p *Panel) handleResumeAction(r *web.Request, res *Resource, action *Action
 	}
 	if !waiting {
 		msg := p.tr(r).T("flashNotAwaiting")
-		return notice(msg, Notify(msg).Warning())
+		return notice("not_waiting", msg, Notify(msg).Warning())
+	}
+	// Reread immediately before resuming: waiting checks may consult external stores.
+	if isAPI(r) && body.Versions != nil {
+		current, err := p.fetchRecordByID(r, res, id, false)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if current == nil {
+			return apiErrorResponse(404)
+		}
+		if body.Versions[fmt.Sprint(id)] != apiRecord(r, res, current)["_version"] {
+			return web.JSON(map[string]any{"status": "stale", "message": p.tr(r).T("assistantStale")}).WithStatus(409)
+		}
 	}
 	resumed, err := action.resume.resume(r, record)
 	if err != nil {
@@ -646,10 +699,10 @@ func (p *Panel) handleResumeAction(r *web.Request, res *Resource, action *Action
 	}
 	if resumeNotFound(resumed) {
 		msg := p.tr(r).T("flashAlreadyDecided")
-		return notice(msg, Notify(msg).Info())
+		return notice("already_decided", msg, Notify(msg).Info())
 	}
 
 	p.recordActivity(r, res.Slug, &id, "action:"+action.Name, fmt.Sprintf("%s: done.", action.Label))
 	msg := p.tr(r).T("flashActionDone", "label", p.tr(r).L(action.Label))
-	return notice(msg, Notify(msg).Success())
+	return notice("done", msg, Notify(msg).Success())
 }
