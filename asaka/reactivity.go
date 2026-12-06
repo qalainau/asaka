@@ -200,7 +200,7 @@ func (p *Panel) handleCreateOption(r *web.Request, res *Resource) *web.Response 
 				delete(payload, name)
 			}
 		}
-		if resp := refuseNotEditableCreate(ownerReq, payload); resp != nil {
+		if resp := refuseNotEditableCreate(p.tr(r), ownerReq, payload); resp != nil {
 			return resp
 		}
 	}
@@ -209,7 +209,7 @@ func (p *Panel) handleCreateOption(r *web.Request, res *Resource) *web.Response 
 			return web.Fail(err)
 		}
 	}
-	cleaned, fieldErrs := extractFieldsFromList(formFields, payload)
+	cleaned, fieldErrs := extractFieldsIn(p.tr(r), formFields, payload)
 	if len(fieldErrs) > 0 {
 		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
 	}
@@ -238,7 +238,7 @@ func (p *Panel) handleCreateOption(r *web.Request, res *Resource) *web.Response 
 			return nil
 		})
 		if err != nil {
-			return modelFailure(err, true)
+			return modelFailure(p.tr(r), err, true)
 		}
 		if len(fieldErrs) > 0 {
 			return fieldErrorsResponse(fieldErrs, true)

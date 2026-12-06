@@ -119,6 +119,9 @@ type asyncExportJob struct {
 	scope *exportScope
 	// gates say which rows of the target tables the user who asked may read, so the job shows no other label.
 	gates []labelGate
+	// locale is the language on screen when the export was asked for; the
+	// notification is written in it.
+	locale string
 }
 
 func (p *Panel) handleAsyncExportCSV(r *web.Request, res *Resource) *web.Response {
@@ -129,7 +132,7 @@ func (p *Panel) handleAsyncExportCSV(r *web.Request, res *Resource) *web.Respons
 	filename, err := p.queueAsyncExport(r, res, db.From(r))
 	if errors.Is(err, errScopeArgType) {
 		slog.ErrorContext(r, "asaka: the export was refused", "resource", res.Slug, "error", err)
-		return web.JSON(map[string]any{"error": "This export cannot be queued: the Scope of this Resource has an argument that a queue cannot carry. See the log."}).WithStatus(http.StatusUnprocessableEntity)
+		return web.JSON(map[string]any{"error": p.tr(r).T("exportScopeArg")}).WithStatus(http.StatusUnprocessableEntity)
 	}
 	if err != nil {
 		return web.Fail(err)
@@ -137,7 +140,7 @@ func (p *Panel) handleAsyncExportCSV(r *web.Request, res *Resource) *web.Respons
 
 	return web.JSON(map[string]any{
 		"ok":       true,
-		"message":  "Export queued. You will be notified when it is ready.",
+		"message":  p.tr(r).T("exportQueued"),
 		"filename": filename,
 	}).WithStatus(http.StatusAccepted)
 }
@@ -184,6 +187,7 @@ func (p *Panel) queueAsyncExport(r *web.Request, res *Resource, conn *db.DB) (st
 		storageDir: exportStorageDir(),
 		scope:      scope,
 		gates:      gates,
+		locale:     p.localeOf(r),
 	}
 
 	run := func(bgCtx context.Context) {
@@ -228,6 +232,7 @@ func (p *Panel) runAsyncExport(ctx context.Context, job asyncExportJob) error {
 		notifyCtx, cancel = context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 	}
+	t := p.trIn(job.locale)
 	notify := func(n *Notification) {
 		if nerr := sendNotificationWithDB(notifyCtx, job.conn, n, job.recipient); nerr != nil {
 			slog.ErrorContext(notifyCtx, "asaka: could not store the notification of a CSV export", "error", nerr)
@@ -235,16 +240,16 @@ func (p *Panel) runAsyncExport(ctx context.Context, job asyncExportJob) error {
 	}
 
 	if err != nil {
-		notify(Notify(fmt.Sprintf("%s Export Failed", job.res.Label)).
+		notify(Notify(t.T("notifyExportFailed", "label", t.L(job.res.Label))).
 			Danger().
-			WithBody(fmt.Sprintf("Could not export CSV: %v", err)))
+			WithBody(t.T("notifyExportBody", "error", err)))
 		return fmt.Errorf("asaka: CSV export: %w", err)
 	}
 
-	notify(Notify(fmt.Sprintf("%s Export Ready", job.res.Label)).
+	notify(Notify(t.T("notifyExportReady", "label", t.L(job.res.Label))).
 		Success().
-		WithBody(fmt.Sprintf("%d rows exported to CSV.", rowCount)).
-		WithAction("Download CSV", fmt.Sprintf("%s/exports/%s", p.Prefix, job.filename), true))
+		WithBody(t.T("notifyExportRows", "count", rowCount)).
+		WithAction(t.T("notifyDownloadCSV"), fmt.Sprintf("%s/exports/%s", p.Prefix, job.filename), true))
 	return nil
 }
 

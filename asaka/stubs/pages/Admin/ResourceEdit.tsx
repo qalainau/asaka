@@ -279,7 +279,7 @@ export default function ResourceEdit({
     };
 
     const handleDelete = () => {
-        if (!window.confirm(`Delete ${resource.singular_label} #${id}?`)) return;
+        if (!window.confirm(t('confirmDelete', { label: tLabel(resource.singular_label), id }))) return;
         router.delete(`${panel.prefix}/${resource.slug}/${id}`);
     };
 
@@ -292,7 +292,7 @@ export default function ResourceEdit({
             flash={sectionToast ?? flash}
             notifications={sectionToast ? undefined : notifications}
         >
-            <Head title={`Edit ${resource.singular_label} #${id} — ${panel.title}`} />
+            <Head title={`${t('editRecord', { label: tLabel(resource.singular_label), id })} — ${panel.title}`} />
 
             <ActionModal
                 action={activeAction}
@@ -311,10 +311,10 @@ export default function ResourceEdit({
                             className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-cyan-600 dark:text-slate-400"
                         >
                             <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" />
-                            Back to {resource.label}
+                            {t('backTo', { label: tLabel(resource.label) })}
                         </Link>
                         <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                            Edit {resource.singular_label} #{id}
+                            {t('editRecord', { label: tLabel(resource.singular_label), id })}
                         </h1>
                     </div>
 
@@ -326,7 +326,7 @@ export default function ResourceEdit({
                                 onClick={() => setActiveAction(act)}
                                 className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                             >
-                                {act.label}
+                                {tLabel(act.label)}
                             </button>
                         ))}
                         {(resource.row_actions ?? [])
@@ -339,11 +339,11 @@ export default function ResourceEdit({
                                 if (url) {
                                     return act.open_in_new_tab ? (
                                         <a key={act.name} href={url} target="_blank" rel="noopener noreferrer" className={cls}>
-                                            {act.label}
+                                            {tLabel(act.label)}
                                         </a>
                                     ) : (
                                         <Link key={act.name} href={url} className={cls}>
-                                            {act.label}
+                                            {tLabel(act.label)}
                                         </Link>
                                     );
                                 }
@@ -355,7 +355,7 @@ export default function ResourceEdit({
                                         onClick={() => setActiveAction(act)}
                                         className={cls}
                                     >
-                                        {act.label}
+                                        {tLabel(act.label)}
                                     </button>
                                 );
                             })}
@@ -365,7 +365,7 @@ export default function ResourceEdit({
                                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                             >
                                 <Eye className="h-3.5 w-3.5" />
-                                View
+                                {t('view')}
                             </Link>
                         )}
                         {record_meta?.can_delete !== false && (
@@ -375,7 +375,7 @@ export default function ResourceEdit({
                                 className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:border-rose-800 dark:bg-slate-900 dark:text-rose-400"
                             >
                                 <Trash2 className="h-3.5 w-3.5" />
-                                Delete
+                                {t('delete')}
                             </button>
                         )}
                     </div>
@@ -478,7 +478,7 @@ export default function ResourceEdit({
                             onClick={leave}
                             className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                         >
-                            Cancel
+                            {t('cancel')}
                         </Link>
                         <button
                             type="submit"
@@ -486,7 +486,7 @@ export default function ResourceEdit({
                             className="inline-flex items-center gap-2 rounded-lg bg-cyan-600 px-5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-cyan-700 disabled:opacity-50"
                         >
                             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                            Save changes
+                            {t('saveRecord')}
                         </button>
                     </div>
                 </form>
@@ -506,7 +506,7 @@ export default function ResourceEdit({
                                                 : 'border-transparent text-slate-500 hover:text-slate-800'
                                         }`}
                                     >
-                                        {rel.label}
+                                        {tLabel(rel.label)}
                                     </button>
                                 ))}
                             </div>

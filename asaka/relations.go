@@ -448,7 +448,7 @@ func (p *Panel) handleRelatedDestroy(r *web.Request, res *Resource) *web.Respons
 			}
 		}
 		if err := p.deleteRawChild(r, gapChild, key); err != nil {
-			return relatedFailure(err)
+			return relatedFailure(p.tr(r), err)
 		}
 		if gapChild.Hooks.AfterDelete != nil {
 			_ = gapChild.Hooks.AfterDelete(r, hookID(key))
@@ -511,7 +511,7 @@ func (p *Panel) handleRelatedAttach(r *web.Request, res *Resource) *web.Response
 	placeholders := []string{"$1", "$2"}
 
 	if len(rel.PivotFields) > 0 && body.Pivot != nil {
-		cleaned, errs := extractFieldsFromList(rel.PivotFields, body.Pivot)
+		cleaned, errs := extractFieldsIn(p.tr(r), rel.PivotFields, body.Pivot)
 		if len(errs) > 0 {
 			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
 		}

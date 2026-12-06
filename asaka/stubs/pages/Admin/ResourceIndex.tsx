@@ -43,6 +43,7 @@ import SchemaRenderer, {
 } from '@/components/SchemaRenderer';
 import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer';
 import { asakaHeaders } from '@/lib/csrf';
+import { useFormat } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 
 type Option = {
@@ -84,6 +85,8 @@ type Column = {
     description_col?: string;
     prefix?: string;
     suffix?: string;
+    // ISO 4217 code of a money column; USD when the app sets none.
+    currency?: string;
     circular?: boolean;
 };
 
@@ -435,22 +438,6 @@ function recordKey(value: unknown): RecordKey {
 
 const AGG_LABEL_KEYS = { sum: 'aggSum', avg: 'aggAvg', count: 'aggCount', range: 'aggRange' } as const;
 
-// numberFormatter writes numbers in the language of the page; a language tag
-// that Intl does not know falls back to the browser's.
-function numberFormatter(lang: string): Intl.NumberFormat {
-    try {
-        return new Intl.NumberFormat(lang, { maximumFractionDigits: 2 });
-    } catch {
-        return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-    }
-}
-
-function formatMoney(value: unknown): string {
-    const n = Number(value ?? 0);
-    if (Number.isNaN(n)) return String(value ?? '');
-    return '$' + n.toLocaleString('en-US');
-}
-
 function getXsrfToken(): string {
     const m = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]+)/);
     return m ? decodeURIComponent(m[1]) : '';
@@ -518,8 +505,17 @@ export default function ResourceIndex({
     notifications,
     gaId,
 }: Props) {
-    const { t, tLabel, lang } = useI18n();
-    const nf = useMemo(() => numberFormatter(lang), [lang]);
+    const { t, tLabel } = useI18n();
+    const fmt = useFormat();
+    // A prefix or suffix the app set is kept as it is; otherwise the currency of the column decides the symbol.
+    const formatMoney = (value: unknown, col?: Pick<Column, 'prefix' | 'suffix' | 'currency'>): string => {
+        const n = Number(value ?? 0);
+        if (Number.isNaN(n)) return String(value ?? '');
+        if (col && (col.prefix || col.suffix)) {
+            return `${col.prefix ?? ''}${fmt.number(n, { maximumFractionDigits: 3 })}${col.suffix ?? ''}`;
+        }
+        return fmt.money(n, col?.currency || 'USD');
+    };
     const resolvedPanel: PanelMeta = panel ?? { title: panelTitle, prefix };
     const [activeActionModal, setActiveActionModal] = useState<{ action: Action; ids: RecordKey[]; selection: Record<string, unknown> } | null>(null);
     const [rows, setRows] = useState<Record<string, unknown>[]>(records);
@@ -656,7 +652,7 @@ export default function ResourceIndex({
         } else if (w.gtag) {
             w.gtag('event', 'page_view', {
                 page_path: window.location.pathname + window.location.search,
-                page_title: `${schema.label} — ${panelTitle}`,
+                page_title: `${tLabel(schema.label)} — ${panelTitle}`,
             });
         }
     }, [gaId, schema.slug, panelTitle]);
@@ -1297,9 +1293,9 @@ export default function ResourceIndex({
                 setImportCsvRaw('');
                 setImportHeaders([]);
                 setImportMapping({});
-                setToast(data.message || 'Import queued! Watch the Notifications bell for results.');
+                setToast(data.message || t('importQueued'));
             } else {
-                let msg = 'Failed to queue background import.';
+                let msg = t('importQueueFailed');
                 try {
                     const data = (await resp.json()) as { error?: string; message?: string };
                     if (data.error || data.message) msg = data.error || data.message || msg;
@@ -1309,7 +1305,7 @@ export default function ResourceIndex({
                 setToast(msg);
             }
         } catch {
-            setToast('Network error while queuing background import.');
+            setToast(t('importQueueNetworkError'));
         } finally {
             setImportingAsync(false);
         }
@@ -1438,7 +1434,7 @@ export default function ResourceIndex({
                     <Link
                         href={`${baseUrl}/${id}`}
                         className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
-                        title="View"
+                        title={t('view')}
                     >
                         <Eye className="h-4 w-4" />
                     </Link>
@@ -1524,7 +1520,7 @@ export default function ResourceIndex({
                         type="button"
                         onClick={() => router.post(`${baseUrl}/_api/restore/${id}`)}
                         className="rounded-md p-1 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950"
-                        title="Restore"
+                        title={t('restore')}
                     >
                         <RotateCcw className="h-4 w-4" />
                     </button>
@@ -1560,7 +1556,7 @@ export default function ResourceIndex({
                             }
                             className="rounded-md p-1 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950"
                             title={
-                                schema.soft_deletes && Boolean(row.deleted_at) ? 'Force Delete' : t('delete')
+                                schema.soft_deletes && Boolean(row.deleted_at) ? t('forceDelete') : t('delete')
                             }
                         >
                             <Trash2 className="h-4 w-4" />
@@ -1622,7 +1618,10 @@ export default function ResourceIndex({
             );
         }
         if (col.type === 'money') {
-            return <span className="font-mono font-semibold tabular-nums">{formatMoney(val)}</span>;
+            return <span className="font-mono font-semibold tabular-nums">{formatMoney(val, col)}</span>;
+        }
+        if (col.type === 'date' && val) {
+            return <span className="truncate">{fmt.dateAuto(val)}</span>;
         }
         return <span className="truncate">{String(val ?? '—')}</span>;
     }
@@ -1645,7 +1644,7 @@ export default function ResourceIndex({
         });
         if (res.ok) {
             const data = await res.json();
-            setToast(data.message || 'Export queued. Check the Notifications bell for your download link.');
+            setToast(data.message || t('exportQueued'));
         }
     }
 
@@ -1678,7 +1677,7 @@ export default function ResourceIndex({
                     className={HEADER_BTN}
                 >
                     <Icon className="h-3.5 w-3.5" />
-                    <span>{label}</span>
+                    <span>{tLabel(label)}</span>
                     <ChevronDown className="h-3 w-3 text-slate-400" />
                 </button>
                 {isOpen && (
@@ -1697,7 +1696,7 @@ export default function ResourceIndex({
                                     onClick={() => setOpenActionGroup(null)}
                                     className={itemClass}
                                 >
-                                    {item.label}
+                                    {tLabel(item.label)}
                                 </a>
                             ) : (
                                 <button
@@ -1710,7 +1709,7 @@ export default function ResourceIndex({
                                     }}
                                     className={itemClass}
                                 >
-                                    {item.label}
+                                    {tLabel(item.label)}
                                 </button>
                             ),
                         )}
@@ -1742,7 +1741,7 @@ export default function ResourceIndex({
                     <div className="flex flex-wrap items-center gap-2.5">
                         <h1 className="text-lg font-bold tracking-tight sm:text-xl">{tLabel(schema.label)}</h1>
                         <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                            {t('rowsCount', { count: meta.total.toLocaleString('en-US') })}
+                            {t('rowsCount', { count: fmt.number(meta.total) })}
                         </span>
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300">
                             <Zap className="h-3.5 w-3.5" />
@@ -1982,8 +1981,8 @@ export default function ResourceIndex({
                                         const opts: Option[] =
                                             f.type === 'ternary'
                                                 ? [
-                                                      { value: 'true', label: f.true_label || 'Yes' },
-                                                      { value: 'false', label: f.false_label || 'No' },
+                                                      { value: 'true', label: f.true_label || t('yes') },
+                                                      { value: 'false', label: f.false_label || t('no') },
                                                   ]
                                                 : (f.options ?? []);
                                         return (
@@ -2016,14 +2015,14 @@ export default function ResourceIndex({
 
                                     {schema.groups && schema.groups.length > 0 && (
                                         <select
-                                            aria-label="Group by"
+                                            aria-label={t('groupBy')}
                                             value={query.group ?? ''}
                                             onChange={(e) =>
                                                 visitWithParams({ group: e.target.value, page: 1 })
                                             }
                                             className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                         >
-                                            <option value="">Group by…</option>
+                                            <option value="">{t('groupByEllipsis')}</option>
                                             {schema.groups.map((g) => (
                                                 <option key={g.column} value={g.column}>
                                                     {tLabel(g.label)}
@@ -2040,12 +2039,12 @@ export default function ResourceIndex({
                                                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                                             >
                                                 <Columns3 className="h-3.5 w-3.5 text-slate-400" />
-                                                <span>Columns</span>
+                                                <span>{t('columns')}</span>
                                             </button>
                                             {columnsMenuOpen && (
                                                 <div className="absolute start-0 z-30 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
                                                     <div className="mb-1 px-2 py-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-                                                        Toggle columns
+                                                        {t('toggleColumns')}
                                                     </div>
                                                     <div className="space-y-0.5">
                                                         {toggleableColumns.map((col) => {
@@ -2080,8 +2079,8 @@ export default function ResourceIndex({
                                         <button
                                             type="button"
                                             onClick={() => setLayout('table')}
-                                            title="Table view"
-                                            aria-label="Table view"
+                                            title={t('tableView')}
+                                            aria-label={t('tableView')}
                                             className={`inline-flex items-center justify-center rounded-md p-1.5 transition ${
                                                 layout === 'table'
                                                     ? 'bg-cyan-600 text-white shadow-xs'
@@ -2093,8 +2092,8 @@ export default function ResourceIndex({
                                         <button
                                             type="button"
                                             onClick={() => setLayout('grid')}
-                                            title="Grid view"
-                                            aria-label="Grid view"
+                                            title={t('gridView')}
+                                            aria-label={t('gridView')}
                                             className={`inline-flex items-center justify-center rounded-md p-1.5 transition ${
                                                 layout === 'grid'
                                                     ? 'bg-cyan-600 text-white shadow-xs'
@@ -2195,7 +2194,7 @@ export default function ResourceIndex({
                                                     </span>
                                                     <input
                                                         type="date"
-                                                        aria-label={`${f.label} ${t('from')}`}
+                                                        aria-label={`${tLabel(f.label)} ${t('from')}`}
                                                         value={rangeDraft[`${f.name}_from`] ?? ''}
                                                         onChange={(e) =>
                                                             handleRangeChange(`${f.name}_from`, e.target.value)
@@ -2205,7 +2204,7 @@ export default function ResourceIndex({
                                                     <span className="text-slate-400">–</span>
                                                     <input
                                                         type="date"
-                                                        aria-label={`${f.label} ${t('to')}`}
+                                                        aria-label={`${tLabel(f.label)} ${t('to')}`}
                                                         value={rangeDraft[`${f.name}_to`] ?? ''}
                                                         onChange={(e) =>
                                                             handleRangeChange(`${f.name}_to`, e.target.value)
@@ -2223,7 +2222,7 @@ export default function ResourceIndex({
                                                 <input
                                                     type="number"
                                                     placeholder={t('min')}
-                                                    aria-label={`${f.label} ${t('min')}`}
+                                                    aria-label={`${tLabel(f.label)} ${t('min')}`}
                                                     value={rangeDraft[`${f.name}_min`] ?? ''}
                                                     onChange={(e) =>
                                                         handleRangeChange(`${f.name}_min`, e.target.value, 300)
@@ -2234,7 +2233,7 @@ export default function ResourceIndex({
                                                 <input
                                                     type="number"
                                                     placeholder={t('max')}
-                                                    aria-label={`${f.label} ${t('max')}`}
+                                                    aria-label={`${tLabel(f.label)} ${t('max')}`}
                                                     value={rangeDraft[`${f.name}_max`] ?? ''}
                                                     onChange={(e) =>
                                                         handleRangeChange(`${f.name}_max`, e.target.value, 300)
@@ -2464,7 +2463,7 @@ export default function ResourceIndex({
                                                             <td
                                                                 className="w-8 cursor-grab px-2 py-3 text-slate-400 hover:text-slate-600 active:cursor-grabbing dark:hover:text-slate-200"
                                                                 onClick={(e) => e.stopPropagation()}
-                                                                title="Drag to reorder"
+                                                                title={t('dragToReorder')}
                                                             >
                                                                 <GripVertical className="h-4 w-4" />
                                                             </td>
@@ -2651,7 +2650,7 @@ export default function ResourceIndex({
                                                                         }
                                                                         title={
                                                                             canInlineEdit
-                                                                                ? 'Click to edit amount inline'
+                                                                                ? t('clickAmountHint')
                                                                                 : undefined
                                                                         }
                                                                         className={`px-4 py-3 text-end font-mono font-semibold tabular-nums ${
@@ -2697,7 +2696,7 @@ export default function ResourceIndex({
                                                                                         : ''
                                                                                 }
                                                                             >
-                                                                                {formatMoney(val)}
+                                                                                {formatMoney(val, col)}
                                                                             </span>
                                                                         )}
                                                                     </td>
@@ -2727,7 +2726,7 @@ export default function ResourceIndex({
                                                                     }
                                                                     title={
                                                                         canInlineEditText
-                                                                            ? `Click to edit ${col.label.toLowerCase()} inline`
+                                                                            ? t('clickFieldHint', { label: tLabel(col.label).toLowerCase() })
                                                                             : val === null || val === undefined || val === ''
                                                                               ? undefined
                                                                               : String(val)
@@ -2782,7 +2781,11 @@ export default function ResourceIndex({
                                                                                     : ''
                                                                             }
                                                                         >
-                                                                            {typeof val === 'object' && val !== null ? JSON.stringify(val) : String(val ?? '')}
+                                                                            {typeof val === 'object' && val !== null
+                                                                                ? JSON.stringify(val)
+                                                                                : col.type === 'date' && val
+                                                                                  ? fmt.dateAuto(val)
+                                                                                  : String(val ?? '')}
                                                                         </span>
                                                                     )}
                                                                 </td>
@@ -2829,8 +2832,8 @@ export default function ResourceIndex({
                                                                         <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
                                                                             {groupSummary
                                                                                 ? t('groupCountOfAll', {
-                                                                                      page: nf.format(grp.rows.length),
-                                                                                      all: nf.format(groupSummary.count),
+                                                                                      page: fmt.number(grp.rows.length),
+                                                                                      all: fmt.number(groupSummary.count),
                                                                                   })
                                                                                 : grp.rows.length}
                                                                         </span>
@@ -2844,10 +2847,12 @@ export default function ResourceIndex({
                                                                                         return null;
                                                                                     }
                                                                                     const shown = range
-                                                                                        ? `${nf.format(range.min)} – ${nf.format(range.max)}`
+                                                                                        ? c.type === 'money'
+                                                                                            ? `${formatMoney(range.min, c)} – ${formatMoney(range.max, c)}`
+                                                                                            : `${fmt.number(range.min)} – ${fmt.number(range.max)}`
                                                                                         : c.type === 'money'
-                                                                                          ? formatMoney(Math.round(value ?? 0))
-                                                                                          : nf.format(value ?? 0);
+                                                                                          ? formatMoney(Math.round(value ?? 0), c)
+                                                                                          : fmt.number(value ?? 0);
                                                                                     return (
                                                                                         <span
                                                                                             key={c.name}
@@ -2887,14 +2892,14 @@ export default function ResourceIndex({
                                                         const rawSum = summaries[col.name] ?? 0;
                                                         const detail = summary_details[col.name];
                                                         const formatted = detail
-                                                            ? `${nf.format(detail.min)} – ${nf.format(detail.max)}`
+                                                            ? col.type === 'money'
+                                                                ? `${formatMoney(detail.min, col)} – ${formatMoney(detail.max, col)}`
+                                                                : `${fmt.number(detail.min)} – ${fmt.number(detail.max)}`
                                                             : typeof rawSum === 'string'
                                                                 ? rawSum
                                                                 : col.type === 'money'
-                                                                  ? formatMoney(Math.round(rawSum))
-                                                                  : rawSum.toLocaleString('en-US', {
-                                                                        maximumFractionDigits: 2,
-                                                                    });
+                                                                  ? formatMoney(Math.round(rawSum), col)
+                                                                  : fmt.number(rawSum, { maximumFractionDigits: 2 });
                                                         return (
                                                             <td
                                                                 key={col.name}
@@ -2919,7 +2924,7 @@ export default function ResourceIndex({
                                                                 <span className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
                                                                     {meta.pagination_mode && meta.pagination_mode !== 'offset'
                                                                         ? t('summaryTotalAll')
-                                                                        : t('summaryTotalMatching', { count: nf.format(meta.total) })}
+                                                                        : t('summaryTotalMatching', { count: fmt.number(meta.total) })}
                                                                 </span>
                                                             ) : null}
                                                         </td>
@@ -2940,16 +2945,16 @@ export default function ResourceIndex({
                                 <div>
                                     {meta.pagination_mode === 'cursor'
                                         ? t('showingCursorPagination', {
-                                              shown: rows.length.toLocaleString('en-US'),
+                                              shown: fmt.number(rows.length),
                                           })
                                         : meta.pagination_mode === 'simple'
                                           ? t('showingSimplePagination', {
-                                                shown: rows.length.toLocaleString('en-US'),
+                                                shown: fmt.number(rows.length),
                                                 page: meta.current_page,
                                             })
                                           : t('showingPagination', {
-                                                shown: rows.length.toLocaleString('en-US'),
-                                                total: meta.total.toLocaleString('en-US'),
+                                                shown: fmt.number(rows.length),
+                                                total: fmt.number(meta.total),
                                                 page: meta.current_page,
                                                 lastPage: meta.last_page,
                                             })}
@@ -3022,11 +3027,11 @@ export default function ResourceIndex({
                                             </span>
                                             <span className="text-slate-400">
                                                 {meta.ran_count_query === false
-                                                    ? '• Zero COUNT(*) • Zero OFFSET'
-                                                    : '• with COUNT(*)'}
+                                                    ? t('sqlNoCount')
+                                                    : t('sqlWithCount')}
                                             </span>
                                             <span className="text-cyan-600 dark:text-cyan-400">
-                                                {sqlOpen ? 'Hide' : 'Inspect'}
+                                                {sqlOpen ? t('hide') : t('inspect')}
                                             </span>
                                         </button>
                                     </div>
@@ -3107,7 +3112,7 @@ export default function ResourceIndex({
                                                             : 'bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                                                     }`}
                                                 >
-                                                    {state.total.toLocaleString('en-US')}
+                                                    {fmt.number(state.total)}
                                                 </span>
                                             )}
                                         </button>
@@ -3265,7 +3270,7 @@ export default function ResourceIndex({
                                                     ? t('loadingRelated')
                                                     : t('showingRelated', {
                                                           shown: state?.records.length ?? 0,
-                                                          total: (state?.total ?? 0).toLocaleString('en-US'),
+                                                          total: fmt.number(state?.total ?? 0),
                                                       })}
                                             </div>
                                             {state && !state.loading && (
@@ -3329,7 +3334,7 @@ export default function ResourceIndex({
                                                                                         BADGE_CLASSES.default
                                                                                     }`}
                                                                                 >
-                                                                                    {label}
+                                                                                    {tLabel(label)}
                                                                                 </span>
                                                                             </td>
                                                                         );
@@ -3340,7 +3345,7 @@ export default function ResourceIndex({
                                                                                 key={c.name}
                                                                                 className="px-3 py-2 text-end font-mono font-semibold tabular-nums"
                                                                             >
-                                                                                {formatMoney(v)}
+                                                                                {formatMoney(v, c)}
                                                                             </td>
                                                                         );
                                                                     }
@@ -3354,7 +3359,7 @@ export default function ResourceIndex({
                                                                                     : ''
                                                                             }`}
                                                                         >
-                                                                            {String(v ?? '')}
+                                                                            {c.type === 'date' && v ? fmt.dateAuto(v) : String(v ?? '')}
                                                                         </td>
                                                                     );
                                                                 })}
@@ -3458,11 +3463,13 @@ export default function ResourceIndex({
                                 <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
                                     <div className="mb-2.5 flex items-center justify-between">
                                         <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                                            Column Mapping
+                                            {t('columnMapping')}
                                         </span>
                                         <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                                            {Object.values(importMapping).filter(Boolean).length} /{' '}
-                                            {importHeaders.length} mapped
+                                            {t('columnsMapped', {
+                                                mapped: Object.values(importMapping).filter(Boolean).length,
+                                                total: importHeaders.length,
+                                            })}
                                         </span>
                                     </div>
                                     <div className="max-h-48 space-y-2 overflow-y-auto pe-1">
@@ -3491,7 +3498,7 @@ export default function ResourceIndex({
                                                         }
                                                         className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                                                     >
-                                                        <option value="">— Skip column —</option>
+                                                        <option value="">{t('skipColumn')}</option>
                                                         {effectiveFields.map((f) => (
                                                             <option key={f.name} value={f.name}>
                                                                 {tLabel(f.label)} ({f.name})
@@ -3549,7 +3556,7 @@ export default function ResourceIndex({
                                     className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-300 bg-cyan-50 px-4 py-2 text-sm font-semibold text-cyan-800 transition hover:bg-cyan-100 disabled:opacity-50 dark:border-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-300 dark:hover:bg-cyan-900/60"
                                 >
                                     <Zap className="h-4 w-4" />
-                                    {importingAsync ? 'Queuing…' : 'Background Import (Async)'}
+                                    {importingAsync ? t('queuing') : t('importBackground')}
                                 </button>
                                 <button
                                     type="submit"

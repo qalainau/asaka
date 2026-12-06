@@ -5,6 +5,7 @@ import { useState } from 'react';
 import AdminLayout, { type NavItemDef, type PanelMeta } from '@/components/AdminLayout';
 import type { AsakaNotification } from '@/components/NotificationCenter';
 import { asakaHeaders } from '@/lib/csrf';
+import { useFormat } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 
 type SystemAction = {
@@ -39,6 +40,9 @@ type SystemView = {
     actions: SystemAction[];
 };
 
+// The server sends the moments of this screen as RFC 3339 in UTC; the browser shows them in its own time zone.
+const UTC_MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+
 const TONE: Record<string, string> = {
     emerald: 'bg-emerald-600 hover:bg-emerald-700',
     sky: 'bg-sky-600 hover:bg-sky-700',
@@ -62,6 +66,7 @@ export default function SystemPage({
     notifications?: AsakaNotification[] | null;
 }) {
     const { t } = useI18n();
+    const fmt = useFormat();
     // The words of this screen come from the server in English; a translation
     // lives under 'sys:<English>' and is used only here.
     const tLabel = (text: string): string => {
@@ -124,8 +129,12 @@ export default function SystemPage({
             </div>
         );
 
+    const moment = (value: string) => (UTC_MOMENT.test(value) ? fmt.dateTime(value) : value);
+
     const show = (key: string, value: string) =>
-        (key === 'status' || key === 'value') && value ? tLabel(key === 'status' ? value.charAt(0).toUpperCase() + value.slice(1) : value) : value;
+        (key === 'status' || key === 'value') && value
+            ? tLabel(key === 'status' ? value.charAt(0).toUpperCase() + value.slice(1) : value)
+            : moment(value);
 
     const hasActions = system.rows.some((r) => r.actions.length > 0);
 
@@ -199,7 +208,7 @@ export default function SystemPage({
                                 <div key={f.label}>
                                     <dt className="text-xs font-semibold uppercase tracking-wider text-slate-400">{tLabel(f.label)}</dt>
                                     <dd className="mt-0.5 break-all text-sm text-slate-900 dark:text-slate-100">
-                                        <bdi>{f.label === 'Status' ? show('status', f.value) : f.value || '—'}</bdi>
+                                        <bdi>{f.label === 'Status' ? show('status', f.value) : moment(f.value) || '—'}</bdi>
                                     </dd>
                                 </div>
                             ))}

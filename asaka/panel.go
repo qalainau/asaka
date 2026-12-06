@@ -420,6 +420,7 @@ func (p *Panel) RegisterWidgets(widgets ...Widget) *Panel {
 
 func (p *Panel) withGuard(next func(*web.Request) *web.Response) func(*web.Request) *web.Response {
 	return func(r *web.Request) *web.Response {
+		r = p.localized(r)
 		if p.Auth != nil && p.Auth.Enabled {
 			if p.CurrentUser(r) == nil {
 				return web.Redirect(p.Prefix + "/login")
@@ -489,12 +490,12 @@ func (p *Panel) mount(route *routing.Router) {
 	}
 	// Built-in Auth routes (unauthenticated login/register)
 	if p.Auth != nil && p.Auth.Enabled {
-		route.Get(p.Prefix+"/login", func(r *web.Request) *web.Response { return p.handleLoginPage(r) })
-		route.Post(p.Prefix+"/login", func(r *web.Request) *web.Response { return p.handleLoginSubmit(r) })
-		route.Post(p.Prefix+"/logout", func(r *web.Request) *web.Response { return p.handleLogout(r) })
+		route.Get(p.Prefix+"/login", func(r *web.Request) *web.Response { return p.handleLoginPage(p.localized(r)) })
+		route.Post(p.Prefix+"/login", func(r *web.Request) *web.Response { return p.handleLoginSubmit(p.localized(r)) })
+		route.Post(p.Prefix+"/logout", func(r *web.Request) *web.Response { return p.handleLogout(p.localized(r)) })
 		if p.Auth.EnableRegistration {
-			route.Get(p.Prefix+"/register", func(r *web.Request) *web.Response { return p.handleRegisterPage(r) })
-			route.Post(p.Prefix+"/register", func(r *web.Request) *web.Response { return p.handleRegisterSubmit(r) })
+			route.Get(p.Prefix+"/register", func(r *web.Request) *web.Response { return p.handleRegisterPage(p.localized(r)) })
+			route.Post(p.Prefix+"/register", func(r *web.Request) *web.Response { return p.handleRegisterSubmit(p.localized(r)) })
 		}
 		if p.Auth.EnableProfile {
 			route.Get(p.Prefix+"/profile", p.withGuard(func(r *web.Request) *web.Response { return p.handleProfilePage(r) }))

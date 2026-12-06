@@ -32,6 +32,7 @@ import {
 import { type ClipboardEvent, type ComponentType, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { asakaHeaders } from '@/lib/csrf';
+import { useFormat } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 
 export type SchemaOption = {
@@ -101,6 +102,8 @@ export type SchemaField = {
     hint?: string;
     prefix?: string;
     suffix?: string;
+    // ISO 4217 code for the money a field shows (a repeater's subtotal); USD when absent.
+    currency?: string;
     disabled?: boolean;
     read_only?: boolean;
     not_editable?: boolean;
@@ -172,10 +175,11 @@ export function getAsakaField(name: string): AsakaCustomFieldComponent | undefin
 
 // Built-in demo custom field: interactive 1-5 Star Rating
 function StarRatingCustomField({ value, onChange }: AsakaCustomFieldProps) {
+    const { t } = useI18n();
     const rating = Math.max(0, Math.min(5, Number(value ?? 0) || 0));
     const [hover, setHover] = useState<number | null>(null);
     const active = hover ?? rating;
-    const labels = ['Unrated', 'Needs work', 'Fair', 'Good', 'Very good', 'Outstanding'];
+    const labels = [t('ratingUnrated'), t('ratingNeedsWork'), t('ratingFair'), t('ratingGood'), t('ratingVeryGood'), t('ratingOutstanding')];
 
     return (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 dark:border-slate-700 dark:bg-slate-800/80">
@@ -188,7 +192,7 @@ function StarRatingCustomField({ value, onChange }: AsakaCustomFieldProps) {
                             type="button"
                             onMouseEnter={() => setHover(star)}
                             onClick={() => onChange(star)}
-                            aria-label={`Rate ${star} out of 5`}
+                            aria-label={t('rateStars', { star })}
                             className="rounded-md p-1 transition hover:scale-110 focus:outline-none"
                         >
                             <Star
@@ -413,11 +417,6 @@ function gridColsClass(columns?: number): string {
     if (columns === 3) return 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3';
     if (columns === 2) return 'grid grid-cols-1 gap-4 sm:grid-cols-2';
     return 'grid grid-cols-1 gap-4';
-}
-
-function formatUSD(n: number): string {
-    if (!Number.isFinite(n)) return '$0';
-    return `$${Math.round(n).toLocaleString('en-US')}`;
 }
 
 function escapeHtml(text: string): string {
@@ -695,6 +694,7 @@ function PasswordInputField({
     value: string;
     onChange: (val: string) => void;
 }) {
+    const { t } = useI18n();
     const [visible, setVisible] = useState(false);
     return (
         <div className="relative" dir="ltr">
@@ -710,7 +710,7 @@ function PasswordInputField({
             <button
                 type="button"
                 onClick={() => setVisible((v) => !v)}
-                aria-label={visible ? 'Hide password' : 'Show password'}
+                aria-label={visible ? t('hidePassword') : t('showPassword')}
                 className="absolute top-1/2 end-2.5 -translate-y-1/2 text-slate-400 transition hover:text-slate-600 dark:hover:text-slate-200"
             >
                 {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -1016,7 +1016,7 @@ function MultiSelectField({
                                         toggleOption(val);
                                     }}
                                     className="rounded hover:text-rose-600"
-                                    aria-label={`Remove ${val}`}
+                                    aria-label={t('removeNamed', { name: val })}
                                 >
                                     <X className="h-3 w-3" />
                                 </button>
@@ -1412,12 +1412,12 @@ function FileUploadField({
                     break;
                 }
                 if (!(resp.headers.get('content-type') ?? '').includes('json')) {
-                    setUploadErr(`Upload failed (HTTP ${resp.status}).`);
+                    setUploadErr(t('uploadFailedStatus', { status: resp.status }));
                     break;
                 }
                 const json = (await resp.json()) as { url?: string; error?: string };
                 if (!resp.ok || !json.url) {
-                    setUploadErr(json.error || 'Upload failed.');
+                    setUploadErr(json.error || t('uploadFailed'));
                     break;
                 }
                 uploaded.push(json.url);
@@ -1430,7 +1430,7 @@ function FileUploadField({
                 }
             }
         } catch {
-            setUploadErr('Network error while uploading file.');
+            setUploadErr(t('uploadNetworkError'));
         } finally {
             setUploading(false);
             if (fileInputRef.current) fileInputRef.current.value = '';
@@ -1479,11 +1479,11 @@ function FileUploadField({
                     <UploadCloud className="h-5 w-5 text-slate-400" />
                 )}
                 <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                    {uploading ? 'Uploading...' : 'Drop file(s) here or click to browse'}
+                    {uploading ? t('uploading') : t('dropFiles')}
                 </p>
                 <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                    {field.accept ? `Accepted: ${field.accept}` : 'PNG, JPG, GIF, WEBP, SVG, PDF, CSV, TXT, JSON'}
-                    {field.max_size_kb ? ` · Max ${Math.round(field.max_size_kb / 1024)} MB` : ''}
+                    {field.accept ? t('uploadAccepted', { accept: field.accept }) : t('uploadDefaultTypes')}
+                    {field.max_size_kb ? ` · ${t('uploadMax', { mb: Math.round(field.max_size_kb / 1024) })}` : ''}
                 </p>
             </div>
 
@@ -1502,7 +1502,7 @@ function FileUploadField({
                                 <button
                                     type="button"
                                     onClick={() => removeUrl(url)}
-                                    aria-label={`Remove ${fileName}`}
+                                    aria-label={t('removeNamed', { name: fileName })}
                                     className="absolute top-1 end-1 rounded-full bg-slate-900/75 p-1 text-white opacity-90 transition hover:bg-rose-600"
                                 >
                                     <X className="h-3 w-3" />
@@ -1525,7 +1525,7 @@ function FileUploadField({
                                 <button
                                     type="button"
                                     onClick={() => removeUrl(url)}
-                                    aria-label={`Remove ${fileName}`}
+                                    aria-label={t('removeNamed', { name: fileName })}
                                     className="text-slate-400 hover:text-rose-600"
                                 >
                                     <X className="h-3.5 w-3.5" />
@@ -1546,6 +1546,7 @@ function RichEditorField({
     value: string;
     onChange: (html: string) => void;
 }) {
+    const { t } = useI18n();
     const editorRef = useRef<HTMLDivElement | null>(null);
     const lastInternalHtml = useRef<string>('');
 
@@ -1594,7 +1595,7 @@ function RichEditorField({
     }
 
     function insertLink() {
-        const url = window.prompt('Enter URL (https://...)');
+        const url = window.prompt(t('enterUrl'));
         if (url && /^https?:\/\//i.test(url.trim())) {
             exec('createLink', url.trim());
         }
@@ -1606,43 +1607,43 @@ function RichEditorField({
     return (
         <div className="overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800">
             <div className="flex flex-wrap items-center gap-0.5 border-b border-slate-200 bg-slate-50 px-2 py-1.5 dark:border-slate-700 dark:bg-slate-900/70">
-                <button type="button" title="Bold" onClick={() => exec('bold')} className={btnClass}>
+                <button type="button" title={t('fmtBold')} onClick={() => exec('bold')} className={btnClass}>
                     <Bold className="h-3.5 w-3.5" />
                 </button>
-                <button type="button" title="Italic" onClick={() => exec('italic')} className={btnClass}>
+                <button type="button" title={t('fmtItalic')} onClick={() => exec('italic')} className={btnClass}>
                     <Italic className="h-3.5 w-3.5" />
                 </button>
-                <button type="button" title="Underline" onClick={() => exec('underline')} className={btnClass}>
+                <button type="button" title={t('fmtUnderline')} onClick={() => exec('underline')} className={btnClass}>
                     <Underline className="h-3.5 w-3.5" />
                 </button>
-                <button type="button" title="Strikethrough" onClick={() => exec('strikeThrough')} className={btnClass}>
+                <button type="button" title={t('fmtStrikethrough')} onClick={() => exec('strikeThrough')} className={btnClass}>
                     <Strikethrough className="h-3.5 w-3.5" />
                 </button>
                 <span className="mx-1 h-4 w-px bg-slate-200 dark:bg-slate-700" />
-                <button type="button" title="Heading 2" onClick={() => exec('formatBlock', 'H2')} className={btnClass}>
+                <button type="button" title={t('fmtHeading2')} onClick={() => exec('formatBlock', 'H2')} className={btnClass}>
                     <Heading2 className="h-3.5 w-3.5" />
                 </button>
-                <button type="button" title="Heading 3" onClick={() => exec('formatBlock', 'H3')} className={btnClass}>
+                <button type="button" title={t('fmtHeading3')} onClick={() => exec('formatBlock', 'H3')} className={btnClass}>
                     <Heading3 className="h-3.5 w-3.5" />
                 </button>
                 <span className="mx-1 h-4 w-px bg-slate-200 dark:bg-slate-700" />
-                <button type="button" title="Bullet List" onClick={() => exec('insertUnorderedList')} className={btnClass}>
+                <button type="button" title={t('fmtBulletList')} onClick={() => exec('insertUnorderedList')} className={btnClass}>
                     <List className="h-3.5 w-3.5" />
                 </button>
-                <button type="button" title="Ordered List" onClick={() => exec('insertOrderedList')} className={btnClass}>
+                <button type="button" title={t('fmtOrderedList')} onClick={() => exec('insertOrderedList')} className={btnClass}>
                     <ListOrdered className="h-3.5 w-3.5" />
                 </button>
-                <button type="button" title="Blockquote" onClick={() => exec('formatBlock', 'BLOCKQUOTE')} className={btnClass}>
+                <button type="button" title={t('fmtBlockquote')} onClick={() => exec('formatBlock', 'BLOCKQUOTE')} className={btnClass}>
                     <Quote className="h-3.5 w-3.5" />
                 </button>
                 <span className="mx-1 h-4 w-px bg-slate-200 dark:bg-slate-700" />
-                <button type="button" title="Link" onClick={insertLink} className={btnClass}>
+                <button type="button" title={t('fmtLink')} onClick={insertLink} className={btnClass}>
                     <Link2 className="h-3.5 w-3.5" />
                 </button>
-                <button type="button" title="Code Block" onClick={() => exec('formatBlock', 'PRE')} className={btnClass}>
+                <button type="button" title={t('fmtCodeBlock')} onClick={() => exec('formatBlock', 'PRE')} className={btnClass}>
                     <Code className="h-3.5 w-3.5" />
                 </button>
-                <button type="button" title="Clear Formatting" onClick={() => exec('removeFormat')} className={btnClass}>
+                <button type="button" title={t('fmtClearFormatting')} onClick={() => exec('removeFormat')} className={btnClass}>
                     <RemoveFormatting className="h-3.5 w-3.5" />
                 </button>
             </div>
@@ -1668,6 +1669,7 @@ function MarkdownEditorField({
     value: string;
     onChange: (val: string) => void;
 }) {
+    const { t } = useI18n();
     const [tab, setTab] = useState<'write' | 'preview'>('write');
     const taRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -1702,7 +1704,7 @@ function MarkdownEditorField({
                                 : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
                         }`}
                     >
-                        Write
+                        {t('mdWrite')}
                     </button>
                     <button
                         type="button"
@@ -1713,30 +1715,30 @@ function MarkdownEditorField({
                                 : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
                         }`}
                     >
-                        Preview
+                        {t('mdPreview')}
                     </button>
                 </div>
                 {tab === 'write' && (
                     <div className="flex items-center gap-0.5">
-                        <button type="button" title="Bold" onClick={() => wrapSelection('**', '**')} className={btnClass}>
+                        <button type="button" title={t('fmtBold')} onClick={() => wrapSelection('**', '**')} className={btnClass}>
                             <Bold className="h-3.5 w-3.5" />
                         </button>
-                        <button type="button" title="Italic" onClick={() => wrapSelection('*', '*')} className={btnClass}>
+                        <button type="button" title={t('fmtItalic')} onClick={() => wrapSelection('*', '*')} className={btnClass}>
                             <Italic className="h-3.5 w-3.5" />
                         </button>
-                        <button type="button" title="Heading" onClick={() => wrapSelection('## ', '')} className={btnClass}>
+                        <button type="button" title={t('fmtHeading')} onClick={() => wrapSelection('## ', '')} className={btnClass}>
                             <Heading2 className="h-3.5 w-3.5" />
                         </button>
-                        <button type="button" title="Link" onClick={() => wrapSelection('[', '](https://example.com)')} className={btnClass}>
+                        <button type="button" title={t('fmtLink')} onClick={() => wrapSelection('[', '](https://example.com)')} className={btnClass}>
                             <Link2 className="h-3.5 w-3.5" />
                         </button>
-                        <button type="button" title="Code" onClick={() => wrapSelection('`', '`')} className={btnClass}>
+                        <button type="button" title={t('fmtCode')} onClick={() => wrapSelection('`', '`')} className={btnClass}>
                             <Code className="h-3.5 w-3.5" />
                         </button>
-                        <button type="button" title="List" onClick={() => wrapSelection('- ', '')} className={btnClass}>
+                        <button type="button" title={t('fmtList')} onClick={() => wrapSelection('- ', '')} className={btnClass}>
                             <List className="h-3.5 w-3.5" />
                         </button>
-                        <button type="button" title="Quote" onClick={() => wrapSelection('> ', '')} className={btnClass}>
+                        <button type="button" title={t('fmtQuote')} onClick={() => wrapSelection('> ', '')} className={btnClass}>
                             <Quote className="h-3.5 w-3.5" />
                         </button>
                     </div>
@@ -1757,7 +1759,7 @@ function MarkdownEditorField({
                 <div
                     className="min-h-[140px] px-4 py-3 text-slate-700 dark:text-slate-200"
                     dangerouslySetInnerHTML={{
-                        __html: previewHtml || '<p class="text-xs text-slate-400">Nothing to preview.</p>',
+                        __html: previewHtml || `<p class="text-xs text-slate-400">${escapeHtml(t('nothingToPreview'))}</p>`,
                     }}
                 />
             )}
@@ -1774,6 +1776,7 @@ function TagsInputField({
     value: unknown;
     onChange: (tags: string[]) => void;
 }) {
+    const { t } = useI18n();
     const tags = useMemo(() => parseStringArray(value), [value]);
     const [draft, setDraft] = useState('');
 
@@ -1804,7 +1807,7 @@ function TagsInputField({
                         <button
                             type="button"
                             onClick={() => removeTag(tag)}
-                            aria-label={`Remove tag ${tag}`}
+                            aria-label={t('removeTag', { tag })}
                             className="text-slate-400 hover:text-rose-600"
                         >
                             <X className="h-3 w-3" />
@@ -1826,14 +1829,14 @@ function TagsInputField({
                     onBlur={() => {
                         if (draft.trim()) addTag(draft);
                     }}
-                    placeholder={field.placeholder || 'Type tag and press Enter...'}
+                    placeholder={field.placeholder || t('tagPlaceholder')}
                     className="min-w-[140px] flex-1 bg-transparent py-0.5 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none dark:text-slate-100"
                 />
             </div>
 
             {availableSuggestions.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-slate-400">Suggestions:</span>
+                    <span className="text-[11px] text-slate-400">{t('suggestions')}</span>
                     {availableSuggestions.map((s) => (
                         <button
                             key={s}
@@ -1859,6 +1862,7 @@ function KeyValueField({
     value: unknown;
     onChange: (obj: Record<string, string>) => void;
 }) {
+    const { t, tLabel } = useI18n();
     const initialObj = useMemo(() => parseKeyValueObject(value), [value]);
     const [rows, setRows] = useState<{ k: string; v: string }[]>(() => {
         const entries = Object.entries(initialObj).map(([k, v]) => ({ k, v }));
@@ -1879,8 +1883,8 @@ function KeyValueField({
     return (
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900/50">
             <div className="grid grid-cols-[1fr_1fr_auto] gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-900">
-                <span>{field.key_label || 'Key'}</span>
-                <span>{field.value_label || 'Value'}</span>
+                <span>{tLabel(field.key_label || 'Key')}</span>
+                <span>{tLabel(field.value_label || 'Value')}</span>
                 <span className="w-7" />
             </div>
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1889,7 +1893,7 @@ function KeyValueField({
                         <input
                             type="text"
                             value={row.k}
-                            placeholder="key"
+                            placeholder={t('kvKeyPlaceholder')}
                             onChange={(e) => {
                                 const next = rows.map((r, i) => (i === idx ? { ...r, k: e.target.value } : r));
                                 sync(next);
@@ -1899,7 +1903,7 @@ function KeyValueField({
                         <input
                             type="text"
                             value={row.v}
-                            placeholder="value"
+                            placeholder={t('kvValuePlaceholder')}
                             onChange={(e) => {
                                 const next = rows.map((r, i) => (i === idx ? { ...r, v: e.target.value } : r));
                                 sync(next);
@@ -1913,7 +1917,7 @@ function KeyValueField({
                                 sync(next.length > 0 ? next : [{ k: '', v: '' }]);
                             }}
                             className="rounded-md p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
-                            aria-label="Remove row"
+                            aria-label={t('removeRow')}
                         >
                             <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -1927,7 +1931,7 @@ function KeyValueField({
                     className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-700 hover:text-cyan-600 dark:text-cyan-400"
                 >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>Add row</span>
+                    <span>{t('addRow')}</span>
                 </button>
             </div>
         </div>
@@ -1943,6 +1947,7 @@ function CodeEditorField({
     value: unknown;
     onChange: (val: string) => void;
 }) {
+    const { t } = useI18n();
     const strValue =
         typeof value === 'string'
             ? value
@@ -1972,7 +1977,7 @@ function CodeEditorField({
                     className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
                 >
                     {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                    <span>{copied ? 'Copied' : 'Copy'}</span>
+                    <span>{copied ? t('copied') : t('copy')}</span>
                 </button>
             </div>
             <div className="flex font-mono text-xs" dir="ltr">
@@ -2064,7 +2069,7 @@ function BuilderField({
         <div className="space-y-3">
             {items.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-4 py-6 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-400">
-                    No blocks added yet. Choose a block type below to start building.
+                    {t('builderEmpty')}
                 </div>
             ) : (
                 <div className="space-y-2.5">
@@ -2211,6 +2216,8 @@ function RepeaterField({
     t: (key: string, vars?: Record<string, string | number>) => string;
     tLabel: (enText: string) => string;
 }) {
+    const fmt = useFormat();
+    const formatMoney = (n: number) => fmt.money(Number.isFinite(n) ? Math.round(n) : 0, field.currency || 'USD');
     const subFields = field.sub_fields ?? [];
     const items = useMemo(() => parseRepeaterItems(value), [value]);
 
@@ -2362,7 +2369,7 @@ function RepeaterField({
                                             ))}
                                             {hasPricingCalc && (
                                                 <td className="px-2 py-1 text-end font-semibold text-slate-700 tabular-nums dark:text-slate-200">
-                                                    {formatUSD(rowSubtotal)}
+                                                    {formatMoney(rowSubtotal)}
                                                 </td>
                                             )}
                                             <td className="px-1.5 py-1 text-end">
@@ -2417,7 +2424,7 @@ function RepeaterField({
                                 {t('repeaterTotal')}:
                             </span>
                             <span className="font-bold text-emerald-700 tabular-nums dark:text-emerald-300">
-                                {formatUSD(totalAmount)}
+                                {formatMoney(totalAmount)}
                             </span>
                         </div>
                     )}
@@ -2453,7 +2460,7 @@ function RepeaterField({
                                             <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                                                 {t('repeaterSubtotal')}:{' '}
                                                 <span className="font-semibold text-slate-700 tabular-nums dark:text-slate-200">
-                                                    {formatUSD(rowSubtotal)}
+                                                    {formatMoney(rowSubtotal)}
                                                 </span>
                                             </span>
                                         )}
@@ -2516,7 +2523,7 @@ function RepeaterField({
                                                         onChange={(e) => updateRow(idx, sf.name, e.target.checked)}
                                                         className="h-4 w-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
                                                     />
-                                                    <span>{parseBoolValue(row[sf.name]) ? 'Yes' : 'No'}</span>
+                                                    <span>{parseBoolValue(row[sf.name]) ? t('yes') : t('no')}</span>
                                                 </label>
                                             ) : (
                                                 <input
@@ -2553,7 +2560,7 @@ function RepeaterField({
                             {t('repeaterTotal')}
                         </span>
                         <span className="font-bold text-emerald-800 tabular-nums dark:text-emerald-200">
-                            {formatUSD(totalAmount)}
+                            {formatMoney(totalAmount)}
                         </span>
                     </div>
                 )}
@@ -2622,7 +2629,7 @@ function CreateOptionModal({
                 return;
             }
             if (!resp.ok) {
-                setErrors({ _form: 'Failed to create option.' });
+                setErrors({ _form: t('createOptionFailed') });
                 setSubmitting(false);
                 return;
             }
@@ -2635,7 +2642,7 @@ function CreateOptionModal({
             }
             onClose();
         } catch {
-            setErrors({ _form: 'Request failed. Please try again.' });
+            setErrors({ _form: t('bulkRequestFailed') });
         } finally {
             setSubmitting(false);
         }
@@ -2743,11 +2750,11 @@ function TabsNodeView({
                                     : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
                             }`}
                         >
-                            <span>{tLabel(tab.label || `Tab ${idx + 1}`)}</span>
+                            <span>{tLabel(tab.label || t('tabNumber', { n: idx + 1 }))}</span>
                             {hasErr && (
                                 <span
                                     className="h-1.5 w-1.5 rounded-full bg-rose-500"
-                                    aria-label="Validation error"
+                                    aria-label={t('validationError')}
                                 />
                             )}
                         </button>
@@ -2939,8 +2946,7 @@ function FieldNodeView({
                     />
                 ) : (
                     <div className="rounded-lg border border-dashed border-amber-300 bg-amber-50/70 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                        Custom field component <code>{field.custom_component || '(unset)'}</code> is not registered. Call{' '}
-                        <code>registerAsakaField(...)</code>.
+                        {t('customFieldMissing', { name: field.custom_component || '(unset)' })}
                     </div>
                 )
             ) : field.type === 'select' || field.type === 'belongs_to' ? (
@@ -3110,7 +3116,7 @@ function WizardNodeView({
                             <span className="flex h-5 w-5 items-center justify-center rounded-full bg-black/10 text-[11px]">
                                 {idx + 1}
                             </span>
-                            <bdi>{tLabel(step.label || `Step ${idx + 1}`)}</bdi>
+                            <bdi>{tLabel(step.label || t('stepNumber', { n: idx + 1 }))}</bdi>
                         </button>
                     );
                 })}
@@ -3145,10 +3151,10 @@ function WizardNodeView({
                     onClick={() => setActiveStep((s) => Math.max(0, s - 1))}
                     className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"
                 >
-                    Previous
+                    {t('previous')}
                 </button>
                 <span className="text-xs text-slate-400">
-                    Step {activeStep + 1} of {steps.length}
+                    {t('stepOf', { step: activeStep + 1, total: steps.length })}
                 </span>
                 <button
                     type="button"
@@ -3156,7 +3162,7 @@ function WizardNodeView({
                     onClick={() => setActiveStep((s) => Math.min(steps.length - 1, s + 1))}
                     className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40 dark:bg-cyan-600"
                 >
-                    Next
+                    {t('next')}
                 </button>
             </div>
         </div>

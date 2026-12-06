@@ -147,7 +147,7 @@ func (p *Panel) takeReplicaOf(r *web.Request, res *Resource, payload map[string]
 		return nil, nil
 	}
 	if res.Replicate == nil {
-		return nil, web.JSON(formErrors("This resource cannot be replicated.")).WithStatus(http.StatusUnprocessableEntity)
+		return nil, web.JSON(formErrors(p.tr(r).T("replicateRefused"))).WithStatus(http.StatusUnprocessableEntity)
 	}
 	var text string
 	switch v := raw.(type) {

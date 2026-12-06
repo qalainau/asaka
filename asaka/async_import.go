@@ -61,6 +61,9 @@ type asyncImportJob struct {
 	values context.Context
 	// fkGates are the conditions of the targets of the belongs_to fields, made by the request.
 	fkGates []labelGate
+	// locale is the language on screen when the import was asked for; the
+	// notification and the error rows are written in it.
+	locale string
 }
 
 func generateImportErrorFilename(slug string, now time.Time) string {
@@ -274,10 +277,10 @@ func (p *Panel) handleAsyncImportCSV(r *web.Request, res *Resource) *web.Respons
 
 	rawBody, err := io.ReadAll(io.LimitReader(r.Body, asyncImportMaxBodyBytes+1))
 	if err != nil {
-		return web.JSON(map[string]any{"error": "Unable to read request body."}).WithStatus(http.StatusBadRequest)
+		return web.JSON(map[string]any{"error": p.tr(r).T("errBodyRead")}).WithStatus(http.StatusBadRequest)
 	}
 	if len(rawBody) > asyncImportMaxBodyBytes {
-		return web.JSON(map[string]any{"error": "CSV payload exceeds 10 MB limit."}).WithStatus(http.StatusRequestEntityTooLarge)
+		return web.JSON(map[string]any{"error": p.tr(r).T("errCSVTooLarge")}).WithStatus(http.StatusRequestEntityTooLarge)
 	}
 
 	var body struct {
@@ -285,10 +288,10 @@ func (p *Panel) handleAsyncImportCSV(r *web.Request, res *Resource) *web.Respons
 		Mapping map[string]string `json:"mapping"`
 	}
 	if err := json.Unmarshal(rawBody, &body); err != nil {
-		return web.JSON(map[string]any{"error": "Invalid JSON payload."}).WithStatus(http.StatusBadRequest)
+		return web.JSON(map[string]any{"error": p.tr(r).T("errJSONInvalid")}).WithStatus(http.StatusBadRequest)
 	}
 	if strings.TrimSpace(body.CSV) == "" {
-		return web.JSON(map[string]any{"error": "CSV content is required."}).WithStatus(http.StatusUnprocessableEntity)
+		return web.JSON(map[string]any{"error": p.tr(r).T("errCSVRequired")}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
 	mappingCopy := make(map[string]string, len(body.Mapping))
@@ -301,7 +304,7 @@ func (p *Panel) handleAsyncImportCSV(r *web.Request, res *Resource) *web.Respons
 		if err := p.queueImportCSV(r, res, body.CSV, mappingCopy, tCol, tVal, hasTenant); err != nil {
 			return web.Fail(err)
 		}
-		return importQueuedResponse()
+		return p.importQueuedResponse(r)
 	}
 	job := asyncImportJob{
 		res:            res,
@@ -317,6 +320,7 @@ func (p *Panel) handleAsyncImportCSV(r *web.Request, res *Resource) *web.Respons
 		dispatchEvents: res.ImportDispatchesEvents,
 		values:         p.withRequestTenant(context.WithoutCancel(r.Context()), r),
 		fkGates:        p.importGatesOf(r, res),
+		locale:         p.localeOf(r),
 	}
 
 	run := func(bgCtx context.Context) {
@@ -332,13 +336,13 @@ func (p *Panel) handleAsyncImportCSV(r *web.Request, res *Resource) *web.Respons
 		}()
 	}
 
-	return importQueuedResponse()
+	return p.importQueuedResponse(r)
 }
 
-func importQueuedResponse() *web.Response {
+func (p *Panel) importQueuedResponse(r *web.Request) *web.Response {
 	return web.JSON(map[string]any{
 		"ok":      true,
-		"message": "Import queued. You will be notified when it completes.",
+		"message": p.tr(r).T("importQueued"),
 	}).WithStatus(http.StatusAccepted)
 }
 
@@ -354,6 +358,8 @@ func (p *Panel) runAsyncImport(bgCtx context.Context, job asyncImportJob) error 
 		bgCtx = withQueuedTenant(bgCtx, job.tenantCol, job.tenantVal)
 	}
 
+	t := p.trIn(job.locale)
+	failedTitle := t.T("notifyImportFailed", "label", t.L(job.res.Label))
 	notify := func(n *Notification) {
 		notifyCtx := bgCtx
 		var cancel context.CancelFunc
@@ -367,17 +373,17 @@ func (p *Panel) runAsyncImport(bgCtx context.Context, job asyncImportJob) error 
 	}
 
 	if job.conn == nil {
-		notify(Notify(fmt.Sprintf("%s Import Failed", job.res.Label)).
+		notify(Notify(failedTitle).
 			Danger().
-			WithBody("Could not import CSV: database connection unavailable."))
+			WithBody(t.T("notifyImportNoDB")))
 		return errors.New("asaka: CSV import: database connection unavailable")
 	}
 
 	headers, rows, err := parseMappedCSVWithHeaders(job.res, strings.NewReader(job.csvText), job.mapping, asyncImportMaxRows)
 	if err != nil {
-		notify(Notify(fmt.Sprintf("%s Import Failed", job.res.Label)).
+		notify(Notify(failedTitle).
 			Danger().
-			WithBody(fmt.Sprintf("Could not parse CSV: %v", err)))
+			WithBody(t.T("notifyImportParse", "error", err)))
 		return fmt.Errorf("asaka: CSV import: could not parse CSV: %w", err)
 	}
 
@@ -388,17 +394,17 @@ func (p *Panel) runAsyncImport(bgCtx context.Context, job asyncImportJob) error 
 		var err error
 		imported, failedRows, err = p.importModelAsync(bgCtx, job, rows)
 		if err != nil {
-			notify(Notify(fmt.Sprintf("%s Import Failed", job.res.Label)).
+			notify(Notify(failedTitle).
 				Danger().
-				WithBody(fmt.Sprintf("Could not commit import transaction: %v", err)))
+				WithBody(t.T("notifyImportCommit", "error", err)))
 			return fmt.Errorf("asaka: CSV import: could not commit import transaction: %w", err)
 		}
 	} else if len(rows) > 0 {
 		tx, err := job.conn.Begin(bgCtx)
 		if err != nil {
-			notify(Notify(fmt.Sprintf("%s Import Failed", job.res.Label)).
+			notify(Notify(failedTitle).
 				Danger().
-				WithBody(fmt.Sprintf("Could not start transaction: %v", err)))
+				WithBody(t.T("notifyImportBegin", "error", err)))
 			return fmt.Errorf("asaka: CSV import: could not start transaction: %w", err)
 		}
 		committed := false
@@ -413,7 +419,7 @@ func (p *Panel) runAsyncImport(bgCtx context.Context, job asyncImportJob) error 
 			if bgCtx.Err() != nil {
 				failedRows = append(failedRows, failedImportRow{
 					Line:  row.Line,
-					Error: "import timed out",
+					Error: t.T("importTimedOut"),
 					Raw:   row.Raw,
 				})
 				continue
@@ -433,7 +439,7 @@ func (p *Panel) runAsyncImport(bgCtx context.Context, job asyncImportJob) error 
 				}
 			}
 
-			cols, placeholders, vals, fieldErrs := extractFieldValuesForOp(job.res, payload, "create")
+			cols, placeholders, vals, fieldErrs := extractFieldValuesIn(p.trIn(job.locale), job.res, payload, "create")
 			if len(fieldErrs) > 0 {
 				failedRows = append(failedRows, failedImportRow{
 					Line:  row.Line,
@@ -511,9 +517,9 @@ func (p *Panel) runAsyncImport(bgCtx context.Context, job asyncImportJob) error 
 		}
 
 		if err := tx.Commit(bgCtx); err != nil {
-			notify(Notify(fmt.Sprintf("%s Import Failed", job.res.Label)).
+			notify(Notify(failedTitle).
 				Danger().
-				WithBody(fmt.Sprintf("Could not commit import transaction: %v", err)))
+				WithBody(t.T("notifyImportCommit", "error", err)))
 			return fmt.Errorf("asaka: CSV import: could not commit import transaction: %w", err)
 		}
 		committed = true
@@ -534,10 +540,10 @@ func (p *Panel) runAsyncImport(bgCtx context.Context, job asyncImportJob) error 
 		}
 	}
 
-	notif := Notify(fmt.Sprintf("%s Import Complete", job.res.Label)).
-		WithBody(fmt.Sprintf("Imported %d row(s), %d failed.", imported, len(failedRows)))
+	notif := Notify(t.T("notifyImportComplete", "label", t.L(job.res.Label))).
+		WithBody(t.T("notifyImportCounts", "imported", imported, "failed", len(failedRows)))
 	if errorFile != "" {
-		notif.Warning().WithAction("Download Error Rows CSV", fmt.Sprintf("%s/exports/%s", p.Prefix, errorFile), true)
+		notif.Warning().WithAction(t.T("notifyDownloadErrors"), fmt.Sprintf("%s/exports/%s", p.Prefix, errorFile), true)
 	} else if len(failedRows) > 0 {
 		notif.Warning()
 	} else {

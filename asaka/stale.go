@@ -29,6 +29,7 @@ import (
 // is a hash of the whole row, read the same way that a save reads it, so a save
 // compares what it is about to overwrite and not a timestamp.
 
+// staleMessage is the English of the "stale" text; staleResponse writes it in the language on screen.
 const staleMessage = "Someone else changed this record after you opened it."
 
 // staleChange is one field that differs from what the form opened with.
@@ -56,14 +57,15 @@ func isNotFound(err error) bool {
 // not there (or not in the tenant) any more.
 var errRecordGone = errors.New("asaka: the record is gone")
 
-func staleResponse(e *staleError) *web.Response {
-	changed := e.changed
-	if changed == nil {
-		changed = []staleChange{}
+func staleResponse(t translator, e *staleError) *web.Response {
+	changed := make([]staleChange, 0, len(e.changed))
+	for _, c := range e.changed {
+		c.Label = t.L(c.Label)
+		changed = append(changed, c)
 	}
 	return web.JSON(map[string]any{
 		"code":    "stale",
-		"message": staleMessage,
+		"message": t.T("stale"),
 		"version": e.version,
 		"changed": changed,
 	}).WithStatus(http.StatusConflict)
@@ -274,7 +276,7 @@ func (p *Panel) precheckVersion(r *web.Request, res *Resource, key any, meta sav
 	if version == meta.version {
 		return nil
 	}
-	return staleResponse(p.newStale(res, version, row, meta.original))
+	return staleResponse(p.tr(r), p.newStale(res, version, row, meta.original))
 }
 
 // newStale builds the 409 for row, the record as it is now.

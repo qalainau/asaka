@@ -5,6 +5,7 @@ import { useEffect, useMemo } from 'react';
 import AdminLayout, { type NavItemDef, type PanelMeta } from '@/components/AdminLayout';
 import type { AsakaNotification } from '@/components/NotificationCenter';
 import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer';
+import { useFormat } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 
 type StatCard = {
@@ -90,10 +91,6 @@ const STATUS_META: Record<string, { label: string; color: string }> = {
     cancelled: { label: 'Cancelled', color: 'rose' },
 };
 
-function formatMoney(value: number): string {
-    return '$' + Number(value ?? 0).toLocaleString('en-US');
-}
-
 export default function Dashboard({
     panelTitle,
     prefix,
@@ -111,6 +108,8 @@ export default function Dashboard({
     gaId,
 }: Props) {
     const { t, tLabel } = useI18n();
+    const fmt = useFormat();
+    const formatMoney = (value: number) => fmt.money(Number(value ?? 0));
     const resolvedPanel: PanelMeta = panel ?? { title: panelTitle, prefix };
 
     useEffect(() => {
@@ -218,7 +217,7 @@ export default function Dashboard({
                                         <p className="mt-0.5 text-xs text-slate-500">{t('statusBreakdownSub')}</p>
                                     </div>
                                     <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-mono text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                                        {totalStatusCount.toLocaleString('en-US')}
+                                        {fmt.number(totalStatusCount)}
                                     </span>
                                 </div>
 
@@ -231,7 +230,7 @@ export default function Dashboard({
                                             <button
                                                 key={item.status}
                                                 type="button"
-                                                title={`${tLabel(item.label)}: ${item.count.toLocaleString('en-US')} (${pct.toFixed(1)}%)`}
+                                                title={`${tLabel(item.label)}: ${fmt.number(item.count)} (${fmt.percent(pct)})`}
                                                 onClick={() =>
                                                     router.visit(
                                                         `${prefix}/orders?filter_status=${encodeURIComponent(item.status)}`,
@@ -270,11 +269,11 @@ export default function Dashboard({
                                                     <span className="font-semibold text-slate-700 dark:text-slate-200">
                                                         {tLabel(item.label)}
                                                     </span>
-                                                    <span className="text-slate-400">({pct.toFixed(1)}%)</span>
+                                                    <span className="text-slate-400">({fmt.percent(pct)})</span>
                                                 </div>
                                                 <div className="flex items-center gap-4 font-mono tabular-nums">
                                                     <span className="text-slate-500 dark:text-slate-400">
-                                                        {t('ordersCount', { count: item.count.toLocaleString('en-US') })}
+                                                        {t('ordersCount', { count: fmt.number(item.count) })}
                                                     </span>
                                                     <span className="w-24 text-end font-semibold text-slate-800 dark:text-slate-100">
                                                         {formatMoney(item.amount)}
@@ -316,7 +315,7 @@ export default function Dashboard({
                                                             {cust.company_name}
                                                         </span>
                                                         <span className="shrink-0 text-[11px] text-slate-400">
-                                                            ({t('ordersCount', { count: cust.order_count })})
+                                                            ({t('ordersCount', { count: fmt.number(cust.order_count) })})
                                                         </span>
                                                     </div>
                                                     <span className="shrink-0 font-mono font-semibold text-slate-800 tabular-nums dark:text-slate-100">
@@ -411,7 +410,7 @@ export default function Dashboard({
                                                             {formatMoney(order.amount)}
                                                         </td>
                                                         <td className="whitespace-nowrap px-5 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">
-                                                            {order.due_date}
+                                                            {fmt.date(order.due_date)}
                                                         </td>
                                                     </tr>
                                                 );

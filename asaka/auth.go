@@ -142,7 +142,7 @@ func (p *Panel) handleLoginSubmit(r *web.Request) *web.Response {
 	email := strings.TrimSpace(fmt.Sprintf("%v", payload["email"]))
 	password := fmt.Sprintf("%v", payload["password"])
 	if email == "" || email == "<nil>" || password == "" || password == "<nil>" {
-		return web.JSON(map[string]any{"errors": map[string]string{"email": "Email and password are required."}}).WithStatus(http.StatusUnprocessableEntity)
+		return web.JSON(map[string]any{"errors": map[string]string{"email": p.tr(r).T("authRequired")}}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
 	var user *AuthUser
@@ -152,11 +152,11 @@ func (p *Panel) handleLoginSubmit(r *web.Request) *web.Response {
 		user, err = p.defaultAuthenticate(r, email, password)
 	}
 	if err != nil || user == nil {
-		return web.JSON(map[string]any{"errors": map[string]string{"email": "Invalid email or password."}}).WithStatus(http.StatusUnprocessableEntity)
+		return web.JSON(map[string]any{"errors": map[string]string{"email": p.tr(r).T("authInvalid")}}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
 	r.Session().Put(p.authSessionKey(), user.ID)
-	Notify("Welcome back, " + user.Name + "!").Success().Send(r)
+	Notify(p.tr(r).T("authWelcome", "name", user.Name)).Success().Send(r)
 	return web.Redirect(p.Prefix)
 }
 
@@ -211,13 +211,13 @@ func (p *Panel) handleRegisterSubmit(r *web.Request) *web.Response {
 
 	errs := map[string]string{}
 	if name == "" || name == "<nil>" {
-		errs["name"] = "Name is required."
+		errs["name"] = p.tr(r).T("authNameRequired")
 	}
 	if email == "" || email == "<nil>" || !strings.Contains(email, "@") {
-		errs["email"] = "Valid email is required."
+		errs["email"] = p.tr(r).T("authEmailRequired")
 	}
 	if len(password) < 8 || password == "<nil>" {
-		errs["password"] = "Password must be at least 8 characters."
+		errs["password"] = p.tr(r).T("authPasswordShort")
 	}
 	if len(errs) > 0 {
 		return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
@@ -227,7 +227,7 @@ func (p *Panel) handleRegisterSubmit(r *web.Request) *web.Response {
 	var exists int64
 	_ = conn.QueryRowContext(r, fmt.Sprintf(`SELECT COUNT(*) FROM "%s" WHERE LOWER("%s") = LOWER($1)`, p.Auth.table(), p.Auth.emailCol()), email).Scan(&exists)
 	if exists > 0 {
-		return web.JSON(map[string]any{"errors": map[string]string{"email": "This email is already registered."}}).WithStatus(http.StatusUnprocessableEntity)
+		return web.JSON(map[string]any{"errors": map[string]string{"email": p.tr(r).T("authEmailTaken")}}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
@@ -243,7 +243,7 @@ func (p *Panel) handleRegisterSubmit(r *web.Request) *web.Response {
 	}
 
 	r.Session().Put(p.authSessionKey(), uid)
-	Notify("Account created! Welcome to " + p.Title + ".").Success().Send(r)
+	Notify(p.tr(r).T("authCreated", "title", p.Title)).Success().Send(r)
 	return web.Redirect(p.Prefix)
 }
 
@@ -258,6 +258,10 @@ func (p *Panel) handleProfilePage(r *web.Request) *web.Response {
 }
 
 func validateProfilePayload(payload map[string]any) (name, email, password string, errs map[string]string) {
+	return validateProfilePayloadIn(translator{}, payload)
+}
+
+func validateProfilePayloadIn(t translator, payload map[string]any) (name, email, password string, errs map[string]string) {
 	if rawName, ok := payload["name"]; ok && rawName != nil {
 		name = strings.TrimSpace(fmt.Sprintf("%v", rawName))
 	}
@@ -271,13 +275,13 @@ func validateProfilePayload(payload map[string]any) (name, email, password strin
 
 	errs = map[string]string{}
 	if name == "" {
-		errs["name"] = "Name is required."
+		errs["name"] = t.T("authNameRequired")
 	}
 	if email == "" || !strings.Contains(email, "@") {
-		errs["email"] = "Valid email is required."
+		errs["email"] = t.T("authEmailRequired")
 	}
 	if password != "" && len(password) < 8 {
-		errs["password"] = "New password must be at least 8 characters."
+		errs["password"] = t.T("authNewPasswordShort")
 	}
 	return name, email, password, errs
 }
@@ -291,7 +295,7 @@ func (p *Panel) handleProfileUpdate(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	name, email, password, errs := validateProfilePayload(payload)
+	name, email, password, errs := validateProfilePayloadIn(p.tr(r), payload)
 	if len(errs) > 0 {
 		return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
 	}
@@ -304,7 +308,7 @@ func (p *Panel) handleProfileUpdate(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if exists > 0 {
-		return web.JSON(map[string]any{"errors": map[string]string{"email": "This email is already registered."}}).WithStatus(http.StatusUnprocessableEntity)
+		return web.JSON(map[string]any{"errors": map[string]string{"email": p.tr(r).T("authEmailTaken")}}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
 	if password != "" {
@@ -325,7 +329,7 @@ func (p *Panel) handleProfileUpdate(r *web.Request) *web.Response {
 		}
 	}
 
-	Notify("Profile updated.").Success().Send(r)
-	r.Session().Flash("flash", "Profile updated.")
+	Notify(p.tr(r).T("authProfileUpdated")).Success().Send(r)
+	r.Session().Flash("flash", p.tr(r).T("authProfileUpdated"))
 	return web.Redirect(p.Prefix + "/profile")
 }

@@ -164,7 +164,7 @@ func formErrors(message string) map[string]any {
 // a status (not found, or one of the app's own) is that status; a database
 // failure is a 500; anything else came from a model hook and is shown to the
 // user above the form.
-func modelFailure(err error, inline bool) *web.Response {
+func modelFailure(t translator, err error, inline bool) *web.Response {
 	form := func(message string) *web.Response {
 		body := formErrors(message)
 		if inline {
@@ -173,7 +173,7 @@ func modelFailure(err error, inline bool) *web.Response {
 		return web.JSON(body).WithStatus(http.StatusUnprocessableEntity)
 	}
 	if db.IsUniqueViolation(err) {
-		return form("A record with the same unique value already exists.")
+		return form(t.T("valUnique"))
 	}
 	var queryErr *db.QueryError
 	var withStatus interface{ StatusCode() int }
@@ -263,7 +263,7 @@ func (p *Panel) handleStoreModel(r *web.Request, res *Resource) *web.Response {
 	if resp != nil {
 		return resp
 	}
-	if resp := refuseNotEditableCreate(res, payload); resp != nil {
+	if resp := refuseNotEditableCreate(p.tr(r), res, payload); resp != nil {
 		return resp
 	}
 	if res.Hooks.BeforeCreate != nil {
@@ -273,7 +273,7 @@ func (p *Panel) handleStoreModel(r *web.Request, res *Resource) *web.Response {
 		}
 	}
 
-	cols, _, vals, fieldErrs := extractFieldValuesForOp(res, payload, "create")
+	cols, _, vals, fieldErrs := extractFieldValuesIn(p.tr(r), res, payload, "create")
 	if len(fieldErrs) > 0 {
 		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
 	}
@@ -307,7 +307,7 @@ func (p *Panel) handleStoreModel(r *web.Request, res *Resource) *web.Response {
 		if errors.As(err, &relErr) {
 			err = relErr.err
 		}
-		return modelFailure(err, false)
+		return modelFailure(p.tr(r), err, false)
 	}
 	if len(fieldErrs) > 0 {
 		return fieldErrorsResponse(fieldErrs, false)
@@ -317,7 +317,7 @@ func (p *Panel) handleStoreModel(r *web.Request, res *Resource) *web.Response {
 		_ = res.Hooks.AfterCreate(r, hookID(key), payload)
 	}
 
-	msg := fmt.Sprintf("Created %s successfully.", res.SingularLabel)
+	msg := p.tr(r).record("flashCreated", res.SingularLabel, "")
 	Notify(msg).Success().Send(r)
 	r.Session().Flash("flash", msg)
 	return p.redirectToIndex(res)
@@ -363,7 +363,7 @@ func (p *Panel) handleUpdateModel(r *web.Request, res *Resource) *web.Response {
 	full := res
 	if meta.sectionSent {
 		var resp *web.Response
-		if res, resp = res.sectionResource(meta.section, payload); resp != nil {
+		if res, resp = res.sectionResource(p.tr(r), meta.section, payload); resp != nil {
 			return resp
 		}
 	}
@@ -381,7 +381,7 @@ func (p *Panel) handleUpdateModel(r *web.Request, res *Resource) *web.Response {
 		}
 	}
 
-	cols, _, vals, fieldErrs := extractFieldValuesForOp(res, payload, "edit")
+	cols, _, vals, fieldErrs := extractFieldValuesIn(p.tr(r), res, payload, "edit")
 	if len(fieldErrs) > 0 {
 		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
 	}
@@ -409,7 +409,7 @@ func (p *Panel) handleUpdateModel(r *web.Request, res *Resource) *web.Response {
 	}
 	fieldErrs, err = res.Model.update(r, key, valuesByColumn(cols, vals), p.modelScope(r, res), p.modelAudit(res, key, "updated", summary), guard)
 	if err != nil {
-		return modelWriteFailure(err, false)
+		return modelWriteFailure(p.tr(r), err, false)
 	}
 	if len(fieldErrs) > 0 {
 		return fieldErrorsResponse(fieldErrs, false)
@@ -425,7 +425,7 @@ func (p *Panel) handleUpdateModel(r *web.Request, res *Resource) *web.Response {
 		return p.sectionSaved(r, full, res, key)
 	}
 
-	msg := fmt.Sprintf("Updated %s #%v.", res.SingularLabel, key)
+	msg := p.tr(r).record("flashUpdated", res.SingularLabel, key)
 	Notify(msg).Success().Send(r)
 	r.Session().Flash("flash", msg)
 	return p.redirectToIndex(res)
@@ -482,10 +482,10 @@ func (p *Panel) handleInlineUpdateModel(r *web.Request, res *Resource) *web.Resp
 		}
 		version, err := res.Model.version(r, key, p.modelScope(r, res))
 		if err != nil {
-			return modelWriteFailure(err, true)
+			return modelWriteFailure(p.tr(r), err, true)
 		}
 		if se := p.cellStale(res, body.Field, expected, version, row); se != nil {
-			return staleResponse(se)
+			return staleResponse(p.tr(r), se)
 		}
 	}
 
@@ -536,7 +536,7 @@ func (p *Panel) handleInlineUpdateModel(r *web.Request, res *Resource) *web.Resp
 	}
 	fieldErrs, err := res.Model.update(r, key, map[string]any{body.Field: dbVal}, p.modelScope(r, res), p.modelAudit(res, key, "inline_updated", summary), guard)
 	if err != nil {
-		return modelWriteFailure(err, true)
+		return modelWriteFailure(p.tr(r), err, true)
 	}
 	if len(fieldErrs) > 0 {
 		return fieldErrorsResponse(fieldErrs, true)
@@ -553,12 +553,12 @@ func (p *Panel) handleInlineUpdateModel(r *web.Request, res *Resource) *web.Resp
 }
 
 // modelWriteFailure is modelFailure for a write that may also be a stale save.
-func modelWriteFailure(err error, inline bool) *web.Response {
+func modelWriteFailure(t translator, err error, inline bool) *web.Response {
 	var se *staleError
 	if errors.As(err, &se) {
-		return staleResponse(se)
+		return staleResponse(t, se)
 	}
-	return modelFailure(err, inline)
+	return modelFailure(t, err, inline)
 }
 
 func (p *Panel) handleDestroyModel(r *web.Request, res *Resource) *web.Response {
@@ -583,13 +583,13 @@ func (p *Panel) handleDestroyModel(r *web.Request, res *Resource) *web.Response 
 	p.primeActivity(r)
 	summary := fmt.Sprintf("Deleted %s #%v", res.SingularLabel, key)
 	if err := res.Model.delete(r, key, p.modelScope(r, res), res.SoftDeletes, p.modelAudit(res, key, "deleted", summary)); err != nil {
-		return modelFailure(err, false)
+		return modelFailure(p.tr(r), err, false)
 	}
 	if res.Hooks.AfterDelete != nil {
 		_ = res.Hooks.AfterDelete(r, hookID(key))
 	}
 
-	msg := fmt.Sprintf("Deleted %s #%v.", res.SingularLabel, key)
+	msg := p.tr(r).record("flashDeleted", res.SingularLabel, key)
 	Notify(msg).Success().Send(r)
 	r.Session().Flash("flash", msg)
 	return p.redirectToIndex(res)
@@ -610,10 +610,11 @@ func (p *Panel) handleRestoreModel(r *web.Request, res *Resource) *web.Response 
 	p.primeActivity(r)
 	summary := fmt.Sprintf("Restored %s #%v", res.SingularLabel, key)
 	if err := res.Model.restore(r, key, p.modelScope(r, res), p.modelAudit(res, key, "restored", summary)); err != nil {
-		return modelFailure(err, false)
+		return modelFailure(p.tr(r), err, false)
 	}
-	Notify(fmt.Sprintf("Restored %s #%v.", res.SingularLabel, key)).Success().Send(r)
-	r.Session().Flash("flash", fmt.Sprintf("Restored %s #%v.", res.SingularLabel, key))
+	msg := p.tr(r).record("flashRestored", res.SingularLabel, key)
+	Notify(msg).Success().Send(r)
+	r.Session().Flash("flash", msg)
 	return p.redirectToIndex(res)
 }
 
@@ -636,13 +637,14 @@ func (p *Panel) handleForceDeleteModel(r *web.Request, res *Resource) *web.Respo
 	p.primeActivity(r)
 	summary := fmt.Sprintf("Permanently deleted %s #%v", res.SingularLabel, key)
 	if err := res.Model.forceDelete(r, key, p.modelScope(r, res), p.modelAudit(res, key, "force_deleted", summary)); err != nil {
-		return modelFailure(err, false)
+		return modelFailure(p.tr(r), err, false)
 	}
 	if res.Hooks.AfterDelete != nil {
 		_ = res.Hooks.AfterDelete(r, hookID(key))
 	}
-	Notify(fmt.Sprintf("Permanently deleted %s #%v.", res.SingularLabel, key)).Warning().Send(r)
-	r.Session().Flash("flash", fmt.Sprintf("Permanently deleted %s #%v.", res.SingularLabel, key))
+	msg := p.tr(r).record("flashForceDeleted", res.SingularLabel, key)
+	Notify(msg).Warning().Send(r)
+	r.Session().Flash("flash", msg)
 	return p.redirectToIndex(res)
 }
 
@@ -702,7 +704,7 @@ func (p *Panel) importCSVModel(r *web.Request, res *Resource, rows []map[string]
 					continue
 				}
 			}
-			cols, _, vals, fieldErrs := extractFieldValues(res, payload)
+			cols, _, vals, fieldErrs := extractFieldValuesIn(p.tr(r), res, payload, "")
 			if len(fieldErrs) > 0 {
 				skipped++
 				continue
@@ -723,9 +725,8 @@ func (p *Panel) importCSVModel(r *web.Request, res *Resource, rows []map[string]
 		return web.Fail(err)
 	}
 
-	msg := importSummary(imported, skipped, refused)
-	p.recordActivity(r, res.Slug, nil, "import_csv", msg)
-	r.Session().Flash("flash", msg)
+	p.recordActivity(r, res.Slug, nil, "import_csv", importSummary(translator{}, imported, skipped, refused))
+	r.Session().Flash("flash", importSummary(p.tr(r), imported, skipped, refused))
 	return p.redirectToIndex(res)
 }
 
@@ -776,7 +777,7 @@ func (p *Panel) importModelAsync(bgCtx context.Context, job asyncImportJob, rows
 					continue
 				}
 			}
-			cols, _, vals, fieldErrs := extractFieldValuesForOp(job.res, payload, "create")
+			cols, _, vals, fieldErrs := extractFieldValuesIn(p.trIn(job.locale), job.res, payload, "create")
 			if len(fieldErrs) > 0 {
 				fail(formatFieldErrorsSummary(fieldErrs))
 				continue

@@ -152,8 +152,9 @@ func (p *Panel) handleRestore(r *web.Request, res *Resource) *web.Response {
 		return web.Fail(err)
 	}
 	p.recordActivity(r, res.Slug, &id, "restored", fmt.Sprintf("Restored %s #%d", res.SingularLabel, id))
-	Notify(fmt.Sprintf("Restored %s #%d.", res.SingularLabel, id)).Success().Send(r)
-	r.Session().Flash("flash", fmt.Sprintf("Restored %s #%d.", res.SingularLabel, id))
+	msg := p.tr(r).record("flashRestored", res.SingularLabel, id)
+	Notify(msg).Success().Send(r)
+	r.Session().Flash("flash", msg)
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 }
 
@@ -212,8 +213,9 @@ func (p *Panel) handleForceDelete(r *web.Request, res *Resource) *web.Response {
 		_ = res.Hooks.AfterDelete(r, id)
 	}
 	p.recordActivity(r, res.Slug, &id, "force_deleted", fmt.Sprintf("Permanently deleted %s #%d", res.SingularLabel, id))
-	Notify(fmt.Sprintf("Permanently deleted %s #%d.", res.SingularLabel, id)).Warning().Send(r)
-	r.Session().Flash("flash", fmt.Sprintf("Permanently deleted %s #%d.", res.SingularLabel, id))
+	msg := p.tr(r).record("flashForceDeleted", res.SingularLabel, id)
+	Notify(msg).Warning().Send(r)
+	r.Session().Flash("flash", msg)
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 }
 

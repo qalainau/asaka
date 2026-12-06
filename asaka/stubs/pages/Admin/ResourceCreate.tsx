@@ -132,7 +132,7 @@ export default function ResourceCreate({
             flash={flash}
             notifications={notifications}
         >
-            <Head title={`Create ${resource.singular_label} — ${panel.title}`} />
+            <Head title={`${t('createRecord', { label: tLabel(resource.singular_label) })} — ${panel.title}`} />
 
             <div className="space-y-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -142,10 +142,10 @@ export default function ResourceCreate({
                             className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-cyan-600 dark:text-slate-400"
                         >
                             <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" />
-                            Back to {resource.label}
+                            {t('backTo', { label: tLabel(resource.label) })}
                         </Link>
                         <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                            Create {resource.singular_label}
+                            {t('createRecord', { label: tLabel(resource.singular_label) })}
                         </h1>
                     </div>
                 </div>
@@ -190,7 +190,7 @@ export default function ResourceCreate({
                             onClick={leave}
                             className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                         >
-                            Cancel
+                            {t('cancel')}
                         </Link>
                         <button
                             type="submit"
@@ -198,7 +198,7 @@ export default function ResourceCreate({
                             className="inline-flex items-center gap-2 rounded-lg bg-cyan-600 px-5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-cyan-700 disabled:opacity-50"
                         >
                             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                            Create {resource.singular_label}
+                            {t('createRecord', { label: tLabel(resource.singular_label) })}
                         </button>
                     </div>
                 </form>

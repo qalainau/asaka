@@ -21,6 +21,7 @@ export type QueryBuilderValue = {
     rules: QueryRule[];
 };
 
+// label is a message key; a symbol such as '≥' is its own text.
 type OperatorOption = {
     value: string;
     label: string;
@@ -28,14 +29,14 @@ type OperatorOption = {
 
 const OPERATORS_BY_TYPE: Record<string, OperatorOption[]> = {
     text: [
-        { value: 'contains', label: 'contains' },
-        { value: 'not_contains', label: 'does not contain' },
-        { value: '=', label: 'equals' },
-        { value: '!=', label: 'does not equal' },
-        { value: 'starts_with', label: 'starts with' },
-        { value: 'ends_with', label: 'ends with' },
-        { value: 'is_blank', label: 'is blank' },
-        { value: 'is_not_blank', label: 'is not blank' },
+        { value: 'contains', label: 'qbContains' },
+        { value: 'not_contains', label: 'qbNotContains' },
+        { value: '=', label: 'qbEquals' },
+        { value: '!=', label: 'qbNotEquals' },
+        { value: 'starts_with', label: 'qbStartsWith' },
+        { value: 'ends_with', label: 'qbEndsWith' },
+        { value: 'is_blank', label: 'qbIsBlank' },
+        { value: 'is_not_blank', label: 'qbIsNotBlank' },
     ],
     number: [
         { value: '=', label: '=' },
@@ -46,20 +47,20 @@ const OPERATORS_BY_TYPE: Record<string, OperatorOption[]> = {
         { value: '<=', label: '≤' },
     ],
     date: [
-        { value: '=', label: 'is on' },
-        { value: '!=', label: 'is not on' },
-        { value: '>', label: 'is after' },
-        { value: '>=', label: 'is on or after' },
-        { value: '<', label: 'is before' },
-        { value: '<=', label: 'is on or before' },
+        { value: '=', label: 'qbIsOn' },
+        { value: '!=', label: 'qbIsNotOn' },
+        { value: '>', label: 'qbIsAfter' },
+        { value: '>=', label: 'qbIsOnOrAfter' },
+        { value: '<', label: 'qbIsBefore' },
+        { value: '<=', label: 'qbIsOnOrBefore' },
     ],
     select: [
-        { value: '=', label: 'is' },
-        { value: '!=', label: 'is not' },
+        { value: '=', label: 'qbIs' },
+        { value: '!=', label: 'qbIsNot' },
     ],
     boolean: [
-        { value: 'is_true', label: 'is true' },
-        { value: 'is_false', label: 'is false' },
+        { value: 'is_true', label: 'qbIsTrue' },
+        { value: 'is_false', label: 'qbIsFalse' },
     ],
 };
 
@@ -116,7 +117,7 @@ export type QueryBuilderTriggerProps = {
 };
 
 export function QueryBuilderTrigger({ label, value, open, onToggle }: QueryBuilderTriggerProps) {
-    const { tLabel } = useI18n();
+    const { t, tLabel } = useI18n();
     const activeCount = useMemo(() => parseQueryBuilderValue(value).rules.length, [value]);
     const isHighlighted = open || activeCount > 0;
 
@@ -132,7 +133,7 @@ export function QueryBuilderTrigger({ label, value, open, onToggle }: QueryBuild
             }`}
         >
             <ListFilter className="h-3.5 w-3.5" />
-            <span>{label ? tLabel(label) : 'Query Builder'}</span>
+            <span>{label ? tLabel(label) : t('queryBuilder')}</span>
             {activeCount > 0 && (
                 <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-cyan-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">
                     {activeCount}
@@ -157,7 +158,7 @@ export default function QueryBuilderBar({
     onApply,
     onClose,
 }: QueryBuilderBarProps) {
-    const { tLabel } = useI18n();
+    const { t, tLabel } = useI18n();
     const [combinator, setCombinator] = useState<'and' | 'or'>(() => parseQueryBuilderValue(value).combinator);
     const [rules, setRules] = useState<QueryRule[]>(() => parseQueryBuilderValue(value).rules);
 
@@ -258,7 +259,7 @@ export default function QueryBuilderBar({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                         <span className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
-                            Query Builder
+                            {t('queryBuilder')}
                         </span>
                         <div className="inline-flex items-center rounded-lg border border-slate-300 bg-white p-0.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900">
                             <button
@@ -270,7 +271,7 @@ export default function QueryBuilderBar({
                                         : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                                 }`}
                             >
-                                Match ALL (AND)
+                                {t('qbMatchAll')}
                             </button>
                             <button
                                 type="button"
@@ -281,7 +282,7 @@ export default function QueryBuilderBar({
                                         : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                                 }`}
                             >
-                                Match ANY (OR)
+                                {t('qbMatchAny')}
                             </button>
                         </div>
                     </div>
@@ -290,7 +291,7 @@ export default function QueryBuilderBar({
                         <button
                             type="button"
                             onClick={onClose}
-                            aria-label="Close Query Builder"
+                            aria-label={t('qbClose')}
                             className="rounded-md p-1 text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200"
                         >
                             <X className="h-4 w-4" />
@@ -301,8 +302,7 @@ export default function QueryBuilderBar({
                 {/* Rule rows */}
                 {rules.length === 0 ? (
                     <div className="rounded-lg border border-dashed border-slate-300 bg-white/60 px-3 py-3 text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-400">
-                        No filter rules configured. Click <span className="font-semibold">+ Add rule</span> to build a
-                        query.
+                        {t('qbEmptyBefore')} <span className="font-semibold">+ {t('qbAddRule')}</span> {t('qbEmptyAfter')}
                     </div>
                 ) : (
                     <div className="space-y-2">
@@ -318,12 +318,12 @@ export default function QueryBuilderBar({
                                     className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white p-2 shadow-2xs dark:border-slate-700/80 dark:bg-slate-900/80"
                                 >
                                     <span className="w-12 shrink-0 text-center font-mono text-[10px] font-bold tracking-wider text-slate-400 uppercase dark:text-slate-500">
-                                        {idx === 0 ? 'WHERE' : combinator.toUpperCase()}
+                                        {idx === 0 ? t('qbWhere') : t(combinator === 'or' ? 'qbOr' : 'qbAnd')}
                                     </span>
 
                                     {/* Field select */}
                                     <select
-                                        aria-label="Field"
+                                        aria-label={t('qbField')}
                                         value={rule.field}
                                         onChange={(e) => handleFieldChange(idx, e.target.value)}
                                         className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
@@ -337,14 +337,14 @@ export default function QueryBuilderBar({
 
                                     {/* Operator select */}
                                     <select
-                                        aria-label="Operator"
+                                        aria-label={t('qbOperator')}
                                         value={rule.op}
                                         onChange={(e) => handleOpChange(idx, e.target.value)}
                                         className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                     >
                                         {ops.map((op) => (
                                             <option key={op.value} value={op.value}>
-                                                {op.label}
+                                                {t(op.label)}
                                             </option>
                                         ))}
                                     </select>
@@ -353,12 +353,12 @@ export default function QueryBuilderBar({
                                     {!hideValue &&
                                         (fieldType === 'select' ? (
                                             <select
-                                                aria-label="Value"
+                                                aria-label={t('qbValue')}
                                                 value={rule.value}
                                                 onChange={(e) => handleValueChange(idx, e.target.value)}
                                                 className="min-w-[160px] flex-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-cyan-500 focus:outline-none sm:flex-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                             >
-                                                <option value="">Select…</option>
+                                                <option value="">{t('selectEllipsis')}</option>
                                                 {(constraint?.options ?? []).map((opt) => (
                                                     <option key={opt.value} value={opt.value}>
                                                         {tLabel(opt.label)}
@@ -368,7 +368,7 @@ export default function QueryBuilderBar({
                                         ) : fieldType === 'date' ? (
                                             <input
                                                 type="date"
-                                                aria-label="Value"
+                                                aria-label={t('qbValue')}
                                                 value={rule.value}
                                                 onChange={(e) => handleValueChange(idx, e.target.value)}
                                                 onKeyDown={handleKeyDown}
@@ -378,8 +378,8 @@ export default function QueryBuilderBar({
                                             <input
                                                 type="number"
                                                 step="any"
-                                                aria-label="Value"
-                                                placeholder="Value…"
+                                                aria-label={t('qbValue')}
+                                                placeholder={t('qbValuePlaceholder')}
                                                 value={rule.value}
                                                 onChange={(e) => handleValueChange(idx, e.target.value)}
                                                 onKeyDown={handleKeyDown}
@@ -388,8 +388,8 @@ export default function QueryBuilderBar({
                                         ) : (
                                             <input
                                                 type="text"
-                                                aria-label="Value"
-                                                placeholder="Value…"
+                                                aria-label={t('qbValue')}
+                                                placeholder={t('qbValuePlaceholder')}
                                                 value={rule.value}
                                                 onChange={(e) => handleValueChange(idx, e.target.value)}
                                                 onKeyDown={handleKeyDown}
@@ -401,8 +401,8 @@ export default function QueryBuilderBar({
                                     <button
                                         type="button"
                                         onClick={() => handleRemoveRule(idx)}
-                                        aria-label="Remove rule"
-                                        title="Remove rule"
+                                        aria-label={t('qbRemoveRule')}
+                                        title={t('qbRemoveRule')}
                                         className="ms-auto inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
                                     >
                                         <X className="h-3.5 w-3.5" />
@@ -421,7 +421,7 @@ export default function QueryBuilderBar({
                         className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                     >
                         <Plus className="h-3.5 w-3.5" />
-                        Add rule
+                        {t('qbAddRule')}
                     </button>
 
                     <div className="flex items-center gap-2">
@@ -431,7 +431,7 @@ export default function QueryBuilderBar({
                             className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                         >
                             <RotateCcw className="h-3.5 w-3.5" />
-                            Clear
+                            {t('clearFilters')}
                         </button>
                         <button
                             type="button"
@@ -439,7 +439,7 @@ export default function QueryBuilderBar({
                             className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-cyan-500"
                         >
                             <Check className="h-3.5 w-3.5" />
-                            Apply
+                            {t('apply')}
                         </button>
                     </div>
                 </div>

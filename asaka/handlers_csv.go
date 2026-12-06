@@ -28,13 +28,13 @@ func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
 			CSV string `json:"csv"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			r.Session().Flash("flash", "Import failed: invalid JSON payload.")
+			r.Session().Flash("flash", p.tr(r).T("importFailedJSON"))
 			return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 		}
 		reader = strings.NewReader(body.CSV)
 	} else {
 		if err := r.ParseMultipartForm(10 << 20); err != nil {
-			r.Session().Flash("flash", "Import failed: unable to read uploaded file.")
+			r.Session().Flash("flash", p.tr(r).T("importFailedFile"))
 			return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 		}
 		file, _, err := r.FormFile("file")
@@ -42,7 +42,7 @@ func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
 			if csvText := r.FormValue("csv"); strings.TrimSpace(csvText) != "" {
 				reader = strings.NewReader(csvText)
 			} else {
-				r.Session().Flash("flash", "Import failed: please provide a CSV file or CSV text.")
+				r.Session().Flash("flash", p.tr(r).T("importFailedNoInput"))
 				return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 			}
 		} else {
@@ -54,7 +54,7 @@ func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
 	const maxImportRows = 200
 	parsedRows, parseSkipped, err := parseCSVRows(res, reader, maxImportRows)
 	if err != nil {
-		r.Session().Flash("flash", fmt.Sprintf("Import failed: %s", err.Error()))
+		r.Session().Flash("flash", p.tr(r).T("importFailed", "error", err.Error()))
 		return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 	}
 
@@ -89,7 +89,7 @@ func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
 					continue
 				}
 			}
-			cols, placeholders, vals, fieldErrs := extractFieldValues(res, payload)
+			cols, placeholders, vals, fieldErrs := extractFieldValuesIn(p.tr(r), res, payload, "")
 			if len(fieldErrs) > 0 {
 				skipped++
 				continue
@@ -136,9 +136,8 @@ func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
 		committed = true
 	}
 
-	msg := importSummary(imported, skipped, refused)
-	p.recordActivity(r, res.Slug, nil, "import_csv", msg)
-	r.Session().Flash("flash", msg)
+	p.recordActivity(r, res.Slug, nil, "import_csv", importSummary(translator{}, imported, skipped, refused))
+	r.Session().Flash("flash", importSummary(p.tr(r), imported, skipped, refused))
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 }
 
@@ -596,10 +595,10 @@ func (p *Panel) loadRelationOptions(r *web.Request, conn *db.DB, res *Resource) 
 
 // importSummary is the flash of a synchronous import: the counts, and the
 // message of the first rows that BeforeCreate refused.
-func importSummary(imported, skipped int, refused []string) string {
-	msg := fmt.Sprintf("Imported %d rows (%d skipped)", imported, skipped)
+func importSummary(t translator, imported, skipped int, refused []string) string {
+	msg := t.T("importSummary", "imported", imported, "skipped", skipped)
 	if len(refused) > 3 {
-		refused = append(refused[:3:3], fmt.Sprintf("%d more", len(refused)-3))
+		refused = append(refused[:3:3], t.T("importMore", "count", len(refused)-3))
 	}
 	if len(refused) > 0 {
 		msg += ": " + strings.Join(refused, "; ")

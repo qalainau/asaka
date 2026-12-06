@@ -2,6 +2,7 @@ package asaka
 
 import (
 	"context"
+	"strings"
 
 	"go.laravel.com/web"
 )
@@ -118,12 +119,16 @@ type Column struct {
 	DescriptionCol         string            `json:"description_col,omitempty"`
 	Prefix                 string            `json:"prefix,omitempty"`
 	Suffix                 string            `json:"suffix,omitempty"`
-	Limit                  int               `json:"limit,omitempty"`
-	Wrap                   bool              `json:"wrap,omitempty"`
-	Tooltip                string            `json:"tooltip,omitempty"`
-	Placeholder            string            `json:"placeholder,omitempty"`
-	URLCol                 string            `json:"url_col,omitempty"`
-	Circular               bool              `json:"circular,omitempty"`
+	// Currency is the ISO 4217 code a money column shows its values in ("JPY",
+	// "EUR"); the screen writes the number in the language's own format. Empty
+	// means USD.
+	Currency    string `json:"currency,omitempty"`
+	Limit       int    `json:"limit,omitempty"`
+	Wrap        bool   `json:"wrap,omitempty"`
+	Tooltip     string `json:"tooltip,omitempty"`
+	Placeholder string `json:"placeholder,omitempty"`
+	URLCol      string `json:"url_col,omitempty"`
+	Circular    bool   `json:"circular,omitempty"`
 	// VisibleIf is set by VisibleFor.
 	VisibleIf func(*web.Request) bool `json:"-"`
 }
@@ -235,6 +240,13 @@ func (c Column) MakeToggleable(hiddenByDefault ...bool) Column {
 
 func (c Column) WithDescriptionCol(col string) Column {
 	c.DescriptionCol = col
+	return c
+}
+
+// WithCurrency sets the ISO 4217 currency of a money column ("JPY", "EUR").
+// The default is "USD".
+func (c Column) WithCurrency(code string) Column {
+	c.Currency = strings.ToUpper(strings.TrimSpace(code))
 	return c
 }
 
@@ -517,8 +529,10 @@ func Block(blockType, label string, fields ...Field) BuilderBlock {
 
 // Field defines a form input for create/edit drawers, pages, and action modals.
 type Field struct {
-	Name              string                                                                 `json:"name"`
-	Label             string                                                                 `json:"label"`
+	Name  string `json:"name"`
+	Label string `json:"label"`
+	// tx writes the messages of the validation of this field.
+	tx                translator
 	Type              string                                                                 `json:"type"` // text, email, number, password, select, belongs_to, textarea, repeater, date, datetime, time, checkbox, toggle, checkbox_list, radio, file_upload, rich_editor, markdown_editor, builder, tags, key_value, color, toggle_buttons, slider, code_editor, hidden, custom
 	Required          bool                                                                   `json:"required"`
 	Unique            bool                                                                   `json:"unique,omitempty"`

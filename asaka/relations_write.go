@@ -243,7 +243,7 @@ func (p *Panel) relatedPrepare(r *web.Request, rel *RelationTab, tenantRes *Reso
 			}
 		}
 		if errs := notEditableChangesOf(fields, payload, row); errs != nil {
-			return nil, nil, notEditableResponse(errs)
+			return nil, nil, notEditableResponse(p.tr(r), errs)
 		}
 	}
 	var writable []Field
@@ -256,7 +256,7 @@ func (p *Panel) relatedPrepare(r *web.Request, rel *RelationTab, tenantRes *Reso
 		// An update does not move a row to another tenant: the tenant column is not a field of the tab.
 		writable = slices.DeleteFunc(writable, func(f Field) bool { return f.Name == tCol })
 	}
-	cleaned, errs := extractFieldsFromList(writable, payload)
+	cleaned, errs := extractFieldsIn(p.tr(r), writable, payload)
 	if len(errs) == 0 {
 		cols := make([]string, 0, len(writable))
 		vals := make([]any, 0, len(writable))
@@ -344,11 +344,11 @@ func (p *Panel) updateChild(r *web.Request, child *Resource, childKey any, value
 
 var errChildNotFound = fmt.Errorf("asaka: related record not found")
 
-func relatedFailure(err error) *web.Response {
+func relatedFailure(t translator, err error) *web.Response {
 	if err == errChildNotFound {
 		return web.Abort(http.StatusNotFound)
 	}
-	return modelWriteFailure(err, true)
+	return modelWriteFailure(t, err, true)
 }
 
 // relatedUpdateThrough is handleRelatedUpdate for a table that a Resource owns.
@@ -378,7 +378,7 @@ func (p *Panel) relatedUpdateThrough(r *web.Request, res *Resource, rel *Relatio
 	}
 	summary := fmt.Sprintf("Updated %s #%v", child.SingularLabel, key)
 	if err := p.updateChild(r, child, key, cleaned, "updated", summary); err != nil {
-		return relatedFailure(err)
+		return relatedFailure(p.tr(r), err)
 	}
 	if child.Hooks.AfterUpdate != nil {
 		_ = child.Hooks.AfterUpdate(r, hookID(key), payload)
@@ -409,10 +409,10 @@ func (p *Panel) relatedDestroyThrough(r *web.Request, res *Resource, rel *Relati
 	if child.Model != nil {
 		p.primeActivity(r)
 		if err := child.Model.delete(r, key, p.modelScope(r, child), child.SoftDeletes, p.modelAudit(child, key, "deleted", summary)); err != nil {
-			return modelFailure(err, true)
+			return modelFailure(p.tr(r), err, true)
 		}
 	} else if err := p.deleteRawChild(r, child, key); err != nil {
-		return relatedFailure(err)
+		return relatedFailure(p.tr(r), err)
 	}
 	if child.Hooks.AfterDelete != nil {
 		_ = child.Hooks.AfterDelete(r, hookID(key))
@@ -480,7 +480,7 @@ func (p *Panel) handleRelatedDissociate(r *web.Request, res *Resource, rel *Rela
 			}
 		}
 		if err := p.dissociateRaw(r, tenantRes, rel, key, parentID); err != nil {
-			return relatedFailure(err)
+			return relatedFailure(p.tr(r), err)
 		}
 		if gapChild != nil {
 			p.recordActivityKey(r, gapChild.Slug, key, "dissociated", fmt.Sprintf("Removed %s #%v from %s #%d", gapChild.SingularLabel, key, res.SingularLabel, parentID), nil)
@@ -510,7 +510,7 @@ func (p *Panel) handleRelatedDissociate(r *web.Request, res *Resource, rel *Rela
 	}
 	summary := fmt.Sprintf("Removed %s #%v from %s #%d", child.SingularLabel, key, res.SingularLabel, parentID)
 	if err := p.updateChild(r, child, key, map[string]any{rel.ForeignKey: nil}, "dissociated", summary); err != nil {
-		return relatedFailure(err)
+		return relatedFailure(p.tr(r), err)
 	}
 	if child.Hooks.AfterUpdate != nil {
 		_ = child.Hooks.AfterUpdate(r, hookID(key), payload)
@@ -595,7 +595,7 @@ func (p *Panel) relatedCreateThrough(r *web.Request, res *Resource, rel *Relatio
 			return nil
 		})
 		if err != nil {
-			return modelFailure(err, true)
+			return modelFailure(p.tr(r), err, true)
 		}
 		if len(fieldErrs) > 0 {
 			return fieldErrorsResponse(fieldErrs, true)

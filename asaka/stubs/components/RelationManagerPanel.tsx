@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import SchemaRenderer, { type SchemaField, type SchemaNode, type SchemaOption } from '@/components/SchemaRenderer';
 import { asakaHeaders } from '@/lib/csrf';
+import { useI18n } from '@/lib/i18n';
 
 export type RelationTabDef = {
     slug: string;
@@ -30,6 +31,7 @@ export default function RelationManagerPanel({
     recordId: string | number;
     relation: RelationTabDef;
 }) {
+    const { t, tLabel } = useI18n();
     const [records, setRecords] = useState<Record<string, unknown>[]>([]);
     const [total, setTotal] = useState(0);
     const [search, setSearch] = useState('');
@@ -61,8 +63,8 @@ export default function RelationManagerPanel({
     }, [base, search]);
 
     useEffect(() => {
-        const t = window.setTimeout(fetchRecords, 120);
-        return () => window.clearTimeout(t);
+        const timer = window.setTimeout(fetchRecords, 120);
+        return () => window.clearTimeout(timer);
     }, [fetchRecords]);
 
     const openCreate = () => {
@@ -129,13 +131,13 @@ export default function RelationManagerPanel({
     };
 
     const handleDelete = async (childId: number) => {
-        if (!window.confirm('Delete this related record?')) return;
+        if (!window.confirm(t('relConfirmDelete'))) return;
         await fetch(`${base}/${childId}`, { method: 'DELETE', headers: asakaHeaders(false) });
         fetchRecords();
     };
 
     const handleDetach = async (childId: number) => {
-        if (!window.confirm('Detach this record?')) return;
+        if (!window.confirm(t('relConfirmDetach'))) return;
         await fetch(`${base}/detach/${childId}`, { method: 'DELETE', headers: asakaHeaders(false) });
         fetchRecords();
     };
@@ -151,7 +153,7 @@ export default function RelationManagerPanel({
         <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
                 <div className="flex items-center gap-2">
-                    <h4 className="text-sm font-semibold text-slate-900 dark:text-white">{relation.label}</h4>
+                    <h4 className="text-sm font-semibold text-slate-900 dark:text-white">{tLabel(relation.label)}</h4>
                     <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                         {total}
                     </span>
@@ -163,7 +165,7 @@ export default function RelationManagerPanel({
                             type="text"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
-                            placeholder="Search…"
+                            placeholder={t('searchEllipsis')}
                             className="w-44 rounded-lg border border-slate-200 bg-slate-50 py-1.5 ps-8 pe-2.5 text-xs text-slate-900 outline-none focus:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                         />
                     </div>
@@ -174,7 +176,7 @@ export default function RelationManagerPanel({
                             className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                         >
                             <Link2 className="h-3.5 w-3.5" />
-                            Attach
+                            {t('attach')}
                         </button>
                     )}
                     {relation.can_create && formNodes.length > 0 && (
@@ -184,7 +186,7 @@ export default function RelationManagerPanel({
                             className="inline-flex items-center gap-1 rounded-lg bg-cyan-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-cyan-700"
                         >
                             <Plus className="h-3.5 w-3.5" />
-                            New
+                            {t('newButton')}
                         </button>
                     )}
                 </div>
@@ -196,11 +198,11 @@ export default function RelationManagerPanel({
                         <tr>
                             {relation.columns.map((c) => (
                                 <th key={c.name} className="px-4 py-2.5 font-semibold">
-                                    {c.label}
+                                    {tLabel(c.label)}
                                 </th>
                             ))}
                             {(relation.can_update || relation.can_delete || relation.can_detach) && (
-                                <th className="px-4 py-2.5 text-end font-semibold">Actions</th>
+                                <th className="px-4 py-2.5 text-end font-semibold">{t('actions')}</th>
                             )}
                         </tr>
                     </thead>
@@ -208,13 +210,13 @@ export default function RelationManagerPanel({
                         {loading && records.length === 0 ? (
                             <tr>
                                 <td colSpan={relation.columns.length + 1} className="px-4 py-6 text-center text-slate-400">
-                                    Loading…
+                                    {t('loadingEllipsis')}
                                 </td>
                             </tr>
                         ) : records.length === 0 ? (
                             <tr>
                                 <td colSpan={relation.columns.length + 1} className="px-4 py-6 text-center text-slate-400">
-                                    No related records.
+                                    {t('relNone')}
                                 </td>
                             </tr>
                         ) : (
@@ -235,7 +237,7 @@ export default function RelationManagerPanel({
                                                             type="button"
                                                             onClick={() => openEdit(rec)}
                                                             className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
-                                                            title="Edit"
+                                                            title={t('edit')}
                                                         >
                                                             <Pencil className="h-3.5 w-3.5" />
                                                         </button>
@@ -245,7 +247,7 @@ export default function RelationManagerPanel({
                                                             type="button"
                                                             onClick={() => handleDetach(cid)}
                                                             className="rounded p-1 text-slate-500 hover:bg-amber-50 hover:text-amber-600 dark:hover:bg-slate-800"
-                                                            title="Detach"
+                                                            title={t('detach')}
                                                         >
                                                             <Unlink className="h-3.5 w-3.5" />
                                                         </button>
@@ -255,7 +257,7 @@ export default function RelationManagerPanel({
                                                             type="button"
                                                             onClick={() => handleDelete(cid)}
                                                             className="rounded p-1 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-slate-800"
-                                                            title="Delete"
+                                                            title={t('delete')}
                                                         >
                                                             <Trash2 className="h-3.5 w-3.5" />
                                                         </button>
@@ -280,10 +282,10 @@ export default function RelationManagerPanel({
                         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
                             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                                 {modalMode === 'attach'
-                                    ? `Attach ${relation.label}`
+                                    ? t('relAttachTitle', { label: tLabel(relation.label) })
                                     : modalMode === 'edit'
-                                      ? `Edit ${relation.label}`
-                                      : `Add ${relation.label}`}
+                                      ? t('relEditTitle', { label: tLabel(relation.label) })
+                                      : t('relAddTitle', { label: tLabel(relation.label) })}
                             </h3>
                             <button
                                 type="button"
@@ -298,7 +300,7 @@ export default function RelationManagerPanel({
                                 <>
                                     <div>
                                         <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                                            Record to attach
+                                            {t('relRecordToAttach')}
                                         </label>
                                         <select
                                             required
@@ -306,7 +308,7 @@ export default function RelationManagerPanel({
                                             onChange={(e) => setSelectedAttachId(e.target.value)}
                                             className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                                         >
-                                            <option value="">Select…</option>
+                                            <option value="">{t('selectEllipsis')}</option>
                                             {attachable.map((opt) => (
                                                 <option key={opt.value} value={opt.value}>
                                                     {opt.label}
@@ -342,7 +344,7 @@ export default function RelationManagerPanel({
                                 onClick={() => setModalMode(null)}
                                 className="rounded-lg border border-slate-300 px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"
                             >
-                                Cancel
+                                {t('cancel')}
                             </button>
                             <button
                                 type="submit"
@@ -350,7 +352,7 @@ export default function RelationManagerPanel({
                                 className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-cyan-700 disabled:opacity-50"
                             >
                                 {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                                Save
+                                {t('save')}
                             </button>
                         </div>
                     </form>

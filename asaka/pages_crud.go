@@ -321,9 +321,15 @@ func (p *Panel) handleEditPage(r *web.Request, res *Resource) *web.Response {
 // extractFieldsFromSchema validates payload against an arbitrary list of Field definitions
 // (used by Action modal forms, Custom Pages, and Relation Manager CRUD).
 func extractFieldsFromList(fields []Field, payload map[string]any) (map[string]any, map[string]string) {
+	return extractFieldsIn(translator{}, fields, payload)
+}
+
+// extractFieldsIn is extractFieldsFromList with the messages written by t.
+func extractFieldsIn(t translator, fields []Field, payload map[string]any) (map[string]any, map[string]string) {
 	cleaned := make(map[string]any, len(fields))
 	errs := map[string]string{}
 	for _, f := range fields {
+		f.tx = t
 		raw, exists := payload[f.Name]
 		if !exists {
 			raw = f.Default

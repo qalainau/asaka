@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { asakaHeaders } from '@/lib/csrf';
+import { useFormat } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 
 export type AsakaNotificationAction = {
@@ -78,6 +79,7 @@ export function ToastStack({
     notifications?: AsakaNotification[] | null;
     flash?: string | null;
 }) {
+    const { tLabel } = useI18n();
     const [items, setItems] = useState<(AsakaNotification & { _key: string })[]>([]);
 
     useEffect(() => {
@@ -126,9 +128,9 @@ export function ToastStack({
                             <ToneIcon tone={item.tone} />
                         </div>
                         <div className="min-w-0 flex-1">
-                            <p dir="auto" className="text-sm font-semibold text-slate-900 dark:text-white">{item.title}</p>
+                            <p dir="auto" className="text-sm font-semibold text-slate-900 dark:text-white">{tLabel(item.title)}</p>
                             {item.body && (
-                                <p dir="auto" className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">{item.body}</p>
+                                <p dir="auto" className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">{tLabel(item.body)}</p>
                             )}
                             {item.actions && item.actions.length > 0 && (
                                 <div className="mt-2 flex flex-wrap gap-2">
@@ -140,7 +142,7 @@ export function ToastStack({
                                             rel={act.open_in_new_tab ? 'noreferrer' : undefined}
                                             className={`inline-flex items-center gap-1 text-xs font-medium underline-offset-2 hover:underline ${st.text}`}
                                         >
-                                            {act.label}
+                                            {tLabel(act.label)}
                                             {act.open_in_new_tab && <ExternalLink className="h-3 w-3" />}
                                         </a>
                                     ))}
@@ -184,7 +186,8 @@ export function watchRecord(resource: string, key: string | number): () => void 
 }
 
 export function NotificationBell({ prefix }: { prefix: string }) {
-    const { t } = useI18n();
+    const { t, tLabel } = useI18n();
+    const fmt = useFormat();
     const [open, setOpen] = useState(false);
     const [items, setItems] = useState<AsakaNotification[]>([]);
     const [unread, setUnread] = useState(0);
@@ -393,15 +396,18 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                                     <div className="min-w-0 flex-1">
                                                         <div className="flex items-center justify-between gap-2">
                                                             <p dir="auto" className="text-sm font-semibold text-slate-900 dark:text-white">
-                                                                {n.title}
+                                                                {tLabel(n.title)}
                                                             </p>
-                                                            <span className="shrink-0 text-[11px] text-slate-400">
-                                                                {n.created_at}
+                                                            <span
+                                                                className="shrink-0 text-[11px] text-slate-400"
+                                                                title={n.created_at ? fmt.dateTime(n.created_at) : undefined}
+                                                            >
+                                                                {n.created_at ? fmt.relative(n.created_at) : ''}
                                                             </span>
                                                         </div>
                                                         {n.body && (
                                                             <p dir="auto" className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
-                                                                {n.body}
+                                                                {tLabel(n.body)}
                                                             </p>
                                                         )}
                                                         {n.actions && n.actions.length > 0 && (
@@ -414,7 +420,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                                                         rel={act.open_in_new_tab ? 'noreferrer' : undefined}
                                                                         className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200"
                                                                     >
-                                                                        {act.label}
+                                                                        {tLabel(act.label)}
                                                                     </a>
                                                                 ))}
                                                             </div>
@@ -472,11 +478,11 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                     </div>
                                     <div className="min-w-0 flex-1">
                                         <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                                            {item.title}
+                                            {tLabel(item.title)}
                                         </p>
                                         {item.body && (
                                             <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
-                                                {item.body}
+                                                {tLabel(item.body)}
                                             </p>
                                         )}
                                         {item.actions && item.actions.length > 0 && (
@@ -489,7 +495,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                                         rel={act.open_in_new_tab ? 'noreferrer' : undefined}
                                                         className={`inline-flex items-center gap-1 text-xs font-medium underline-offset-2 hover:underline ${st.text}`}
                                                     >
-                                                        {act.label}
+                                                        {tLabel(act.label)}
                                                         {act.open_in_new_tab && <ExternalLink className="h-3 w-3" />}
                                                     </a>
                                                 ))}

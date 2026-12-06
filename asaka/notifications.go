@@ -221,7 +221,7 @@ func (n *Notification) SendToDatabase(ctx context.Context, recipientID string) e
 		published.ID = insertedID
 	}
 	if published.CreatedAt == "" {
-		published.CreatedAt = now.Format("2006-01-02 15:04")
+		published.CreatedAt = now.UTC().Format(time.RFC3339)
 	}
 	// A rolled-back notification must not reach a toast: wait for the commit
 	// (outside a transaction this runs at once).
@@ -296,7 +296,7 @@ func (p *Panel) handleNotificationsIndex(r *web.Request) *web.Response {
 		} else {
 			unread++
 		}
-		item.CreatedAt = createdAt.Format("2006-01-02 15:04")
+		item.CreatedAt = createdAt.UTC().Format(time.RFC3339)
 		list = append(list, item)
 	}
 

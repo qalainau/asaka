@@ -1,31 +1,37 @@
 package asaka
 
-import "go.laravel.com/web"
+import (
+	"strings"
+
+	"go.laravel.com/web"
+)
 
 // InfolistEntry defines a read-only display entry inside a Filament-style Infolist.
 type InfolistEntry struct {
-	Name             string            `json:"name"`
-	Label            string            `json:"label"`
-	Type             string            `json:"type"` // text, badge, icon, image, color, key_value, repeatable, code, money, date, boolean, belongs_to
-	Copyable         bool              `json:"copyable,omitempty"`
-	Badge            bool              `json:"badge,omitempty"`
-	Color            string            `json:"color,omitempty"`
-	Colors           map[string]string `json:"colors,omitempty"`
-	Labels           map[string]string `json:"labels,omitempty"`
-	Icon             string            `json:"icon,omitempty"`
-	Limit            int               `json:"limit,omitempty"`
-	Placeholder      string            `json:"placeholder,omitempty"`
-	Prefix           string            `json:"prefix,omitempty"`
-	Suffix           string            `json:"suffix,omitempty"`
-	SpanFull         bool              `json:"span_full,omitempty"`
-	Language         string            `json:"language,omitempty"`
-	Circular         bool              `json:"circular,omitempty"`
-	Size             int               `json:"size,omitempty"`
-	URL              string            `json:"url,omitempty"`
-	OpenInNewTab     bool              `json:"open_in_new_tab,omitempty"`
-	RelationTable    string            `json:"relation_table,omitempty"`
-	RelationLabelCol string            `json:"relation_label_col,omitempty"`
-	SubEntries       []InfolistEntry   `json:"sub_entries,omitempty"`
+	Name        string            `json:"name"`
+	Label       string            `json:"label"`
+	Type        string            `json:"type"` // text, badge, icon, image, color, key_value, repeatable, code, money, date, boolean, belongs_to
+	Copyable    bool              `json:"copyable,omitempty"`
+	Badge       bool              `json:"badge,omitempty"`
+	Color       string            `json:"color,omitempty"`
+	Colors      map[string]string `json:"colors,omitempty"`
+	Labels      map[string]string `json:"labels,omitempty"`
+	Icon        string            `json:"icon,omitempty"`
+	Limit       int               `json:"limit,omitempty"`
+	Placeholder string            `json:"placeholder,omitempty"`
+	Prefix      string            `json:"prefix,omitempty"`
+	Suffix      string            `json:"suffix,omitempty"`
+	// Currency is the ISO 4217 code of a money entry; empty is USD.
+	Currency         string          `json:"currency,omitempty"`
+	SpanFull         bool            `json:"span_full,omitempty"`
+	Language         string          `json:"language,omitempty"`
+	Circular         bool            `json:"circular,omitempty"`
+	Size             int             `json:"size,omitempty"`
+	URL              string          `json:"url,omitempty"`
+	OpenInNewTab     bool            `json:"open_in_new_tab,omitempty"`
+	RelationTable    string          `json:"relation_table,omitempty"`
+	RelationLabelCol string          `json:"relation_label_col,omitempty"`
+	SubEntries       []InfolistEntry `json:"sub_entries,omitempty"`
 }
 
 func TextEntry(name, label string) InfolistEntry {
@@ -117,6 +123,12 @@ func (e InfolistEntry) WithPrefix(p string) InfolistEntry {
 
 func (e InfolistEntry) WithSuffix(s string) InfolistEntry {
 	e.Suffix = s
+	return e
+}
+
+// WithCurrency sets the ISO 4217 currency of a money entry ("JPY"); the default is "USD".
+func (e InfolistEntry) WithCurrency(code string) InfolistEntry {
+	e.Currency = strings.ToUpper(strings.TrimSpace(code))
 	return e
 }
 
@@ -271,6 +283,7 @@ func (res *Resource) EffectiveInfolist() []InfolistNode {
 			Copyable:         c.Copyable,
 			Prefix:           c.Prefix,
 			Suffix:           c.Suffix,
+			Currency:         c.Currency,
 		}
 		if entry.Type == "" {
 			entry.Type = "text"

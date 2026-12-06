@@ -2,6 +2,8 @@ import { Check, CheckCircle2, ChevronDown, ChevronRight, Copy, ExternalLink, XCi
 import { useState } from 'react';
 
 import type { SchemaCondition } from '@/components/SchemaRenderer';
+import { useFormat } from '@/lib/format';
+import { useI18n } from '@/lib/i18n';
 
 export type InfolistEntry = {
     name: string;
@@ -17,6 +19,7 @@ export type InfolistEntry = {
     placeholder?: string;
     prefix?: string;
     suffix?: string;
+    currency?: string;
     span_full?: boolean;
     language?: string;
     circular?: boolean;
@@ -60,6 +63,7 @@ function evalCond(cond: SchemaCondition | undefined, record: Record<string, unkn
 }
 
 function CopyButton({ value }: { value: string }) {
+    const { t } = useI18n();
     const [copied, setCopied] = useState(false);
     return (
         <button
@@ -70,7 +74,7 @@ function CopyButton({ value }: { value: string }) {
                 window.setTimeout(() => setCopied(false), 1500);
             }}
             className="ms-1.5 inline-flex items-center rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
-            title="Copy"
+            title={t('copy')}
         >
             {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
         </button>
@@ -78,6 +82,8 @@ function CopyButton({ value }: { value: string }) {
 }
 
 function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<string, unknown> }) {
+    const { t, tLabel } = useI18n();
+    const fmt = useFormat();
     let raw = record[entry.name];
     if (entry.type === 'belongs_to' && record[`${entry.name}__label`] !== undefined) {
         raw = record[`${entry.name}__label`];
@@ -92,12 +98,12 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
         return truthy ? (
             <span className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-600 dark:text-emerald-400">
                 <CheckCircle2 className="h-4 w-4" />
-                Yes
+                {t('yes')}
             </span>
         ) : (
             <span className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-400">
                 <XCircle className="h-4 w-4" />
-                No
+                {t('no')}
             </span>
         );
     }
@@ -107,7 +113,7 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
         return (
             <img
                 src={String(raw)}
-                alt={entry.label}
+                alt={tLabel(entry.label)}
                 style={{ width: size, height: size }}
                 className={`object-cover ring-1 ring-slate-200 dark:ring-slate-700 ${entry.circular ? 'rounded-full' : 'rounded-lg'}`}
             />
@@ -127,9 +133,12 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
 
     if (entry.type === 'money') {
         const num = Number(raw);
-        const formatted = Number.isFinite(num)
-            ? `${entry.prefix || '$'}${num.toLocaleString()}${entry.suffix || ''}`
-            : String(raw);
+        // A prefix or suffix the app set is kept as it is; otherwise the currency decides the symbol.
+        const formatted = !Number.isFinite(num)
+            ? String(raw)
+            : entry.prefix || entry.suffix
+              ? `${entry.prefix || ''}${fmt.number(num, { maximumFractionDigits: 3 })}${entry.suffix || ''}`
+              : fmt.money(num, entry.currency || 'USD');
         return (
             <span className="text-sm font-semibold tabular-nums text-slate-900 dark:text-white">
                 <bdi>{formatted}</bdi>
@@ -141,7 +150,7 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
     if (entry.type === 'badge' || entry.badge) {
         const key = String(raw);
         const color = entry.colors?.[key] || entry.color || 'default';
-        const label = entry.labels?.[key] || key;
+        const label = tLabel(entry.labels?.[key] || key);
         return (
             <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${BADGE_MAP[color] ?? BADGE_MAP.default}`}>
                 {label}
@@ -213,7 +222,7 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
                         {(entry.sub_entries ?? []).map((sub) => (
                             <div key={sub.name}>
                                 <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                                    {sub.label}
+                                    {tLabel(sub.label)}
                                 </p>
                                 <div className="mt-0.5">
                                     <EntryValue entry={sub} record={item} />
@@ -226,7 +235,8 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
         );
     }
 
-    let text = `${entry.prefix || ''}${String(raw)}${entry.suffix || ''}`;
+    const shown = entry.type === 'date' ? fmt.dateAuto(raw) : String(raw);
+    let text = `${entry.prefix || ''}${shown}${entry.suffix || ''}`;
     if (entry.limit && text.length > entry.limit) {
         text = text.slice(0, entry.limit) + '…';
     }
@@ -254,6 +264,7 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
 }
 
 function TabsNode({ node, record }: { node: InfolistNode; record: Record<string, unknown> }) {
+    const { tLabel } = useI18n();
     const tabs = (node.children ?? []).filter((t) => evalCond(t.visible_when, record));
     const [active, setActive] = useState(0);
     if (tabs.length === 0) return null;
@@ -273,7 +284,7 @@ function TabsNode({ node, record }: { node: InfolistNode; record: Record<string,
                                 : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400'
                         }`}
                     >
-                        {tab.label}
+                        {tLabel(tab.label ?? '')}
                     </button>
                 ))}
             </div>
@@ -285,6 +296,7 @@ function TabsNode({ node, record }: { node: InfolistNode; record: Record<string,
 }
 
 function SectionNode({ node, record }: { node: InfolistNode; record: Record<string, unknown> }) {
+    const { tLabel } = useI18n();
     const [collapsed, setCollapsed] = useState(Boolean(node.collapsed));
     const cols = node.columns || 2;
     const gridCls = cols === 1 ? 'grid-cols-1' : cols === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2';
@@ -301,12 +313,12 @@ function SectionNode({ node, record }: { node: InfolistNode; record: Record<stri
                     <div>
                         {node.label && (
                             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                                <bdi>{node.label}</bdi>
+                                <bdi>{tLabel(node.label)}</bdi>
                             </h3>
                         )}
                         {node.description && (
                             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                                <bdi>{node.description}</bdi>
+                                <bdi>{tLabel(node.description)}</bdi>
                             </p>
                         )}
                     </div>
@@ -329,6 +341,7 @@ function SectionNode({ node, record }: { node: InfolistNode; record: Record<stri
 }
 
 function NodeSwitch({ node, record }: { node: InfolistNode; record: Record<string, unknown> }) {
+    const { tLabel } = useI18n();
     if (!evalCond(node.visible_when, record)) return null;
 
     if (node.kind === 'section') return <SectionNode node={node} record={record} />;
@@ -338,7 +351,7 @@ function NodeSwitch({ node, record }: { node: InfolistNode; record: Record<strin
             <fieldset className="col-span-full rounded-xl border border-slate-200 p-4 dark:border-slate-700">
                 {node.label && (
                     <legend className="px-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        {node.label}
+                        {tLabel(node.label)}
                     </legend>
                 )}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -375,7 +388,7 @@ function NodeSwitch({ node, record }: { node: InfolistNode; record: Record<strin
         return (
             <div className={node.entry.span_full ? 'col-span-full' : ''}>
                 <dt className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                    <bdi>{node.entry.label}</bdi>
+                    <bdi>{tLabel(node.entry.label)}</bdi>
                 </dt>
                 <dd className="mt-1">
                     <EntryValue entry={node.entry} record={record} />

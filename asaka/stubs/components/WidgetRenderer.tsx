@@ -2,6 +2,9 @@ import { Link } from '@inertiajs/react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight } from 'lucide-react';
 import type { ComponentType } from 'react';
 
+import { useFormat } from '@/lib/format';
+import { useI18n } from '@/lib/i18n';
+
 export type AsakaCustomWidgetComponent = ComponentType<{ widget: WidgetPayload }>;
 
 const customWidgetRegistry = new Map<string, AsakaCustomWidgetComponent>();
@@ -84,6 +87,7 @@ const STATS_COLS: Record<number, string> = {
 };
 
 function StatsWidgetView({ widget }: { widget: WidgetPayload }) {
+    const { tLabel } = useI18n();
     const stats = widget.stats ?? [];
     if (stats.length === 0) return null;
 
@@ -91,7 +95,7 @@ function StatsWidgetView({ widget }: { widget: WidgetPayload }) {
         <div className="space-y-2.5">
             {widget.heading && (
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    <bdi>{widget.heading}</bdi>
+                    <bdi>{tLabel(widget.heading)}</bdi>
                 </h3>
             )}
             <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${STATS_COLS[Math.min(stats.length, 4)] ?? STATS_COLS[4]}`}>
@@ -109,7 +113,7 @@ function StatsWidgetView({ widget }: { widget: WidgetPayload }) {
                             <div className="flex items-start justify-between gap-2">
                                 <div>
                                     <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                                        <bdi>{s.label}</bdi>
+                                        <bdi>{tLabel(s.label)}</bdi>
                                     </p>
                                     <p className="mt-1 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
                                         <bdi>{s.value}</bdi>
@@ -137,7 +141,7 @@ function StatsWidgetView({ widget }: { widget: WidgetPayload }) {
                                     )}
                                     {s.description && (
                                         <span className="truncate text-slate-500 dark:text-slate-400">
-                                            <bdi>{s.description}</bdi>
+                                            <bdi>{tLabel(s.description)}</bdi>
                                         </span>
                                     )}
                                 </div>
@@ -158,6 +162,8 @@ function StatsWidgetView({ widget }: { widget: WidgetPayload }) {
 }
 
 function ChartWidgetView({ widget }: { widget: WidgetPayload }) {
+    const { t, tLabel } = useI18n();
+    const fmt = useFormat();
     const chart = widget.chart;
     if (!chart || chart.labels.length === 0 || chart.datasets.length === 0) return null;
 
@@ -171,12 +177,12 @@ function ChartWidgetView({ widget }: { widget: WidgetPayload }) {
                 <div>
                     {widget.heading && (
                         <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                            <bdi>{widget.heading}</bdi>
+                            <bdi>{tLabel(widget.heading)}</bdi>
                         </h3>
                     )}
                     {widget.description && (
                         <p className="text-xs text-slate-500 dark:text-slate-400">
-                            <bdi>{widget.description}</bdi>
+                            <bdi>{tLabel(widget.description)}</bdi>
                         </p>
                     )}
                 </div>
@@ -185,7 +191,7 @@ function ChartWidgetView({ widget }: { widget: WidgetPayload }) {
                         href={widget.action_url}
                         className="inline-flex items-center gap-1 text-xs font-medium text-cyan-600 hover:underline dark:text-cyan-400"
                     >
-                        {widget.action_label || 'View all'}
+                        {widget.action_label ? tLabel(widget.action_label) : t('viewAll')}
                         <ArrowRight className="h-3 w-3 rtl:rotate-180" />
                     </Link>
                 )}
@@ -230,10 +236,10 @@ function ChartWidgetView({ widget }: { widget: WidgetPayload }) {
                                         className="h-2.5 w-2.5 rounded-full"
                                         style={{ backgroundColor: PALETTE[i % PALETTE.length] }}
                                     />
-                                    {lbl}
+                                    {tLabel(lbl)}
                                 </span>
                                 <span className="font-semibold tabular-nums text-slate-900 dark:text-white">
-                                    {ds.data[i]?.toLocaleString()}
+                                    {ds.data[i] === undefined ? '' : fmt.number(ds.data[i], { maximumFractionDigits: 3 })}
                                 </span>
                             </div>
                         ))}
@@ -265,7 +271,7 @@ function ChartWidgetView({ widget }: { widget: WidgetPayload }) {
                     <div className="mt-1 flex justify-between px-2 text-[11px] text-slate-400">
                         {chart.labels.map((lbl, i) => (
                             <span key={i} className="truncate">
-                                {lbl}
+                                {tLabel(lbl)}
                             </span>
                         ))}
                     </div>
@@ -278,9 +284,9 @@ function ChartWidgetView({ widget }: { widget: WidgetPayload }) {
                         return (
                             <div key={i} className="space-y-1">
                                 <div className="flex items-center justify-between text-xs">
-                                    <span className="truncate font-medium text-slate-700 dark:text-slate-300">{lbl}</span>
+                                    <span className="truncate font-medium text-slate-700 dark:text-slate-300">{tLabel(lbl)}</span>
                                     <span className="font-semibold tabular-nums text-slate-900 dark:text-white">
-                                        {val.toLocaleString()}
+                                        {fmt.number(val, { maximumFractionDigits: 3 })}
                                     </span>
                                 </div>
                                 <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
@@ -299,6 +305,7 @@ function ChartWidgetView({ widget }: { widget: WidgetPayload }) {
 }
 
 function TableWidgetView({ widget }: { widget: WidgetPayload }) {
+    const { t, tLabel } = useI18n();
     const cols = widget.columns ?? [];
     const rows = widget.rows ?? [];
 
@@ -308,12 +315,12 @@ function TableWidgetView({ widget }: { widget: WidgetPayload }) {
                 <div>
                     {widget.heading && (
                         <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                            <bdi>{widget.heading}</bdi>
+                            <bdi>{tLabel(widget.heading)}</bdi>
                         </h3>
                     )}
                     {widget.description && (
                         <p className="text-xs text-slate-500 dark:text-slate-400">
-                            <bdi>{widget.description}</bdi>
+                            <bdi>{tLabel(widget.description)}</bdi>
                         </p>
                     )}
                 </div>
@@ -322,7 +329,7 @@ function TableWidgetView({ widget }: { widget: WidgetPayload }) {
                         href={widget.action_url}
                         className="inline-flex items-center gap-1 text-xs font-medium text-cyan-600 hover:underline dark:text-cyan-400"
                     >
-                        {widget.action_label || 'View all'}
+                        {widget.action_label ? tLabel(widget.action_label) : t('viewAll')}
                         <ArrowRight className="h-3 w-3 rtl:rotate-180" />
                     </Link>
                 )}
@@ -333,7 +340,7 @@ function TableWidgetView({ widget }: { widget: WidgetPayload }) {
                         <tr>
                             {cols.map((c) => (
                                 <th key={c.name} className="px-4 py-2.5 font-semibold">
-                                    {c.label}
+                                    {tLabel(c.label)}
                                 </th>
                             ))}
                         </tr>
@@ -342,7 +349,7 @@ function TableWidgetView({ widget }: { widget: WidgetPayload }) {
                         {rows.length === 0 ? (
                             <tr>
                                 <td colSpan={Math.max(1, cols.length)} className="px-4 py-8 text-center text-slate-400">
-                                    No records
+                                    {t('noRecords')}
                                 </td>
                             </tr>
                         ) : (

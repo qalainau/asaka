@@ -96,7 +96,7 @@ func (p *Panel) handleCustomPageSubmit(r *web.Request, page *Page) *web.Response
 
 	var formFields []Field
 	collectSchemaFields(page.FormSchema, &formFields)
-	cleaned, fieldErrs := extractFieldsFromList(formFields, payload)
+	cleaned, fieldErrs := extractFieldsIn(p.tr(r), formFields, payload)
 	if len(fieldErrs) > 0 {
 		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
 	}
@@ -111,7 +111,7 @@ func (p *Panel) handleCustomPageSubmit(r *web.Request, page *Page) *web.Response
 		return web.Fail(err)
 	}
 	if strings.TrimSpace(msg) == "" {
-		msg = fmt.Sprintf("Saved %s.", page.Title)
+		msg = p.tr(r).T("flashSaved", "title", p.tr(r).L(page.Title))
 	}
 
 	Notify(msg).Success().Send(r)
@@ -143,7 +143,7 @@ func (p *Panel) handleCustomPageAction(r *web.Request, page *Page) *web.Response
 	if len(action.Form) > 0 {
 		var formFields []Field
 		collectSchemaFields(action.Form, &formFields)
-		cleaned, errs := extractFieldsFromList(formFields, formData)
+		cleaned, errs := extractFieldsIn(p.tr(r), formFields, formData)
 		if len(errs) > 0 {
 			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
 		}
@@ -170,7 +170,7 @@ func (p *Panel) handleCustomPageAction(r *web.Request, page *Page) *web.Response
 		return web.Fail(err)
 	}
 	if strings.TrimSpace(msg) == "" {
-		msg = fmt.Sprintf("Executed %s.", action.Label)
+		msg = p.tr(r).T("flashExecuted", "label", p.tr(r).L(action.Label))
 	}
 	Notify(msg).Success().Send(r)
 	r.Session().Flash("flash", msg)

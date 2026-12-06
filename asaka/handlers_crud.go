@@ -30,7 +30,7 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 	if resp != nil {
 		return resp
 	}
-	if resp := refuseNotEditableCreate(res, payload); resp != nil {
+	if resp := refuseNotEditableCreate(p.tr(r), res, payload); resp != nil {
 		return resp
 	}
 
@@ -41,7 +41,7 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 		}
 	}
 
-	cols, placeholders, vals, fieldErrs := extractFieldValuesForOp(res, payload, "create")
+	cols, placeholders, vals, fieldErrs := extractFieldValuesIn(p.tr(r), res, payload, "create")
 	if len(fieldErrs) > 0 {
 		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
 	}
@@ -81,7 +81,7 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 		})
 		var relErr *relationsError
 		if errors.As(err, &relErr) {
-			return modelFailure(relErr.err, false)
+			return modelFailure(p.tr(r), relErr.err, false)
 		}
 	} else {
 		insertedID, err = insertReturningID(r, conn, p.Dialect, sqlStr, vals...)
@@ -101,7 +101,7 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 		p.recordActivity(r, res.Slug, nil, "created", fmt.Sprintf("Created %s", res.SingularLabel))
 	}
 
-	msg := fmt.Sprintf("Created %s successfully.", res.SingularLabel)
+	msg := p.tr(r).record("flashCreated", res.SingularLabel, "")
 	Notify(msg).Success().Send(r)
 	r.Session().Flash("flash", msg)
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
@@ -143,7 +143,7 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 	full := res
 	if meta.sectionSent {
 		var resp *web.Response
-		if res, resp = res.sectionResource(meta.section, payload); resp != nil {
+		if res, resp = res.sectionResource(p.tr(r), meta.section, payload); resp != nil {
 			return resp
 		}
 	}
@@ -162,7 +162,7 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 		}
 	}
 
-	cols, _, vals, fieldErrs := extractFieldValuesForOp(res, payload, "edit")
+	cols, _, vals, fieldErrs := extractFieldValuesIn(p.tr(r), res, payload, "edit")
 	if len(fieldErrs) > 0 {
 		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
 	}
@@ -207,7 +207,7 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 			_, err = db.From(ctx).ExecContext(ctx, sqlStr, vals...)
 			return err
 		})
-		if resp := writeFailure(err); resp != nil {
+		if resp := writeFailure(p.tr(r), err); resp != nil {
 			return resp
 		}
 	} else if _, err := conn.ExecContext(r, sqlStr, vals...); err != nil {
@@ -226,7 +226,7 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 		return p.sectionSaved(r, full, res, id)
 	}
 
-	msg := fmt.Sprintf("Updated %s #%d.", res.SingularLabel, id)
+	msg := p.tr(r).record("flashUpdated", res.SingularLabel, id)
 	Notify(msg).Success().Send(r)
 	r.Session().Flash("flash", msg)
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
@@ -294,7 +294,7 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 			return web.Abort(http.StatusNotFound)
 		}
 		if se := p.cellStale(res, body.Field, expected, hashRow(r, row, res.hiddenFields), row); se != nil {
-			return staleResponse(se)
+			return staleResponse(p.tr(r), se)
 		}
 	}
 
@@ -324,7 +324,7 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 		}
 		if dup {
 			return web.JSON(map[string]any{
-				"error": fmt.Sprintf("%s has already been taken.", targetField.Label),
+				"error": p.tr(r).T("valTaken", "label", p.tr(r).L(targetField.Label)),
 			}).WithStatus(http.StatusUnprocessableEntity)
 		}
 	}
@@ -350,7 +350,7 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 			_, err = db.From(ctx).ExecContext(ctx, sqlStr, args...)
 			return err
 		})
-		if resp := writeFailure(err); resp != nil {
+		if resp := writeFailure(p.tr(r), err); resp != nil {
 			return resp
 		}
 	} else if _, err := conn.ExecContext(r, sqlStr, args...); err != nil {
@@ -401,13 +401,13 @@ func (b inlineBody) expectation(res *Resource) (any, bool) {
 
 // writeFailure turns the error of a save's transaction into a response: a 409
 // for a stale save, a 404 for a record that vanished, nil for no error.
-func writeFailure(err error) *web.Response {
+func writeFailure(t translator, err error) *web.Response {
 	var se *staleError
 	switch {
 	case err == nil:
 		return nil
 	case errors.As(err, &se):
-		return staleResponse(se)
+		return staleResponse(t, se)
 	case errors.Is(err, errRecordGone):
 		return web.Abort(http.StatusNotFound)
 	}
@@ -470,7 +470,7 @@ func (p *Panel) handleDestroy(r *web.Request, res *Resource) *web.Response {
 
 	p.recordActivity(r, res.Slug, &id, "deleted", fmt.Sprintf("Deleted %s #%d", res.SingularLabel, id))
 
-	msg := fmt.Sprintf("Deleted %s #%d.", res.SingularLabel, id)
+	msg := p.tr(r).record("flashDeleted", res.SingularLabel, id)
 	Notify(msg).Success().Send(r)
 	r.Session().Flash("flash", msg)
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
@@ -539,7 +539,7 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 	if len(action.Form) > 0 {
 		var formFields []Field
 		collectSchemaFields(action.Form, &formFields)
-		cleaned, errs := extractFieldsFromList(formFields, formData)
+		cleaned, errs := extractFieldsIn(p.tr(r), formFields, formData)
 		if len(errs) > 0 {
 			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
 		}
@@ -564,10 +564,13 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	// The activity log keeps English: it is what the database holds.
+	summary := msg
 	if strings.TrimSpace(msg) == "" {
-		msg = fmt.Sprintf("Executed %s.", action.Label)
+		summary = fmt.Sprintf("Executed %s.", action.Label)
+		msg = p.tr(r).T("flashExecuted", "label", p.tr(r).L(action.Label))
 	}
-	p.recordActivityKey(r, res.Slug, nil, "action:"+action.Name, msg, nil)
+	p.recordActivityKey(r, res.Slug, nil, "action:"+action.Name, summary, nil)
 
 	Notify(msg).Success().Send(r)
 	r.Session().Flash("flash", msg)
@@ -582,7 +585,7 @@ func (p *Panel) handleResumeAction(r *web.Request, res *Resource, action *Action
 		IDs []int64 `json:"ids"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.IDs) != 1 {
-		return web.JSON(map[string]any{"errors": map[string]string{"_form": "Select exactly one record."}}).WithStatus(http.StatusUnprocessableEntity)
+		return web.JSON(map[string]any{"errors": map[string]string{"_form": p.tr(r).T("errSelectOne")}}).WithStatus(http.StatusUnprocessableEntity)
 	}
 	id := body.IDs[0]
 
@@ -619,7 +622,7 @@ func (p *Panel) handleResumeAction(r *web.Request, res *Resource, action *Action
 		return web.Fail(err)
 	}
 	if !waiting {
-		msg := "This record is not waiting for approval."
+		msg := p.tr(r).T("flashNotAwaiting")
 		return notice(msg, Notify(msg).Warning())
 	}
 	resumed, err := action.resume.resume(r, record)
@@ -627,11 +630,11 @@ func (p *Panel) handleResumeAction(r *web.Request, res *Resource, action *Action
 		return web.Fail(err)
 	}
 	if resumeNotFound(resumed) {
-		msg := "Already decided."
+		msg := p.tr(r).T("flashAlreadyDecided")
 		return notice(msg, Notify(msg).Info())
 	}
 
-	msg := fmt.Sprintf("%s: done.", action.Label)
-	p.recordActivity(r, res.Slug, &id, "action:"+action.Name, msg)
+	p.recordActivity(r, res.Slug, &id, "action:"+action.Name, fmt.Sprintf("%s: done.", action.Label))
+	msg := p.tr(r).T("flashActionDone", "label", p.tr(r).L(action.Label))
 	return notice(msg, Notify(msg).Success())
 }

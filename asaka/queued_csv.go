@@ -54,6 +54,10 @@ type ImportCSV struct {
 	Recipient      string
 	Owner          string
 	DispatchEvents bool
+	// Locale is the language on screen when the import was queued: the job
+	// writes its notification in it. Empty, as in a job queued by an earlier
+	// version, is the default locale of the panel.
+	Locale string
 	// Hidden and NotEditable are the fields that VisibleFor hides from, and
 	// EditableFor does not let, the user who started the import: a job has no
 	// user, so the request says them.
@@ -80,30 +84,32 @@ func (ImportCSV) JobOptions() queue.Options {
 func (j ImportCSV) Handle(ctx context.Context) error {
 	if !queuedImportPath.MatchString(j.Path) {
 		// Nothing is read, written or deleted for a path that Asaka did not make.
-		_ = notifyQueuedFailure(ctx, "CSV Import Failed", "the job names a file that is not an import", j.Recipient)
+		_ = notifyQueuedFailure(ctx, "notifyCSVImportFailed", j.Locale, "the job names a file that is not an import", j.Recipient)
 		return handleFailed(queue.Fail(fmt.Errorf("asaka: CSV import: %q is not a queued import path", j.Path)))
 	}
 	p, res, tenant, err := queuedResource(ctx, j.Panel, j.Resource, j.TenantColumn, j.TenantValue, j.TenantKind)
 	if err != nil {
-		_ = notifyQueuedFailure(ctx, "CSV Import Failed", err.Error(), j.Recipient)
+		_ = notifyQueuedFailure(ctx, "notifyCSVImportFailed", j.Locale, err.Error(), j.Recipient)
 		return handleFailed(queue.Fail(err))
 	}
 	if tenant != nil {
 		ctx = withQueuedTenant(ctx, j.TenantColumn, tenant)
 	}
 	res = res.withFieldNames(j.Hidden, j.NotEditable)
+	ctx = withLocale(ctx, p.trIn(j.Locale).loc)
 
 	fkGates, err := decodeGates(j.FKGates)
 	if err != nil {
-		_ = notifyQueuedFailure(ctx, "CSV Import Failed", err.Error(), j.Recipient)
+		_ = notifyQueuedFailure(ctx, "notifyCSVImportFailed", j.Locale, err.Error(), j.Recipient)
 		return handleFailed(queue.Fail(err))
 	}
 	conn := db.From(ctx)
 	data, err := storage.Get(ctx, j.Path)
 	if err != nil {
-		notify := Notify(fmt.Sprintf("%s Import Failed", res.Label)).
+		t := p.trIn(j.Locale)
+		notify := Notify(t.T("notifyImportFailed", "label", t.L(res.Label))).
 			Danger().
-			WithBody("Could not import CSV: the uploaded file is missing.")
+			WithBody(t.T("notifyImportMissingFile"))
 		_ = sendNotificationWithDB(ctx, conn, notify, j.Recipient)
 		return handleFailed(fmt.Errorf("asaka: CSV import: read %s: %w", j.Path, err))
 	}
@@ -119,6 +125,7 @@ func (j ImportCSV) Handle(ctx context.Context) error {
 		owner:          j.Owner,
 		conn:           conn,
 		dispatchEvents: j.DispatchEvents,
+		locale:         j.Locale,
 		stored:         true,
 		values:         ctx,
 		fkGates:        fkGates,
@@ -147,6 +154,9 @@ type ExportCSV struct {
 	TenantKind   string
 	Recipient    string
 	Filename     string
+	// Locale is the language on screen when the export was queued: the job
+	// writes its notification in it. Empty is the default locale of the panel.
+	Locale string
 	// HasScope says that the Resource has a Scope. A job has no user, so the
 	// SQL of the Scope and its arguments are made when the export is asked
 	// for. ScopeDeny says that no row may be read.
@@ -206,29 +216,30 @@ func (ExportCSV) JobOptions() queue.Options {
 // failed_jobs.
 func (j ExportCSV) Handle(ctx context.Context) error {
 	if _, ok := validateExportFilename(j.Filename); !ok {
-		_ = notifyQueuedFailure(ctx, "CSV Export Failed", "the job names a file that is not an export", j.Recipient)
+		_ = notifyQueuedFailure(ctx, "notifyCSVExportFailed", j.Locale, "the job names a file that is not an export", j.Recipient)
 		return handleFailed(queue.Fail(fmt.Errorf("asaka: CSV export: %q is not an export file name", j.Filename)))
 	}
 	p, res, tenant, err := queuedResource(ctx, j.Panel, j.Resource, j.TenantColumn, j.TenantValue, j.TenantKind)
 	if err != nil {
-		_ = notifyQueuedFailure(ctx, "CSV Export Failed", err.Error(), j.Recipient)
+		_ = notifyQueuedFailure(ctx, "notifyCSVExportFailed", j.Locale, err.Error(), j.Recipient)
 		_ = storage.Delete(ctx, queuedExportDir+"/"+j.Filename+exportOwnerSuffix)
 		return handleFailed(queue.Fail(err))
 	}
 	if tenant != nil {
 		ctx = withQueuedTenant(ctx, j.TenantColumn, tenant)
 	}
+	ctx = withLocale(ctx, p.trIn(j.Locale).loc)
 	var scope *exportScope
 	if j.HasScope {
 		scope = &exportScope{deny: j.ScopeDeny, sql: j.ScopeSQL, dialect: p.Dialect}
 		if scope.args, err = decodeScopeArgs(j.ScopeArgs); err != nil {
-			_ = notifyQueuedFailure(ctx, "CSV Export Failed", err.Error(), j.Recipient)
+			_ = notifyQueuedFailure(ctx, "notifyCSVExportFailed", j.Locale, err.Error(), j.Recipient)
 			return handleFailed(queue.Fail(err))
 		}
 	}
 	gates, err := decodeGates(j.Gates)
 	if err != nil {
-		_ = notifyQueuedFailure(ctx, "CSV Export Failed", err.Error(), j.Recipient)
+		_ = notifyQueuedFailure(ctx, "notifyCSVExportFailed", j.Locale, err.Error(), j.Recipient)
 		return handleFailed(queue.Fail(err))
 	}
 	err = p.runAsyncExport(ctx, asyncExportJob{
@@ -243,6 +254,7 @@ func (j ExportCSV) Handle(ctx context.Context) error {
 		recipient: j.Recipient,
 		conn:      db.From(ctx),
 		filename:  j.Filename,
+		locale:    j.Locale,
 		stored:    true,
 	})
 	if err != nil {
@@ -276,8 +288,9 @@ func dispatchQueued(ctx context.Context, job any) error {
 
 // notifyQueuedFailure tells the recipient of a job that failed before it could
 // name its resource.
-func notifyQueuedFailure(ctx context.Context, title, why, recipient string) error {
-	n := Notify(title).Danger().WithBody("Could not run the CSV job: " + why + ".")
+func notifyQueuedFailure(ctx context.Context, titleKey, locale, why, recipient string) error {
+	t := translator{loc: locale}
+	n := Notify(t.T(titleKey)).Danger().WithBody(t.T("notifyJobFailedBody", "why", why))
 	return sendNotificationWithDB(ctx, db.From(ctx), n, recipient)
 }
 
@@ -387,6 +400,7 @@ func (p *Panel) queueImportCSV(r *web.Request, res *Resource, csvText string, ma
 		Recipient:      p.notificationRecipient(r),
 		Owner:          p.requestOwner(r),
 		DispatchEvents: res.ImportDispatchesEvents,
+		Locale:         p.localeOf(r),
 		Hidden:         p.hiddenNames(r, res.Slug),
 		NotEditable:    p.notEditableNames(r, res.Slug),
 	}
@@ -436,6 +450,7 @@ func (p *Panel) queueExportCSV(r *web.Request, res *Resource, query url.Values, 
 		Search:    strings.TrimSpace(query.Get("search")),
 		Recipient: p.notificationRecipient(r),
 		Filename:  filename,
+		Locale:    p.localeOf(r),
 		Hidden:    p.hiddenNames(r, res.Slug),
 		Gates:     queuedGates,
 	}

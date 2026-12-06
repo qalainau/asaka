@@ -513,6 +513,41 @@ FormSchema: asaka.Schema(
 - An unknown key, a section without the button, or a section that VisibleFor emptied is a `422`.
 - Conditions (`RequiredWhen`, `VisibleWhen`) are evaluated by the page; the server does not evaluate them, so a section save validates its fields exactly as a full save does.
 
+## Languages, number and date formats
+
+The bundled UI shows English and Japanese (and Arabic, right to left) out of the box, and any other language you give it with `WithTranslations`. Set the default and the list the switcher offers:
+
+```go
+panel.WithLocale("ja").WithAvailableLocales("ja", "en", "ar")
+panel.WithLabelTranslations("ja", map[string]string{"Orders": "受注一覧", "Order": "受注"}) // your resource, column and field labels
+panel.WithTranslations("ja", map[string]string{"flashCreated": "{label}を登録しました。"})   // Asaka's own words, on the screen and on the server
+```
+
+- **The server knows the language on screen.** The UI writes an `asaka_lang` cookie (path = the panel prefix, `SameSite=Lax`, one year) when it loads and when the language changes. `asaka.Locale(ctx)` returns the cookie's value when it is one of the panel's locales (`WithAvailableLocales`, or the defaults plus every language with a translation), and the panel's default otherwise. It works for the `*web.Request` that an action, a Stat or a custom page gets, and for any context made from it; anywhere else it returns `"en"`. Use it to write your own flash or Stat value:
+
+  ```go
+  Run: func(ctx context.Context, ids []int64) (string, error) {
+      if asaka.Locale(ctx) == "ja" {
+          return "請求書を送りました。", nil
+      }
+      return "Invoices sent.", nil
+  },
+  ```
+
+  The browser writes the cookie, so `EncryptCookies` discards it; Asaka reads the raw `Cookie` header and you do not need `Except: []string{"asaka_lang"}`.
+- **Asaka's server texts are translated** into English, Japanese and Arabic: the flashes and notifications of create, update, delete, restore, actions, bulk runs and imports; validation messages (the field's label goes through `WithLabelTranslations`); the `409` and `422` texts; bulk reasons (their `code` stays); the bell notifications of CSV import and export; the system pages; sign in, register and profile; and the PDF (headings, "Generated ...", "Page n / m", "N records", the truncated note, Yes/No and the date format). `WithTranslations` overrides any of them on the server with the same map the screen reads. The keys are camelCase (`flashCreated`, `stale`, `valRequired`, `bulkLimit`, `pdfFooter`, ...; see `asaka/i18n_messages.go`), and `{label}`, `{id}` and the like are replaced. The order of lookup is your map for the language, Asaka's text for it, your English map, Asaka's English.
+- **Queued CSV jobs** write their notification in the language on screen when the work was queued (`ImportCSV.Locale`, `ExportCSV.Locale`). A job queued by an earlier version has none and uses the panel's default.
+- **PDF fonts.** The built-in PDF fonts hold no Japanese or Arabic. Without `WithPDFFont` (or `WithPDFFontFile`) a report in such a language keeps its fixed texts in English; with a font they are translated.
+- **The activity log stays English.** Its `summary` is written into the database when the action happens ("Updated Order #12"), so it does not follow the reader's language.
+- **Numbers, money and dates are written by the browser** with `Intl`, in the language of the page (`useFormat()` in `lib/format.ts`). A money column shows USD unless you say otherwise:
+
+  ```go
+  asaka.MoneyColumn("amount", "Amount").WithCurrency("JPY")  // ¥12,345; EUR gives €12,345 in English
+  ```
+
+  A date column that holds `2026-12-06` is a calendar date and is never moved by a time zone; a date and time is shown in the browser's time zone with the zone named. `Column.Prefix` and `Suffix`, when set, replace the currency symbol as before. The server sends the times of the system pages and the bell as RFC 3339 (`2026-12-06T09:30:00Z`) and the page shows them in the visitor's time zone; the table's own date columns come back as they are in the database.
+- **Your own labels** (infolist entries, sections and tabs, widget headings, Stat labels and descriptions, action labels, relation tabs, notification titles) go through `WithLabelTranslations`; a label with no translation is shown as written. The library keeps only the words Asaka itself writes; your Orders and Customers are yours to translate.
+
 ## Serving Asaka's own UI (no Node)
 
 By default (`asaka install`) the pages are copied into `resources/js/` and built by your Vite. From v0.23 a panel can serve its screens from the bundle that ships inside Asaka (`/vendor/asaka/asaka.js` and `asaka.css`, built from the same `asaka/stubs`), so an upgrade is `go get` and the application needs no Node for Asaka's screens:

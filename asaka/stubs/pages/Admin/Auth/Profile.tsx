@@ -5,6 +5,7 @@ import { useState } from 'react';
 import AdminLayout, { type NavItemDef, type PanelMeta } from '@/components/AdminLayout';
 import type { AsakaNotification } from '@/components/NotificationCenter';
 import { asakaHeaders } from '@/lib/csrf';
+import { useI18n } from '@/lib/i18n';
 
 export default function Profile({
     panel,
@@ -19,6 +20,7 @@ export default function Profile({
     flash?: string | null;
     notifications?: AsakaNotification[] | null;
 }) {
+    const { t } = useI18n();
     const [name, setName] = useState(user.name);
     const [email, setEmail] = useState(user.email);
     const [password, setPassword] = useState('');
@@ -50,12 +52,12 @@ export default function Profile({
 
     return (
         <AdminLayout panel={panel} nav={nav} flash={flash} notifications={notifications}>
-            <Head title={`Profile — ${panel.title}`} />
+            <Head title={`${t('profile')} — ${panel.title}`} />
             <div className="mx-auto max-w-xl space-y-6">
                 <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Profile</h1>
+                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{t('profile')}</h1>
                     <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                        Manage your account details and password.
+                        {t('profileSubtitle')}
                     </p>
                 </div>
 
@@ -65,7 +67,7 @@ export default function Profile({
                 >
                     <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                            Name
+                            {t('name')}
                         </label>
                         <input
                             type="text"
@@ -79,7 +81,7 @@ export default function Profile({
 
                     <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                            Email
+                            {t('email')}
                         </label>
                         <input
                             type="email"
@@ -94,7 +96,7 @@ export default function Profile({
 
                     <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                            New password (leave blank to keep current)
+                            {t('newPasswordHint')}
                         </label>
                         <input
                             type="password"
@@ -113,7 +115,7 @@ export default function Profile({
                             className="inline-flex items-center gap-2 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-700 disabled:opacity-50"
                         >
                             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                            Save profile
+                            {t('saveProfile')}
                         </button>
                     </div>
                 </form>

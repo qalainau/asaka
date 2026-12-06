@@ -167,7 +167,7 @@ func (p *Panel) systemCan(r *web.Request) func(ability string) bool {
 func (p *Panel) systemRoute(ability string, h func(r *web.Request) *web.Response) func(*web.Request) *web.Response {
 	return p.withGuard(func(r *web.Request) *web.Response {
 		if !p.systemAllowed(r, ability) {
-			return systemError(http.StatusForbidden, "You are not allowed to do this.")
+			return systemError(http.StatusForbidden, p.tr(r).T("sysNotAllowed"))
 		}
 		return h(r)
 	})
@@ -314,8 +314,10 @@ func systemError(status int, message string) *web.Response {
 }
 
 // systemDone logs the action and answers the button that posted it.
-func (p *Panel) systemDone(r *web.Request, ability, message string) *web.Response {
-	p.RecordActivity(r, "system", nil, "system:"+ability, message)
+// The activity log keeps the English text; the screen gets the language on screen.
+func (p *Panel) systemDone(r *web.Request, ability, key string, kv ...any) *web.Response {
+	p.RecordActivity(r, "system", nil, "system:"+ability, translator{}.T(key, kv...))
+	message := p.tr(r).T(key, kv...)
 	Notify(message).Success().Send(r)
 	if r.Session() != nil {
 		r.Session().Flash("flash", message)
@@ -327,7 +329,7 @@ func systemTime(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	return t.UTC().Format("2006-01-02 15:04:05")
+	return t.UTC().Format(time.RFC3339)
 }
 
 // systemClip cuts s to at most max characters.
@@ -376,7 +378,7 @@ func (p *Panel) systemTenantAttributes(r *web.Request) (map[string]string, bool)
 func (p *Panel) systemWorkflowsIndex(r *web.Request) *web.Response {
 	attrs, ok := p.systemTenantAttributes(r)
 	if !ok {
-		return systemError(http.StatusForbidden, "No tenant is selected.")
+		return systemError(http.StatusForbidden, p.tr(r).T("sysNoTenant"))
 	}
 	status := workflow.Status(r.URL.Query().Get("status"))
 	if !validStatus(status) {
@@ -442,7 +444,7 @@ func (p *Panel) workflowActions(base, id string, status workflow.Status, can fun
 func (p *Panel) systemRun(r *web.Request) (workflow.RunInfo, *web.Response) {
 	attrs, ok := p.systemTenantAttributes(r)
 	if !ok {
-		return workflow.RunInfo{}, systemError(http.StatusForbidden, "No tenant is selected.")
+		return workflow.RunInfo{}, systemError(http.StatusForbidden, p.tr(r).T("sysNoTenant"))
 	}
 	raw := r.PathValue("id")
 	if !runIDShape.MatchString(raw) {
@@ -506,9 +508,9 @@ func (p *Panel) systemWorkflowCancel(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if !cancelled {
-		return systemError(http.StatusUnprocessableEntity, "This run has already ended.")
+		return systemError(http.StatusUnprocessableEntity, p.tr(r).T("sysRunEnded"))
 	}
-	return p.systemDone(r, abilityWorkflowsCancel, "Cancelled workflow run "+string(info.ID)+".")
+	return p.systemDone(r, abilityWorkflowsCancel, "sysCancelled", "id", string(info.ID))
 }
 
 func (p *Panel) systemWorkflowRetry(r *web.Request) *web.Response {
@@ -517,16 +519,16 @@ func (p *Panel) systemWorkflowRetry(r *web.Request) *web.Response {
 		return resp
 	}
 	if info.Status != workflow.Failed {
-		return systemError(http.StatusUnprocessableEntity, "Only a failed run can be retried.")
+		return systemError(http.StatusUnprocessableEntity, p.tr(r).T("sysRetryFailedOnly"))
 	}
 	retried, err := workflow.From(r).Retry(r, info.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
 	if !retried {
-		return systemError(http.StatusUnprocessableEntity, "This run could not be retried (its status changed or its data is gone).")
+		return systemError(http.StatusUnprocessableEntity, p.tr(r).T("sysRetryFailed"))
 	}
-	return p.systemDone(r, abilityWorkflowsRetry, "Retried workflow run "+string(info.ID)+".")
+	return p.systemDone(r, abilityWorkflowsRetry, "sysRetried", "id", string(info.ID))
 }
 
 // --- failed jobs ---------------------------------------------------------------
@@ -637,9 +639,9 @@ func (p *Panel) systemJobRetry(r *web.Request) *web.Response {
 	}
 	if err := queue.Retry(r, job); err != nil {
 		slog.ErrorContext(r, "asaka: a failed job could not be retried", "job", string(job.ID), "error", err)
-		return systemError(http.StatusUnprocessableEntity, "The job could not be put back on its queue.")
+		return systemError(http.StatusUnprocessableEntity, p.tr(r).T("sysJobRetryFailed"))
 	}
-	return p.systemDone(r, abilityJobsRetry, "Put failed job "+string(job.ID)+" back on its queue.")
+	return p.systemDone(r, abilityJobsRetry, "sysJobRetried", "id", string(job.ID))
 }
 
 func (p *Panel) systemJobForget(r *web.Request) *web.Response {
@@ -654,7 +656,7 @@ func (p *Panel) systemJobForget(r *web.Request) *web.Response {
 	if !forgotten {
 		return web.Abort(http.StatusNotFound)
 	}
-	return p.systemDone(r, abilityJobsForget, "Forgot failed job "+string(job.ID)+".")
+	return p.systemDone(r, abilityJobsForget, "sysJobForgot", "id", string(job.ID))
 }
 
 // --- features ------------------------------------------------------------------
@@ -751,7 +753,7 @@ func featureActions(endpoint, name string, isBool bool, state string) []systemAc
 func (p *Panel) systemFeatureUpdate(r *web.Request) *web.Response {
 	body, err := readJSONBody(r)
 	if err != nil {
-		return systemError(http.StatusUnprocessableEntity, "The request has no name and value.")
+		return systemError(http.StatusUnprocessableEntity, p.tr(r).T("sysNoNameValue"))
 	}
 	name, _ := body["name"].(string)
 	def, found := feature.Find(r, name)
@@ -760,10 +762,10 @@ func (p *Panel) systemFeatureUpdate(r *web.Request) *web.Response {
 	}
 	value, hasValue := body["value"]
 	if !hasValue {
-		return systemError(http.StatusUnprocessableEntity, "The request has no value.")
+		return systemError(http.StatusUnprocessableEntity, p.tr(r).T("sysNoValue"))
 	}
 	if !def.IsGlobal() {
-		return systemError(http.StatusUnprocessableEntity, name+" is not an application-wide feature, so it cannot be set here.")
+		return systemError(http.StatusUnprocessableEntity, p.tr(r).T("sysNotAppFeature", "name", name))
 	}
 	if err := feature.For(feature.Global{}).Set(r, def, value); err != nil {
 		var invalid *feature.ValueError
@@ -772,7 +774,7 @@ func (p *Panel) systemFeatureUpdate(r *web.Request) *web.Response {
 		}
 		return web.Fail(err)
 	}
-	return p.systemDone(r, abilityFeaturesUpdate, fmt.Sprintf("Set feature %s to %s.", name, featureShown(value)))
+	return p.systemDone(r, abilityFeaturesUpdate, "sysFeatureSet", "name", name, "value", featureShown(value))
 }
 
 // featureShown writes a value for a message.

@@ -105,10 +105,10 @@ func validateFieldValue(f Field, raw any) (any, string) {
 	case f.Type == "checkbox" || f.Type == "toggle":
 		b, ok := parseBoolValue(raw)
 		if !ok {
-			return nil, fmt.Sprintf("%s must be a valid boolean.", f.Label)
+			return nil, f.tx.T("valBoolean", "label", f.tx.L(f.Label))
 		}
 		if f.Required && !b {
-			return nil, fmt.Sprintf("%s is required.", f.Label)
+			return nil, f.tx.T("valRequired", "label", f.tx.L(f.Label))
 		}
 		if f.Validator != nil {
 			if msg := f.Validator(b); msg != "" {
@@ -124,7 +124,7 @@ func validateFieldValue(f Field, raw any) (any, string) {
 	}
 
 	if f.Required && strVal == "" {
-		return nil, fmt.Sprintf("%s is required.", f.Label)
+		return nil, f.tx.T("valRequired", "label", f.tx.L(f.Label))
 	}
 
 	var val any = strVal
@@ -134,14 +134,14 @@ func validateFieldValue(f Field, raw any) (any, string) {
 			val = int64(0)
 		} else if n, ok := parseNumericValue(raw); ok {
 			if f.Min != nil && n < *f.Min {
-				return nil, fmt.Sprintf("%s must be at least %d.", f.Label, *f.Min)
+				return nil, f.tx.T("valMin", "label", f.tx.L(f.Label), "min", *f.Min)
 			}
 			if f.Max != nil && n > *f.Max {
-				return nil, fmt.Sprintf("%s must be at most %d.", f.Label, *f.Max)
+				return nil, f.tx.T("valMax", "label", f.tx.L(f.Label), "max", *f.Max)
 			}
 			val = n
 		} else {
-			return nil, fmt.Sprintf("%s must be a valid number.", f.Label)
+			return nil, f.tx.T("valNumber", "label", f.tx.L(f.Label))
 		}
 	case "belongs_to":
 		if strVal == "" {
@@ -149,7 +149,7 @@ func validateFieldValue(f Field, raw any) (any, string) {
 		} else if n, ok := parseNumericValue(raw); ok {
 			val = n
 		} else {
-			return nil, fmt.Sprintf("%s must be a valid selection.", f.Label)
+			return nil, f.tx.T("valSelection", "label", f.tx.L(f.Label))
 		}
 	case "custom":
 		switch v := raw.(type) {
@@ -172,10 +172,10 @@ func validateFieldValue(f Field, raw any) (any, string) {
 		if strVal != "" {
 			runeLen := int64(utf8.RuneCountInString(strVal))
 			if f.Min != nil && runeLen < *f.Min {
-				return nil, fmt.Sprintf("%s must be at least %d characters.", f.Label, *f.Min)
+				return nil, f.tx.T("valMinLength", "label", f.tx.L(f.Label), "min", *f.Min)
 			}
 			if f.Max != nil && runeLen > *f.Max {
-				return nil, fmt.Sprintf("%s must be at most %d characters.", f.Label, *f.Max)
+				return nil, f.tx.T("valMaxLength", "label", f.tx.L(f.Label), "max", *f.Max)
 			}
 		}
 	}
@@ -216,7 +216,7 @@ func validateStringArrayValue(f Field, raw any) (any, string) {
 		} else if strings.HasPrefix(trimmed, "[") {
 			var decoded []any
 			if err := json.Unmarshal([]byte(trimmed), &decoded); err != nil {
-				return nil, fmt.Sprintf("%s must be a valid JSON array.", f.Label)
+				return nil, f.tx.T("valJSONArray", "label", f.tx.L(f.Label))
 			}
 			for _, el := range decoded {
 				if el == nil {
@@ -234,19 +234,19 @@ func validateStringArrayValue(f Field, raw any) (any, string) {
 			}
 		}
 	default:
-		return nil, fmt.Sprintf("%s must be a valid list.", f.Label)
+		return nil, f.tx.T("valList", "label", f.tx.L(f.Label))
 	}
 
 	if items == nil {
 		items = []string{}
 	}
 	if f.Required && len(items) == 0 {
-		return nil, fmt.Sprintf("%s is required.", f.Label)
+		return nil, f.tx.T("valRequired", "label", f.tx.L(f.Label))
 	}
 
 	encoded, err := json.Marshal(items)
 	if err != nil {
-		return nil, fmt.Sprintf("%s failed to serialize.", f.Label)
+		return nil, f.tx.T("valSerialize", "label", f.tx.L(f.Label))
 	}
 	jsonStr := string(encoded)
 
@@ -284,7 +284,7 @@ func validateKeyValue(f Field, raw any) (any, string) {
 		if trimmed != "" {
 			var decoded map[string]any
 			if err := json.Unmarshal([]byte(trimmed), &decoded); err != nil {
-				return nil, fmt.Sprintf("%s must be a valid JSON object.", f.Label)
+				return nil, f.tx.T("valJSONObject", "label", f.tx.L(f.Label))
 			}
 			for k, val := range decoded {
 				if tk := strings.TrimSpace(k); tk != "" {
@@ -297,16 +297,16 @@ func validateKeyValue(f Field, raw any) (any, string) {
 			}
 		}
 	default:
-		return nil, fmt.Sprintf("%s must be a valid key-value object.", f.Label)
+		return nil, f.tx.T("valKeyValue", "label", f.tx.L(f.Label))
 	}
 
 	if f.Required && len(obj) == 0 {
-		return nil, fmt.Sprintf("%s is required.", f.Label)
+		return nil, f.tx.T("valRequired", "label", f.tx.L(f.Label))
 	}
 
 	encoded, err := json.Marshal(obj)
 	if err != nil {
-		return nil, fmt.Sprintf("%s failed to serialize.", f.Label)
+		return nil, f.tx.T("valSerialize", "label", f.tx.L(f.Label))
 	}
 	jsonStr := string(encoded)
 
@@ -336,15 +336,15 @@ func validateBuilderValue(f Field, raw any) (any, string) {
 		if trimmed == "" {
 			items = []any{}
 		} else if err := json.Unmarshal([]byte(trimmed), &items); err != nil {
-			return nil, fmt.Sprintf("%s must be a valid JSON array.", f.Label)
+			return nil, f.tx.T("valJSONArray", "label", f.tx.L(f.Label))
 		}
 	default:
 		b, err := json.Marshal(v)
 		if err != nil {
-			return nil, fmt.Sprintf("%s must be a valid list of blocks.", f.Label)
+			return nil, f.tx.T("valBlocks", "label", f.tx.L(f.Label))
 		}
 		if err := json.Unmarshal(b, &items); err != nil {
-			return nil, fmt.Sprintf("%s must be a valid list of blocks.", f.Label)
+			return nil, f.tx.T("valBlocks", "label", f.tx.L(f.Label))
 		}
 	}
 
@@ -352,7 +352,7 @@ func validateBuilderValue(f Field, raw any) (any, string) {
 		items = []any{}
 	}
 	if f.Required && len(items) == 0 {
-		return nil, fmt.Sprintf("%s is required.", f.Label)
+		return nil, f.tx.T("valRequired", "label", f.tx.L(f.Label))
 	}
 
 	blockByType := make(map[string]BuilderBlock, len(f.Blocks))
@@ -364,11 +364,11 @@ func validateBuilderValue(f Field, raw any) (any, string) {
 	for idx, item := range items {
 		m, ok := item.(map[string]any)
 		if !ok {
-			return nil, fmt.Sprintf("%s block #%d must be an object.", f.Label, idx+1)
+			return nil, f.tx.T("valBlockObject", "label", f.tx.L(f.Label), "n", idx+1)
 		}
 		bType := strings.TrimSpace(fmt.Sprint(m["type"]))
 		if bType == "" {
-			return nil, fmt.Sprintf("%s block #%d is missing a block type.", f.Label, idx+1)
+			return nil, f.tx.T("valBlockType", "label", f.tx.L(f.Label), "n", idx+1)
 		}
 		dataMap, _ := m["data"].(map[string]any)
 		if dataMap == nil {
@@ -378,9 +378,10 @@ func validateBuilderValue(f Field, raw any) (any, string) {
 		if blkDef, known := blockByType[bType]; known && len(blkDef.Fields) > 0 {
 			cleanData := make(map[string]any, len(blkDef.Fields))
 			for _, bf := range blkDef.Fields {
+				bf.tx = f.tx
 				bv, bErr := validateFieldValue(bf, dataMap[bf.Name])
 				if bErr != "" {
-					return nil, fmt.Sprintf("%s block #%d (%s): %s", f.Label, idx+1, blkDef.Label, bErr)
+					return nil, f.tx.T("valBlockError", "label", f.tx.L(f.Label), "n", idx+1, "block", blkDef.Label, "error", bErr)
 				}
 				cleanData[bf.Name] = bv
 			}
@@ -398,7 +399,7 @@ func validateBuilderValue(f Field, raw any) (any, string) {
 
 	encoded, err := json.Marshal(normalized)
 	if err != nil {
-		return nil, fmt.Sprintf("%s failed to serialize.", f.Label)
+		return nil, f.tx.T("valSerialize", "label", f.tx.L(f.Label))
 	}
 	jsonStr := string(encoded)
 
@@ -428,15 +429,15 @@ func validateRepeaterValue(f Field, raw any) (any, string) {
 		if trimmed == "" {
 			items = []any{}
 		} else if err := json.Unmarshal([]byte(trimmed), &items); err != nil {
-			return nil, fmt.Sprintf("%s must be a valid JSON array.", f.Label)
+			return nil, f.tx.T("valJSONArray", "label", f.tx.L(f.Label))
 		}
 	default:
 		b, err := json.Marshal(v)
 		if err != nil {
-			return nil, fmt.Sprintf("%s must be a valid list of items.", f.Label)
+			return nil, f.tx.T("valItems", "label", f.tx.L(f.Label))
 		}
 		if err := json.Unmarshal(b, &items); err != nil {
-			return nil, fmt.Sprintf("%s must be a valid list of items.", f.Label)
+			return nil, f.tx.T("valItems", "label", f.tx.L(f.Label))
 		}
 	}
 
@@ -445,14 +446,14 @@ func validateRepeaterValue(f Field, raw any) (any, string) {
 	}
 
 	if f.Required && len(items) == 0 {
-		return nil, fmt.Sprintf("%s is required.", f.Label)
+		return nil, f.tx.T("valRequired", "label", f.tx.L(f.Label))
 	}
 
 	normalized := make([]map[string]any, 0, len(items))
 	for idx, item := range items {
 		rowMap, ok := item.(map[string]any)
 		if !ok {
-			return nil, fmt.Sprintf("%s #%d must be an object.", f.Label, idx+1)
+			return nil, f.tx.T("valItemObject", "label", f.tx.L(f.Label), "n", idx+1)
 		}
 		if len(f.SubFields) == 0 {
 			normalized = append(normalized, rowMap)
@@ -460,9 +461,10 @@ func validateRepeaterValue(f Field, raw any) (any, string) {
 		}
 		cleanRow := make(map[string]any, len(f.SubFields))
 		for _, sf := range f.SubFields {
+			sf.tx = f.tx
 			subVal, subErr := validateFieldValue(sf, rowMap[sf.Name])
 			if subErr != "" {
-				return nil, fmt.Sprintf("%s #%d: %s", f.Label, idx+1, subErr)
+				return nil, f.tx.T("valItemError", "label", f.tx.L(f.Label), "n", idx+1, "error", subErr)
 			}
 			cleanRow[sf.Name] = subVal
 		}
@@ -471,7 +473,7 @@ func validateRepeaterValue(f Field, raw any) (any, string) {
 
 	encoded, err := json.Marshal(normalized)
 	if err != nil {
-		return nil, fmt.Sprintf("%s failed to serialize.", f.Label)
+		return nil, f.tx.T("valSerialize", "label", f.tx.L(f.Label))
 	}
 	jsonStr := string(encoded)
 
@@ -489,6 +491,11 @@ func extractFieldValues(res *Resource, payload map[string]any) ([]string, []stri
 }
 
 func extractFieldValuesForOp(res *Resource, payload map[string]any, op string) ([]string, []string, []any, map[string]string) {
+	return extractFieldValuesIn(translator{}, res, payload, op)
+}
+
+// extractFieldValuesIn is extractFieldValuesForOp with the messages written by t.
+func extractFieldValuesIn(t translator, res *Resource, payload map[string]any, op string) ([]string, []string, []any, map[string]string) {
 	fields := res.EffectiveFields()
 	cols := make([]string, 0, len(fields))
 	placeholders := make([]string, 0, len(fields))
@@ -507,6 +514,7 @@ func extractFieldValuesForOp(res *Resource, payload map[string]any, op string) (
 		} else if f.SkipSave || (op != "" && f.HiddenOn == op) {
 			continue
 		}
+		f.tx = t
 		val, errMsg := validateFieldValue(f, raw)
 		if errMsg != "" {
 			errs[f.Name] = errMsg
@@ -603,7 +611,7 @@ func (p *Panel) checkUniqueFieldsCached(ctx context.Context, conn *db.DB, res *R
 			return nil, err
 		}
 		if dup {
-			errs[f.Name] = fmt.Sprintf("%s has already been taken.", f.Label)
+			errs[f.Name] = p.tr(ctx).T("valTaken", "label", p.tr(ctx).L(f.Label))
 		}
 	}
 	return errs, nil
@@ -661,7 +669,7 @@ func (p *Panel) belongsToErrors(ctx context.Context, conn *db.DB, fields []Field
 				if errs == nil {
 					errs = map[string]string{}
 				}
-				errs[f.Name] = fmt.Sprintf("The selected %s is invalid.", f.Label)
+				errs[f.Name] = p.tr(ctx).T("valSelected", "label", p.tr(ctx).L(f.Label))
 			}
 		}
 	}

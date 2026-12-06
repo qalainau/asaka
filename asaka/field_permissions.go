@@ -320,8 +320,15 @@ func notEditableChangesOf(fields []Field, payload map[string]any, record map[str
 }
 
 // notEditableResponse is the 422 for a save that changes a field the user may not edit.
-func notEditableResponse(errs map[string]string) *web.Response {
-	return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
+func notEditableResponse(t translator, errs map[string]string) *web.Response {
+	out := make(map[string]string, len(errs))
+	for name, msg := range errs {
+		if msg == notEditableMessage {
+			msg = t.T("notEditable")
+		}
+		out[name] = msg
+	}
+	return web.JSON(map[string]any{"errors": out}).WithStatus(http.StatusUnprocessableEntity)
 }
 
 // sameFieldValue compares a value of a form with the value of the record as
@@ -412,15 +419,15 @@ func (p *Panel) refuseNotEditable(r *web.Request, res *Resource, key any, payloa
 		return web.Abort(http.StatusNotFound)
 	}
 	if errs := res.notEditableChanges(payload, row); errs != nil {
-		return notEditableResponse(errs)
+		return notEditableResponse(p.tr(r), errs)
 	}
 	return nil
 }
 
 // refuseNotEditableCreate answers a create that carries a field the user may not edit.
-func refuseNotEditableCreate(res *Resource, payload map[string]any) *web.Response {
+func refuseNotEditableCreate(t translator, res *Resource, payload map[string]any) *web.Response {
 	if errs := res.notEditableChanges(payload, nil); errs != nil {
-		return notEditableResponse(errs)
+		return notEditableResponse(t, errs)
 	}
 	return nil
 }

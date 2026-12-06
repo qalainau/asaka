@@ -93,8 +93,8 @@ func (p *Panel) sectionErrors() []error {
 }
 
 // sectionRefusal is the 422 of a save that names no section that can be saved alone.
-func sectionRefusal() *web.Response {
-	return web.JSON(formErrors("This section cannot be saved on its own.")).WithStatus(http.StatusUnprocessableEntity)
+func sectionRefusal(t translator) *web.Response {
+	return web.JSON(formErrors(t.T("sectionRefused"))).WithStatus(http.StatusUnprocessableEntity)
 }
 
 // sectionResource is res reduced to the fields of the section that key names:
@@ -102,7 +102,7 @@ func sectionRefusal() *web.Response {
 // (422) a key that no section with a save button has, and drops from payload
 // what is not a field of the section. A hidden field is not in the tree, so a
 // section that lost all its fields to VisibleFor is not found either.
-func (res *Resource) sectionResource(key string, payload map[string]any) (*Resource, *web.Response) {
+func (res *Resource) sectionResource(t translator, key string, payload map[string]any) (*Resource, *web.Response) {
 	for _, n := range saveSections(res.FormSchema) {
 		if n.sectionKey() != key {
 			continue
@@ -123,7 +123,7 @@ func (res *Resource) sectionResource(key string, payload map[string]any) (*Resou
 		c.Fields = fields
 		return &c, nil
 	}
-	return nil, sectionRefusal()
+	return nil, sectionRefusal(t)
 }
 
 // sectionSaved is the answer of a saved section: the version of the record now,

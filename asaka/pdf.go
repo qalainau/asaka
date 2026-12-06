@@ -399,13 +399,17 @@ type pdfTableColumn struct {
 	colType    string
 	alignRight bool
 	col        *Column
+	// t writes the cell values in the language of the report.
+	t translator
 }
 
-func pdfVisibleColumns(res *Resource) []pdfTableColumn {
+// pdfVisibleColumns are the columns of the table report; t writes the labels and values.
+func pdfVisibleColumns(res *Resource, t translator) []pdfTableColumn {
 	cols := make([]pdfTableColumn, 0, len(res.Columns)+1)
 	cols = append(cols, pdfTableColumn{
 		key:        "id",
 		label:      "ID",
+		t:          t,
 		colType:    "id",
 		alignRight: true,
 	})
@@ -425,7 +429,8 @@ func pdfVisibleColumns(res *Resource) []pdfTableColumn {
 		alignRight := strings.EqualFold(c.Align, "right") || c.Type == "money"
 		cols = append(cols, pdfTableColumn{
 			key:        c.Name,
-			label:      c.Label,
+			label:      t.L(c.Label),
+			t:          t,
 			colType:    c.Type,
 			alignRight: alignRight,
 			col:        c,
@@ -434,7 +439,48 @@ func pdfVisibleColumns(res *Resource) []pdfTableColumn {
 	return cols
 }
 
+// pdfMoney writes n in the currency of a money column: the symbol and the
+// digits grouped by commas. No currency is USD, as it always was.
+func pdfMoney(currency string, n int64) string {
+	switch strings.ToUpper(currency) {
+	case "", "USD":
+		return "$" + formatCommas(n)
+	case "JPY":
+		return "\u00a5" + formatCommas(n)
+	case "EUR":
+		return "\u20ac" + formatCommas(n)
+	case "GBP":
+		return "\u00a3" + formatCommas(n)
+	}
+	return strings.ToUpper(currency) + " " + formatCommas(n)
+}
+
+// pdfTranslator is the translator of a report. The built-in PDF fonts hold no
+// Japanese or Arabic, so without a font of the app (WithPDFFont) such a report
+// keeps its fixed texts in English instead of printing question marks.
+func (p *Panel) pdfTranslator(r *web.Request, hasFont bool) translator {
+	t := p.tr(r)
+	if !hasFont && !pdfLatinLocale(t.loc) {
+		return translator{p: p, loc: "en"}
+	}
+	return t
+}
+
+func pdfLatinLocale(loc string) bool {
+	switch strings.SplitN(loc, "-", 2)[0] {
+	case "ja", "zh", "ko", "ar", "he", "fa", "ur", "th", "hi", "ru", "uk", "el", "bg", "sr":
+		return false
+	}
+	return true
+}
+
 func formatPDFCellValue(col *Column, raw any) string {
+	return formatPDFCellValueIn(translator{}, col, raw)
+}
+
+// formatPDFCellValueIn is formatPDFCellValue in the language of t: its Yes and
+// No, its date layout and the symbol of the currency of a money column.
+func formatPDFCellValueIn(t translator, col *Column, raw any) string {
 	if raw == nil {
 		return "-"
 	}
@@ -442,7 +488,7 @@ func formatPDFCellValue(col *Column, raw any) string {
 		switch col.Type {
 		case "money":
 			if n, ok := parseNumericValue(raw); ok {
-				s := formatUSD(n)
+				s := pdfMoney(col.Currency, n)
 				if col.Prefix != "" || col.Suffix != "" {
 					s = col.Prefix + formatCommas(n) + col.Suffix
 				}
@@ -465,9 +511,9 @@ func formatPDFCellValue(col *Column, raw any) string {
 		case "boolean", "toggle", "checkbox":
 			if b, ok := parseBoolValue(raw); ok {
 				if b {
-					return "Yes"
+					return t.T("pdfYes")
 				}
-				return "No"
+				return t.T("pdfNo")
 			}
 		}
 	}
@@ -476,9 +522,9 @@ func formatPDFCellValue(col *Column, raw any) string {
 	switch v := raw.(type) {
 	case time.Time:
 		if v.Hour() == 0 && v.Minute() == 0 && v.Second() == 0 {
-			str = v.Format("2006-01-02")
+			str = v.Format(t.T("pdfDateLayout"))
 		} else {
-			str = v.Format("2006-01-02 15:04")
+			str = v.Format(t.T("pdfDateTimeLayout"))
 		}
 	case []any, map[string]any:
 		if encoded, err := json.Marshal(v); err == nil {
@@ -521,7 +567,7 @@ func extractPDFColumnValue(tc pdfTableColumn, row map[string]any) string {
 	} else {
 		raw = row[tc.key]
 	}
-	return formatPDFCellValue(tc.col, raw)
+	return formatPDFCellValueIn(tc.t, tc.col, raw)
 }
 
 func computePDFColumnWidths(cols []pdfTableColumn, records []map[string]any, totalWidth float64) []float64 {
@@ -586,6 +632,10 @@ func computePDFColumnWidths(cols []pdfTableColumn, records []map[string]any, tot
 // RenderTablePDF renders a multi-page A4 Landscape table report PDF with crisp typography,
 // alternating zebra rows, auto-sized columns, and page footers.
 func RenderTablePDF(panelTitle, primaryColor string, res *Resource, records []map[string]any, truncated bool, generatedAt time.Time) []byte {
+	return renderTablePDF(translator{}, panelTitle, primaryColor, res, records, truncated, generatedAt)
+}
+
+func renderTablePDF(t translator, panelTitle, primaryColor string, res *Resource, records []map[string]any, truncated bool, generatedAt time.Time) []byte {
 	if strings.TrimSpace(panelTitle) == "" {
 		panelTitle = "Asaka"
 	}
@@ -596,6 +646,7 @@ func RenderTablePDF(panelTitle, primaryColor string, res *Resource, records []ma
 	if label == "" {
 		label = res.Slug
 	}
+	label = t.L(label)
 
 	doc := newPDFDoc(pdfLandscapeW, pdfLandscapeH)
 	accent := pdfAccentColor(primaryColor)
@@ -613,16 +664,16 @@ func RenderTablePDF(panelTitle, primaryColor string, res *Resource, records []ma
 	contentW := pdfLandscapeW - marginL - marginR
 	maxBodyY := pdfLandscapeH - marginBot - 18.0
 
-	cols := pdfVisibleColumns(res)
+	cols := pdfVisibleColumns(res, t)
 	colWidths := computePDFColumnWidths(cols, records, contentW)
 
-	timestampStr := "Generated " + generatedAt.UTC().Format("2006-01-02 15:04 UTC")
-	countStr := fmt.Sprintf("%s records", formatCommas(int64(len(records))))
+	timestampStr := t.T("pdfGenerated", "time", generatedAt.UTC().Format(t.T("pdfTimeLayout")))
+	countStr := t.T("pdfRecords", "count", formatCommas(int64(len(records))))
 	if len(records) == 1 {
-		countStr = "1 record"
+		countStr = t.T("pdfOneRecord")
 	}
 	if truncated {
-		countStr = fmt.Sprintf("Showing first %s records (truncated)", formatCommas(int64(len(records))))
+		countStr = t.T("pdfTruncated", "count", formatCommas(int64(len(records))))
 	}
 	titleStr := fmt.Sprintf("%s \u2014 %s", panelTitle, label)
 
@@ -661,7 +712,7 @@ func RenderTablePDF(panelTitle, primaryColor string, res *Resource, records []ma
 	if len(records) == 0 {
 		pg.fillRect(marginL, y, contentW, 28, pdfColorZebra)
 		pg.strokeLine(marginL, y+28, marginL+contentW, y+28, 0.5, pdfColorDivider)
-		pg.drawTextCenter("No records matched the current query.", marginL+contentW/2, y+17, 9.5, false, pdfColorMutedSlate)
+		pg.drawTextCenter(t.T("pdfNoRecords"), marginL+contentW/2, y+17, 9.5, false, pdfColorMutedSlate)
 	} else {
 		for rowIdx, row := range records {
 			if y+rowHeight > maxBodyY {
@@ -698,7 +749,7 @@ func RenderTablePDF(panelTitle, primaryColor string, res *Resource, records []ma
 	footerTextY := pdfLandscapeH - marginBot + 10
 	for i, page := range doc.pages {
 		page.strokeLine(marginL, footerLineY, marginL+contentW, footerLineY, 0.5, pdfColorLightSlate)
-		footer := fmt.Sprintf("Generated by Asaka \u2022 Page %d / %d", i+1, totalPages)
+		footer := t.T("pdfFooter", "page", i+1, "pages", totalPages)
 		page.drawText(footer, marginL, footerTextY, 8.0, false, pdfColorMutedSlate)
 	}
 
@@ -710,7 +761,7 @@ type pdfDetailEntry struct {
 	value string
 }
 
-func collectPDFRecordEntries(res *Resource, record map[string]any) []pdfDetailEntry {
+func collectPDFRecordEntries(t translator, res *Resource, record map[string]any) []pdfDetailEntry {
 	entries := make([]pdfDetailEntry, 0, len(res.Columns)+4)
 	seen := map[string]bool{"id": true}
 
@@ -735,8 +786,8 @@ func collectPDFRecordEntries(res *Resource, record map[string]any) []pdfDetailEn
 			raw = record[c.Name]
 		}
 		entries = append(entries, pdfDetailEntry{
-			label: c.Label,
-			value: formatPDFCellValue(c, raw),
+			label: t.L(c.Label),
+			value: formatPDFCellValueIn(t, c, raw),
 		})
 	}
 
@@ -751,8 +802,8 @@ func collectPDFRecordEntries(res *Resource, record map[string]any) []pdfDetailEn
 		}
 		seen[f.Name] = true
 		entries = append(entries, pdfDetailEntry{
-			label: f.Label,
-			value: formatPDFCellValue(nil, raw),
+			label: t.L(f.Label),
+			value: formatPDFCellValueIn(t, nil, raw),
 		})
 	}
 
@@ -777,6 +828,10 @@ func pdfRecordTitleSubtitle(res *Resource, record map[string]any) string {
 // RenderRecordPDF renders a clean A4 Portrait document/invoice-style detail sheet PDF
 // for a single record, with automatic word-wrapping and pagination.
 func RenderRecordPDF(panelTitle, primaryColor string, res *Resource, record map[string]any, generatedAt time.Time) []byte {
+	return renderRecordPDF(translator{}, panelTitle, primaryColor, res, record, generatedAt)
+}
+
+func renderRecordPDF(t translator, panelTitle, primaryColor string, res *Resource, record map[string]any, generatedAt time.Time) []byte {
 	if strings.TrimSpace(panelTitle) == "" {
 		panelTitle = "Asaka"
 	}
@@ -791,6 +846,7 @@ func RenderRecordPDF(panelTitle, primaryColor string, res *Resource, record map[
 	if singular == "" {
 		singular = res.Slug
 	}
+	singular = t.L(singular)
 
 	idStr := fmt.Sprint(record["id"])
 	if idStr == "" || idStr == "<nil>" {
@@ -824,7 +880,7 @@ func RenderRecordPDF(panelTitle, primaryColor string, res *Resource, record map[
 	if sub := pdfRecordTitleSubtitle(res, record); sub != "" {
 		heading = fmt.Sprintf("%s #%s \u2014 %s", singular, idStr, sub)
 	}
-	timestampStr := generatedAt.UTC().Format("2006-01-02 15:04 UTC")
+	timestampStr := generatedAt.UTC().Format(t.T("pdfTimeLayout"))
 
 	startFirstPage := func() (*pdfPage, float64) {
 		pg := doc.addPage()
@@ -835,7 +891,7 @@ func RenderRecordPDF(panelTitle, primaryColor string, res *Resource, record map[
 
 		pg.drawText(strings.ToUpper(pdfTruncateText(panelTitle, contentW*0.65, 8.5, true)), marginL+16, marginTop+22, 8.5, true, pdfColorSoftSlate)
 		pg.drawText(pdfTruncateText(heading, contentW-130, 15, true), marginL+16, marginTop+44, 15, true, pdfColorWhite)
-		pg.drawTextRight("Generated", marginL+contentW-16, marginTop+26, 8.0, false, pdfColorSoftSlate)
+		pg.drawTextRight(t.T("pdfGeneratedLabel"), marginL+contentW-16, marginTop+26, 8.0, false, pdfColorSoftSlate)
 		pg.drawTextRight(timestampStr, marginL+contentW-16, marginTop+40, 8.5, true, pdfColorLightSlate)
 
 		y := marginTop + bannerH + 18.0
@@ -847,7 +903,7 @@ func RenderRecordPDF(panelTitle, primaryColor string, res *Resource, record map[
 	startContinuationPage := func() (*pdfPage, float64) {
 		pg := doc.addPage()
 		pg.fillRect(marginL, marginTop, contentW, 3.0, accent)
-		pg.drawText(pdfTruncateText(fmt.Sprintf("%s \u2014 %s (continued)", panelTitle, heading), contentW-110, 10.5, true), marginL, marginTop+18, 10.5, true, pdfColorDarkSlate)
+		pg.drawText(pdfTruncateText(t.T("pdfContinued", "title", panelTitle, "heading", heading), contentW-110, 10.5, true), marginL, marginTop+18, 10.5, true, pdfColorDarkSlate)
 		pg.drawTextRight(timestampStr, marginL+contentW, marginTop+18, 8.0, false, pdfColorMutedSlate)
 		y := marginTop + 30.0
 		pg.strokeLine(marginL, y, marginL+contentW, y, 0.8, pdfColorLightSlate)
@@ -855,7 +911,7 @@ func RenderRecordPDF(panelTitle, primaryColor string, res *Resource, record map[
 	}
 
 	pg, y := startFirstPage()
-	entries := collectPDFRecordEntries(res, record)
+	entries := collectPDFRecordEntries(t, res, record)
 
 	for idx, entry := range entries {
 		wrapped := pdfWrapText(entry.value, valueColW-cellPadX*2, valueFontSz, false)
@@ -926,7 +982,7 @@ func RenderRecordPDF(panelTitle, primaryColor string, res *Resource, record map[
 	footerTextY := pdfPortraitH - marginBot + 10
 	for i, page := range doc.pages {
 		page.strokeLine(marginL, footerLineY, marginL+contentW, footerLineY, 0.5, pdfColorLightSlate)
-		footer := fmt.Sprintf("Generated by Asaka \u2022 Page %d / %d", i+1, totalPages)
+		footer := t.T("pdfFooter", "page", i+1, "pages", totalPages)
 		page.drawText(footer, marginL, footerTextY, 8.0, false, pdfColorMutedSlate)
 	}
 
@@ -1044,12 +1100,12 @@ func (p *Panel) handleExportPDF(r *web.Request, res *Resource) *web.Response {
 	} else if regFont, boldFont, hasFont, fErr := p.resolvePDFFonts(); fErr != nil {
 		return web.Fail(fErr)
 	} else if hasFont {
-		pdfBytes, err = RenderTablePDFWithFont(p.Title, p.PrimaryColor, res, rows, truncated, time.Now().UTC(), regFont, boldFont)
+		pdfBytes, err = renderTablePDFWithFont(p.pdfTranslator(r, true), p.Title, p.PrimaryColor, res, rows, truncated, time.Now().UTC(), regFont, boldFont)
 		if err != nil {
 			return web.Fail(err)
 		}
 	} else {
-		pdfBytes = RenderTablePDF(p.Title, p.PrimaryColor, res, rows, truncated, time.Now().UTC())
+		pdfBytes = renderTablePDF(p.pdfTranslator(r, false), p.Title, p.PrimaryColor, res, rows, truncated, time.Now().UTC())
 	}
 
 	filename := fmt.Sprintf("%s.pdf", sanitizeExportSlug(res.Slug))
@@ -1087,12 +1143,12 @@ func (p *Panel) handleRecordPDF(r *web.Request, res *Resource) *web.Response {
 	} else if regFont, boldFont, hasFont, fErr := p.resolvePDFFonts(); fErr != nil {
 		return web.Fail(fErr)
 	} else if hasFont {
-		pdfBytes, err = RenderRecordPDFWithFont(p.Title, p.PrimaryColor, res, record, time.Now().UTC(), regFont, boldFont)
+		pdfBytes, err = renderRecordPDFWithFont(p.pdfTranslator(r, true), p.Title, p.PrimaryColor, res, record, time.Now().UTC(), regFont, boldFont)
 		if err != nil {
 			return web.Fail(err)
 		}
 	} else {
-		pdfBytes = RenderRecordPDF(p.Title, p.PrimaryColor, res, record, time.Now().UTC())
+		pdfBytes = renderRecordPDF(p.pdfTranslator(r, false), p.Title, p.PrimaryColor, res, record, time.Now().UTC())
 	}
 
 	filename := fmt.Sprintf("%s-%v.pdf", sanitizeExportSlug(res.Slug), id)
@@ -1359,6 +1415,10 @@ func computeGoPDFColumnWidths(pdf *gopdf.GoPdf, regFamily, boldFamily string, co
 // RenderTablePDFWithFont renders a full UTF-8 multilingual (Japanese/CJK/Latin) A4 Landscape
 // table report PDF using the supplied TrueType font bytes (boldTTF is optional).
 func RenderTablePDFWithFont(panelTitle, primaryColor string, res *Resource, records []map[string]any, truncated bool, generatedAt time.Time, regularTTF, boldTTF []byte) ([]byte, error) {
+	return renderTablePDFWithFont(translator{}, panelTitle, primaryColor, res, records, truncated, generatedAt, regularTTF, boldTTF)
+}
+
+func renderTablePDFWithFont(t translator, panelTitle, primaryColor string, res *Resource, records []map[string]any, truncated bool, generatedAt time.Time, regularTTF, boldTTF []byte) ([]byte, error) {
 	if strings.TrimSpace(panelTitle) == "" {
 		panelTitle = "Asaka"
 	}
@@ -1369,6 +1429,7 @@ func RenderTablePDFWithFont(panelTitle, primaryColor string, res *Resource, reco
 	if label == "" {
 		label = res.Slug
 	}
+	label = t.L(label)
 
 	pdf, regFamily, boldFamily, err := newGoPDF(pdfLandscapeW, pdfLandscapeH, regularTTF, boldTTF)
 	if err != nil {
@@ -1389,16 +1450,16 @@ func RenderTablePDFWithFont(panelTitle, primaryColor string, res *Resource, reco
 	contentW := pdfLandscapeW - marginL - marginR
 	maxBodyY := pdfLandscapeH - marginBot - 18.0
 
-	cols := pdfVisibleColumns(res)
+	cols := pdfVisibleColumns(res, t)
 	colWidths := computeGoPDFColumnWidths(pdf, regFamily, boldFamily, cols, records, contentW)
 
-	timestampStr := "Generated " + generatedAt.UTC().Format("2006-01-02 15:04 UTC")
-	countStr := fmt.Sprintf("%s records", formatCommas(int64(len(records))))
+	timestampStr := t.T("pdfGenerated", "time", generatedAt.UTC().Format(t.T("pdfTimeLayout")))
+	countStr := t.T("pdfRecords", "count", formatCommas(int64(len(records))))
 	if len(records) == 1 {
-		countStr = "1 record"
+		countStr = t.T("pdfOneRecord")
 	}
 	if truncated {
-		countStr = fmt.Sprintf("Showing first %s records (truncated)", formatCommas(int64(len(records))))
+		countStr = t.T("pdfTruncated", "count", formatCommas(int64(len(records))))
 	}
 	titleStr := fmt.Sprintf("%s \u2014 %s", panelTitle, label)
 
@@ -1437,7 +1498,7 @@ func RenderTablePDFWithFont(panelTitle, primaryColor string, res *Resource, reco
 	if len(records) == 0 {
 		gopdfFillRect(pdf, marginL, y, contentW, 28, pdfColorZebra)
 		gopdfStrokeLine(pdf, marginL, y+28, marginL+contentW, y+28, 0.5, pdfColorDivider)
-		gopdfDrawTextCenter(pdf, regFamily, 9.5, pdfColorMutedSlate, marginL+contentW/2, y+9, "No records matched the current query.")
+		gopdfDrawTextCenter(pdf, regFamily, 9.5, pdfColorMutedSlate, marginL+contentW/2, y+9, t.T("pdfNoRecords"))
 	} else {
 		for rowIdx, row := range records {
 			if y+rowHeight > maxBodyY {
@@ -1474,7 +1535,7 @@ func RenderTablePDFWithFont(panelTitle, primaryColor string, res *Resource, reco
 	for pageNo := 1; pageNo <= totalPages; pageNo++ {
 		_ = pdf.SetPage(pageNo)
 		gopdfStrokeLine(pdf, marginL, footerLineY, marginL+contentW, footerLineY, 0.5, pdfColorLightSlate)
-		footer := fmt.Sprintf("Generated by Asaka \u2022 Page %d / %d", pageNo, totalPages)
+		footer := t.T("pdfFooter", "page", pageNo, "pages", totalPages)
 		gopdfDrawText(pdf, regFamily, 8.0, pdfColorMutedSlate, marginL, footerTextY, footer)
 	}
 
@@ -1484,6 +1545,10 @@ func RenderTablePDFWithFont(panelTitle, primaryColor string, res *Resource, reco
 // RenderRecordPDFWithFont renders a full UTF-8 multilingual (Japanese/CJK/Latin) A4 Portrait
 // single-record detail sheet PDF using the supplied TrueType font bytes (boldTTF is optional).
 func RenderRecordPDFWithFont(panelTitle, primaryColor string, res *Resource, record map[string]any, generatedAt time.Time, regularTTF, boldTTF []byte) ([]byte, error) {
+	return renderRecordPDFWithFont(translator{}, panelTitle, primaryColor, res, record, generatedAt, regularTTF, boldTTF)
+}
+
+func renderRecordPDFWithFont(t translator, panelTitle, primaryColor string, res *Resource, record map[string]any, generatedAt time.Time, regularTTF, boldTTF []byte) ([]byte, error) {
 	if strings.TrimSpace(panelTitle) == "" {
 		panelTitle = "Asaka"
 	}
@@ -1498,6 +1563,7 @@ func RenderRecordPDFWithFont(panelTitle, primaryColor string, res *Resource, rec
 	if singular == "" {
 		singular = res.Slug
 	}
+	singular = t.L(singular)
 
 	idStr := fmt.Sprint(record["id"])
 	if idStr == "" || idStr == "<nil>" {
@@ -1534,7 +1600,7 @@ func RenderRecordPDFWithFont(panelTitle, primaryColor string, res *Resource, rec
 	if sub := pdfRecordTitleSubtitle(res, record); sub != "" {
 		heading = fmt.Sprintf("%s #%s \u2014 %s", singular, idStr, sub)
 	}
-	timestampStr := generatedAt.UTC().Format("2006-01-02 15:04 UTC")
+	timestampStr := generatedAt.UTC().Format(t.T("pdfTimeLayout"))
 
 	startFirstPage := func() float64 {
 		pdf.AddPage()
@@ -1544,7 +1610,7 @@ func RenderRecordPDFWithFont(panelTitle, primaryColor string, res *Resource, rec
 
 		gopdfDrawText(pdf, boldFamily, 8.5, pdfColorSoftSlate, marginL+16, marginTop+13, strings.ToUpper(gopdfTruncateText(pdf, boldFamily, 8.5, contentW*0.65, panelTitle)))
 		gopdfDrawText(pdf, boldFamily, 14.5, pdfColorWhite, marginL+16, marginTop+30, gopdfTruncateText(pdf, boldFamily, 14.5, contentW-130, heading))
-		gopdfDrawTextRight(pdf, regFamily, 8.0, pdfColorSoftSlate, marginL+contentW-16, marginTop+18, "Generated")
+		gopdfDrawTextRight(pdf, regFamily, 8.0, pdfColorSoftSlate, marginL+contentW-16, marginTop+18, t.T("pdfGeneratedLabel"))
 		gopdfDrawTextRight(pdf, boldFamily, 8.5, pdfColorLightSlate, marginL+contentW-16, marginTop+31, timestampStr)
 
 		y := marginTop + bannerH + 18.0
@@ -1555,7 +1621,7 @@ func RenderRecordPDFWithFont(panelTitle, primaryColor string, res *Resource, rec
 	startContinuationPage := func() float64 {
 		pdf.AddPage()
 		gopdfFillRect(pdf, marginL, marginTop, contentW, 3.0, accent)
-		gopdfDrawText(pdf, boldFamily, 10.5, pdfColorDarkSlate, marginL, marginTop+9, gopdfTruncateText(pdf, boldFamily, 10.5, contentW-110, fmt.Sprintf("%s \u2014 %s (continued)", panelTitle, heading)))
+		gopdfDrawText(pdf, boldFamily, 10.5, pdfColorDarkSlate, marginL, marginTop+9, gopdfTruncateText(pdf, boldFamily, 10.5, contentW-110, t.T("pdfContinued", "title", panelTitle, "heading", heading)))
 		gopdfDrawTextRight(pdf, regFamily, 8.0, pdfColorMutedSlate, marginL+contentW, marginTop+10, timestampStr)
 		y := marginTop + 30.0
 		gopdfStrokeLine(pdf, marginL, y, marginL+contentW, y, 0.8, pdfColorLightSlate)
@@ -1563,7 +1629,7 @@ func RenderRecordPDFWithFont(panelTitle, primaryColor string, res *Resource, rec
 	}
 
 	y := startFirstPage()
-	entries := collectPDFRecordEntries(res, record)
+	entries := collectPDFRecordEntries(t, res, record)
 
 	for idx, entry := range entries {
 		wrapped := gopdfWrapText(pdf, regFamily, valueFontSz, valueColW-cellPadX*2, entry.value)
@@ -1629,7 +1695,7 @@ func RenderRecordPDFWithFont(panelTitle, primaryColor string, res *Resource, rec
 	for pageNo := 1; pageNo <= totalPages; pageNo++ {
 		_ = pdf.SetPage(pageNo)
 		gopdfStrokeLine(pdf, marginL, footerLineY, marginL+contentW, footerLineY, 0.5, pdfColorLightSlate)
-		footer := fmt.Sprintf("Generated by Asaka \u2022 Page %d / %d", pageNo, totalPages)
+		footer := t.T("pdfFooter", "page", pageNo, "pages", totalPages)
 		gopdfDrawText(pdf, regFamily, 8.0, pdfColorMutedSlate, marginL, footerTextY, footer)
 	}
 

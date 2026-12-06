@@ -197,8 +197,8 @@ func (res *Resource) bulkLabel(e *bulkEntry) string {
 	return "#" + fmt.Sprint(e.id())
 }
 
-func bulkLimitResponse(limit int) *web.Response {
-	msg := fmt.Sprintf("You can select up to %d rows at once.", limit)
+func bulkLimitResponse(t translator, limit int) *web.Response {
+	msg := t.T("bulkLimit", "limit", limit)
 	return web.JSON(map[string]any{"errors": map[string]string{"_form": msg}, "code": "bulk_limit", "limit": limit}).WithStatus(http.StatusUnprocessableEntity)
 }
 
@@ -250,7 +250,7 @@ func (p *Panel) bulkEntries(r *web.Request, res *Resource, action *Action, b bul
 	case "ids":
 		// Repeats do not count against the limit; only a body far beyond it is refused before it is read.
 		if len(rawIDs) > 10*limit+len(rawExcept) {
-			return nil, bulkLimitResponse(limit)
+			return nil, bulkLimitResponse(p.tr(r), limit)
 		}
 		for _, m := range rawIDs {
 			s := rawBulkID(m)
@@ -289,11 +289,11 @@ func (p *Panel) bulkEntries(r *web.Request, res *Resource, action *Action, b bul
 		return nil, nil
 	}
 	if len(entries) > limit {
-		return nil, bulkLimitResponse(limit)
+		return nil, bulkLimitResponse(p.tr(r), limit)
 	}
 	if sel := b.Selection; mode == "all" && sel != nil && sel.ExpectedMax != nil && len(entries) > *sel.ExpectedMax {
 		return nil, web.JSON(map[string]any{
-			"errors": map[string]string{"_form": "The list changed since you selected it; review and try again."},
+			"errors": map[string]string{"_form": p.tr(r).T("bulkListChanged")},
 			"code":   "list_changed",
 		}).WithStatus(http.StatusConflict)
 	}
@@ -518,27 +518,61 @@ func (b *bulkRun) counts() (done, rejected, failed, skipped int) {
 func (b *bulkRun) result() BulkResult {
 	out := BulkResult{Records: make([]BulkRecord, len(b.entries))}
 	for i, e := range b.entries {
-		out.Records[i] = BulkRecord{ID: e.id(), Label: b.res.bulkLabel(e), Status: e.status, Reason: e.reason, Code: e.code}
+		out.Records[i] = BulkRecord{ID: e.id(), Label: b.res.bulkLabel(e), Status: e.status, Reason: e.reasonIn(b.p.tr(b.r)), Code: e.code}
 	}
 	return out
 }
 
-func (b *bulkRun) summary() string {
-	done, rejected, failed, skipped := b.counts()
-	if b.blocked {
-		return fmt.Sprintf("%s: nothing was changed, %d refused, %d not run.", b.label, rejected, skipped)
+// labelIn is the name of the run in t's language: the label of the action, or "Delete".
+func (b *bulkRun) labelIn(t translator) string {
+	if b.kind == "delete" {
+		return t.T("bulkDelete")
 	}
-	parts := []string{fmt.Sprintf("%d done", done)}
+	return t.L(b.label)
+}
+
+// summary counts each kind of row, in the language of the request.
+func (b *bulkRun) summary() string { return b.summaryIn(b.p.tr(b.r)) }
+
+// summaryIn is summary in the language of t; the activity log uses English.
+func (b *bulkRun) summaryIn(t translator) string {
+	done, rejected, failed, skipped := b.counts()
+	label := b.labelIn(t)
+	if b.blocked {
+		return t.T("bulkNothingChanged", "label", label, "rejected", rejected, "skipped", skipped)
+	}
+	parts := []string{t.T("bulkDone", "count", done)}
 	if rejected > 0 {
-		parts = append(parts, fmt.Sprintf("%d refused", rejected))
+		parts = append(parts, t.T("bulkRefused", "count", rejected))
 	}
 	if failed > 0 {
-		parts = append(parts, fmt.Sprintf("%d failed", failed))
+		parts = append(parts, t.T("bulkFailed", "count", failed))
 	}
 	if skipped > 0 {
-		parts = append(parts, fmt.Sprintf("%d skipped", skipped))
+		parts = append(parts, t.T("bulkSkipped", "count", skipped))
 	}
-	return fmt.Sprintf("%s: %s.", b.label, strings.Join(parts, ", "))
+	return t.T("bulkSummary", "label", label, "parts", strings.Join(parts, t.T("listSeparator")))
+}
+
+// builtinReasons are the codes whose default reason Asaka writes; a reason that
+// the app wrote (Reject, an ability's Deny message) stays as it is.
+var builtinReasons = map[string]struct{ key, english string }{
+	"not_found":       {"reasonNotFound", reasonNotFound},
+	"forbidden":       {"reasonForbidden", reasonForbidden},
+	"blocked":         {"reasonBlocked", reasonBlocked},
+	"stopped":         {"reasonStopped", reasonStopped},
+	"failed":          {"reasonFailed", reasonFailed},
+	"refused":         {"reasonRefused", reasonRefused},
+	"cancelled":       {"reasonCancelled", reasonCancelled},
+	"already_deleted": {"reasonDeleted", reasonDeleted},
+}
+
+// reasonIn is the reason of e in t's language, with its code unchanged.
+func (e *bulkEntry) reasonIn(t translator) string {
+	if d, ok := builtinReasons[e.code]; ok && e.reason == d.english {
+		return t.T(d.key)
+	}
+	return e.reason
 }
 
 // finish tells the user what happened: a notification and the flash message
@@ -636,7 +670,7 @@ func (p *Panel) flashBulkResult(b *bulkRun) {
 		switch e.status {
 		case BulkRejected, BulkFailed:
 			if len(stored.Listed) < bulkListed {
-				stored.Listed = append(stored.Listed, bulkStoredEntry{ID: fmt.Sprint(e.id()), Label: b.res.bulkLabel(e), Status: e.status, Reason: e.reason, Code: e.code})
+				stored.Listed = append(stored.Listed, bulkStoredEntry{ID: fmt.Sprint(e.id()), Label: b.res.bulkLabel(e), Status: e.status, Reason: e.reasonIn(b.p.tr(b.r)), Code: e.code})
 			} else {
 				stored.More++
 			}
@@ -650,7 +684,7 @@ func (p *Panel) flashBulkResult(b *bulkRun) {
 		stored.Refused = refused
 	}
 	b.r.Session().Flash(bulkResultKey, map[string]any{
-		"token": bulkPut(b.r, stored), "request_id": b.requestID, "action": b.label, "kind": b.kind, "total": len(b.entries),
+		"token": bulkPut(b.r, stored), "request_id": b.requestID, "action": b.labelIn(b.p.tr(b.r)), "kind": b.kind, "total": len(b.entries),
 		"done": done, "rejected": rejected, "failed": failed, "skipped": skipped,
 		"blocked": b.blocked, "all_or_nothing": b.allOrNothing,
 	})
@@ -756,7 +790,7 @@ func (p *Panel) handleBulkDelete(r *web.Request, res *Resource) *web.Response {
 			return nil
 		})
 		if err != nil {
-			return modelFailure(err, false)
+			return modelFailure(p.tr(r), err, false)
 		}
 	} else {
 		if err := p.deleteRows(r, res, keys); err != nil {
@@ -770,7 +804,7 @@ func (p *Panel) handleBulkDelete(r *web.Request, res *Resource) *web.Response {
 			_ = res.Hooks.AfterDelete(r, hookID(key))
 		}
 	}
-	return run.finish(fmt.Sprintf("Deleted %d %s(s).", len(keys), res.SingularLabel))
+	return run.finish(p.tr(r).T("flashBulkDeleted", "count", len(keys), "label", p.tr(r).L(res.SingularLabel)))
 }
 
 // deleteRows deletes (or soft deletes) the rows of a Resource without a Model,
@@ -862,7 +896,7 @@ func (p *Panel) runBulkAction(r *web.Request, res *Resource, action *Action, ent
 		return run.finish("")
 	}
 
-	var msg string
+	var msg, logMsg string
 	if action.Each != nil {
 		stopped := false
 		for _, e := range entries {
@@ -902,7 +936,8 @@ func (p *Panel) runBulkAction(r *web.Request, res *Resource, action *Action, ent
 			return web.Fail(err)
 		}
 		if strings.TrimSpace(msg) == "" {
-			msg = fmt.Sprintf("Executed %s on %d %s(s).", action.Label, len(ids), res.SingularLabel)
+			logMsg = fmt.Sprintf("Executed %s on %d %s(s).", action.Label, len(ids), res.SingularLabel)
+			msg = p.tr(r).T("flashBulkExecuted", "action", p.tr(r).L(action.Label), "count", len(ids), "label", p.tr(r).L(res.SingularLabel))
 		}
 		run.markPendingDone()
 	}
@@ -911,11 +946,15 @@ func (p *Panel) runBulkAction(r *web.Request, res *Resource, action *Action, ent
 	if len(entries) == 1 {
 		recKey = entries[0].key
 	}
+	if logMsg == "" {
+		logMsg = msg
+	}
 	if action.Each != nil || msg == "" {
 		msg = run.summary()
+		logMsg = run.summaryIn(translator{})
 	}
 	if done, _, _, _ := run.counts(); done > 0 {
-		p.recordActivityKey(r, res.Slug, recKey, "action:"+action.Name, msg, nil)
+		p.recordActivityKey(r, res.Slug, recKey, "action:"+action.Name, logMsg, nil)
 	}
 	if action.Each != nil {
 		msg = ""
