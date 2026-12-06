@@ -1495,7 +1495,7 @@ function FileUploadField({
                     setDragActive(false);
                     void handleFiles(e.dataTransfer.files);
                 }}
-                role="button" tabIndex={0} aria-labelledby={`${labelId} ${id}-drop`}
+                role="button" tabIndex={0} aria-labelledby={`${labelId} ${id}-drop`} aria-describedby={`${id}-drop-description`}
                 onKeyDown={(e) => {
                     if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
                         e.preventDefault(); fileInputRef.current?.click();
@@ -1524,7 +1524,7 @@ function FileUploadField({
                 <p id={`${id}-drop`} className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                     {uploading ? t('uploading') : t('dropFiles')}
                 </p>
-                <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                <p id={`${id}-drop-description`} className="text-[11px] text-slate-400 dark:text-slate-500">
                     {field.accept ? t('uploadAccepted', { accept: field.accept }) : t('uploadDefaultTypes')}
                     {field.max_size_kb ? ` · ${t('uploadMax', { mb: Math.round(field.max_size_kb / 1024) })}` : ''}
                 </p>

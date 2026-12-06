@@ -211,7 +211,7 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                 </div>
 
                 {/* Results Body */}
-                <div id={resultsId} role="listbox" aria-label={t('globalSearch')} className="flex-1 overflow-y-auto p-2">
+                <div className="flex-1 overflow-y-auto p-2">
                     {query.trim() === '' ? (
                         <div className="px-4 py-10 text-center text-xs text-slate-400">{t('searchHint')}</div>
                     ) : loading && groups.length === 0 ? (
@@ -219,10 +219,10 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                     ) : groups.length === 0 ? (
                         <div className="px-4 py-10 text-center text-xs text-slate-400">{t('searchEmpty')}</div>
                     ) : (
-                        <div className="space-y-3 p-1">
+                        <div id={resultsId} role="listbox" aria-label={t('globalSearch')} className="space-y-3 p-1">
                             {groups.map((group) => (
-                                <div key={group.slug}>
-                                    <div className="mb-1 flex items-center justify-between px-2.5 py-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+                                <div key={group.slug} role="group" aria-labelledby={`${resultsId}-${group.slug}-label`}>
+                                    <div id={`${resultsId}-${group.slug}-label`} className="mb-1 flex items-center justify-between px-2.5 py-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
                                         <span className="inline-flex items-center gap-1.5">
                                             <GroupIcon name={group.icon} />
                                             {tLabel(group.label)}
