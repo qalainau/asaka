@@ -47,9 +47,10 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
     const [groups, setGroups] = useState<SearchGroup[]>([]);
     const [serverMs, setServerMs] = useState<number | null>(null);
     const [loading, setLoading] = useState(false);
-    const [activeIdx, setActiveIdx] = useState(-1);
+    const [activeIdx, setActiveIdx] = useState(0);
     const inputRef = useRef<HTMLInputElement | null>(null);
     const reqSeq = useRef(0);
+    const keyboardMove = useRef(false);
 
     // Global Cmd+K / Ctrl+K shortcut
     useEffect(() => {
@@ -70,7 +71,7 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
     // Reset the active result when opened
     useEffect(() => {
         if (open) {
-            setActiveIdx(-1);
+            setActiveIdx(0);
         }
     }, [open]);
 
@@ -82,7 +83,7 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
             setGroups([]);
             setServerMs(null);
             setLoading(false);
-            setActiveIdx(-1);
+            setActiveIdx(0);
             return;
         }
 
@@ -96,7 +97,7 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                 if (reqSeq.current !== seq) return;
                 setGroups(data.groups ?? []);
                 setServerMs(typeof data.server_ms === 'number' ? data.server_ms : 0);
-                setActiveIdx(-1);
+                setActiveIdx(0);
             } catch {
                 if (reqSeq.current === seq) {
                     setGroups([]);
@@ -122,7 +123,8 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
     }, [groups]);
 
     useEffect(() => {
-        if (open) document.getElementById(`${resultsId}-${activeIdx}`)?.scrollIntoView({ block: 'nearest' });
+        if (open && keyboardMove.current) document.getElementById(`${resultsId}-${activeIdx}`)?.scrollIntoView({ block: 'nearest' });
+        keyboardMove.current = false;
     }, [open, activeIdx, groups, resultsId]);
 
     function navigateTo(item: SearchItem) {
@@ -134,11 +136,13 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
     function handleInputKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
         if (e.key === 'ArrowDown') {
             e.preventDefault();
+            keyboardMove.current = true;
             if (flatItems.length > 0) {
                 setActiveIdx((prev) => (prev + 1) % flatItems.length);
             }
         } else if (e.key === 'ArrowUp') {
             e.preventDefault();
+            keyboardMove.current = true;
             if (flatItems.length > 0) {
                 setActiveIdx((prev) => (prev < 0 ? flatItems.length - 1 : (prev - 1 + flatItems.length) % flatItems.length));
             }
@@ -171,6 +175,8 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                     <Search className="h-4 w-4 shrink-0 text-slate-400" />
                     <input
                         ref={inputRef}
+                        role="combobox" aria-expanded={true} aria-autocomplete="list"
+                        aria-activedescendant={flatItems[activeIdx] ? `${resultsId}-${activeIdx}` : undefined}
                         aria-controls={resultsId} aria-label={t('globalSearch')}
                         type="text"
                         value={query}
@@ -205,7 +211,7 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                 </div>
 
                 {/* Results Body */}
-                <div id={resultsId} role="group" aria-label={t('globalSearch')} className="flex-1 overflow-y-auto p-2">
+                <div id={resultsId} role="listbox" aria-label={t('globalSearch')} className="flex-1 overflow-y-auto p-2">
                     {query.trim() === '' ? (
                         <div className="px-4 py-10 text-center text-xs text-slate-400">{t('searchHint')}</div>
                     ) : loading && groups.length === 0 ? (
@@ -230,9 +236,9 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                                             return (
                                                 <button
                                                     key={`${group.slug}-${item.id}`}
-                                                    id={`${resultsId}-${idx}`} aria-pressed={isSelected}
+                                                    id={`${resultsId}-${idx}`} role="option" aria-selected={isSelected} tabIndex={-1}
                                                     type="button"
-                                                    onMouseEnter={() => setActiveIdx(idx)}
+                                                    onMouseEnter={() => { keyboardMove.current = false; setActiveIdx(idx); }}
                                                     onClick={() => navigateTo(item)}
                                                     className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-start transition ${
                                                         isSelected

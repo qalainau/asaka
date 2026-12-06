@@ -11,7 +11,7 @@ All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in
 
 ### Changed
 
-- Rebuilt the embedded UI bundle with the updated keyboard and focus behavior; copied pages need re-copying with `asaka install` to pick up these changes.
+- Rebuilt the embedded UI bundle with the updated keyboard and focus behavior; copied pages need re-copying with `asaka install --force` to pick up these changes. This overwrites local edits; back them up and reapply them afterward. A partial re-copy under `resources/js/` must include `components/ActionModal.tsx`, `components/AdminLayout.tsx`, `components/GlobalSearchModal.tsx`, `components/InfolistRenderer.tsx`, `components/NotificationCenter.tsx`, `components/QueryBuilderBar.tsx`, `components/RelationManagerPanel.tsx`, `components/SchemaRenderer.tsx`, `pages/Admin/ResourceIndex.tsx`, `pages/Admin/Auth/AccountForm.tsx`, `pages/Admin/Dashboard.tsx`, `pages/Admin/ResourceEdit.tsx`, `pages/Admin/ResourceView.tsx`, `lib/i18n.ts`, and the new `lib/useDialogFocus.ts`, including both library files.
 
 ## [v0.28.0] - 2026-12-06
 

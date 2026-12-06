@@ -597,6 +597,7 @@ export default function ResourceIndex({
     const [dragOverId, setDragOverId] = useState<RecordKey | null>(null);
     const [openActionGroup, setOpenActionGroup] = useState<string | null>(null);
     const columnsFocusRef = usePopoverFocus(columnsMenuOpen, () => setColumnsMenuOpen(false));
+    const actionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
     const actionMenuRef = usePopoverFocus(openActionGroup, () => setOpenActionGroup(null));
     const [layout, setLayout] = useState<'table' | 'grid'>(() =>
         schema.table_layout === 'grid' ? 'grid' : 'table',
@@ -1489,7 +1490,11 @@ export default function ResourceIndex({
                             <div key={groupName} className="relative" data-action-group-menu>
                                 <button
                                     type="button"
-                                    onClick={() => setOpenActionGroup(isOpen ? null : menuKey)}
+                                    aria-expanded={isOpen}
+                                    onClick={(e) => {
+                                        actionMenuTriggerRef.current = e.currentTarget;
+                                        setOpenActionGroup(isOpen ? null : menuKey);
+                                    }}
                                     title={tLabel(groupName)}
                                     className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                                 >
@@ -1506,7 +1511,8 @@ export default function ResourceIndex({
                                                     type="button"
                                                     disabled={rm?.disabled}
                                                     onClick={() => {
-                                                        if (!(act.form?.length || act.modal_heading || act.slide_over)) setOpenActionGroup(null);
+                                                        setOpenActionGroup(null);
+                                                        actionMenuTriggerRef.current?.focus();
                                                         handleCustomAction(
                                                             rm?.url ? { ...act, url: rm.url } : act,
                                                             rowSelection(id),
@@ -1681,7 +1687,10 @@ export default function ResourceIndex({
                 <button
                     type="button"
                     aria-expanded={isOpen}
-                    onClick={() => setOpenActionGroup(isOpen ? null : menuKey)}
+                    onClick={(e) => {
+                        actionMenuTriggerRef.current = e.currentTarget;
+                        setOpenActionGroup(isOpen ? null : menuKey);
+                    }}
                     className={HEADER_BTN}
                 >
                     <Icon className="h-3.5 w-3.5" />
@@ -1710,7 +1719,8 @@ export default function ResourceIndex({
                                     key={item.key}
                                     type="button"
                                     onClick={() => {
-                                        if (!item.opensDialog) setOpenActionGroup(null);
+                                        setOpenActionGroup(null);
+                                        actionMenuTriggerRef.current?.focus();
                                         item.onSelect?.();
                                     }}
                                     className={itemClass}
@@ -1889,14 +1899,14 @@ export default function ResourceIndex({
 
                         {/* List Page Tabs */}
                         {schema.tabs && schema.tabs.length > 0 && (
-                            <div role="tablist" className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2 dark:border-slate-800">
+                            <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2 dark:border-slate-800">
                                 {schema.tabs.map((tab) => {
                                     const isActive = (query.tab || '') === tab.key;
                                     return (
                                         <button
                                             key={tab.key}
                                             type="button"
-                                            role="tab" aria-selected={isActive}
+                                            aria-current={isActive ? 'page' : undefined}
                                             onClick={() => visitWithParams({ tab: tab.key, page: 1 })}
                                             className={`focus-visible:ring-2 focus-visible:ring-cyan-500 inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                                                 isActive
@@ -2309,16 +2319,8 @@ export default function ResourceIndex({
                                             return (
                                                 <div
                                                     key={id}
-                                                    role={permissions.update ? 'group' : undefined}
-                                                    tabIndex={permissions.update ? 0 : undefined}
-                                                    onKeyDown={(e) => {
-                                                        if (permissions.update && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                                                            e.preventDefault(); openEdit(row);
-                                                        }
-                                                    }}
-                                                    onClick={permissions.update ? () => openEdit(row) : undefined}
                                                     className={`focus-visible:ring-2 focus-visible:ring-cyan-500 flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-cyan-400/70 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900/70 dark:hover:border-cyan-600/60 ${
-                                                        permissions.update ? 'cursor-pointer' : ''
+                                                        permissions.update ? 'relative' : ''
                                                     }`}
                                                 >
                                                     <div>
@@ -2330,13 +2332,18 @@ export default function ResourceIndex({
                                                                             {tLabel(primaryCol.label)}
                                                                         </div>
                                                                         <div className="mt-0.5 truncate text-sm font-bold text-slate-900 dark:text-slate-100">
-                                                                            {renderGridCardValue(row, primaryCol)}
+                                                                            {permissions.update ? (
+                                                                                <button type="button" onClick={() => openEdit(row)} className="text-start after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-cyan-500">
+                                                                                    <span className="sr-only">{t('edit')} #{id}: </span>
+                                                                                    {renderGridCardValue(row, primaryCol)}
+                                                                                </button>
+                                                                            ) : renderGridCardValue(row, primaryCol)}
                                                                         </div>
                                                                     </>
                                                                 )}
                                                             </div>
                                                             {hasCheckboxes && (
-                                                                <div onClick={(e) => e.stopPropagation()}>
+                                                                <div className="relative z-10" onClick={(e) => e.stopPropagation()}>
                                                                     <input
                                                                         type="checkbox"
                                                                         aria-label={t('selectRow', { id })}
@@ -2366,7 +2373,7 @@ export default function ResourceIndex({
                                                     {(permissions.update || permissions.delete || schema.has_view_page) && (
                                                         <div
                                                             onClick={(e) => e.stopPropagation()}
-                                                            className="mt-4 flex items-center justify-end border-t border-slate-100 pt-3 dark:border-slate-800"
+                                                            className="relative z-10 mt-4 flex items-center justify-end border-t border-slate-100 pt-3 dark:border-slate-800"
                                                         >
                                                             {renderRowActionControls(row, id)}
                                                         </div>
@@ -2671,7 +2678,7 @@ export default function ResourceIndex({
                                                                 return (
                                                                     <td
                                                                         key={col.name}
-                                                                        role="cell" tabIndex={canInlineEdit && !isEditingThis ? 0 : undefined}
+                                                                        role="cell" tabIndex={canInlineEdit ? (isEditingThis ? -1 : 0) : undefined}
                                                                         onKeyDown={(e) => {
                                                                             if (canInlineEdit && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
                                                                                 e.preventDefault(); e.currentTarget.click();
@@ -2726,10 +2733,11 @@ export default function ResourceIndex({
                                                                                 onKeyDown={(e) => {
                                                                                     if (e.key === 'Enter') {
                                                                                         e.preventDefault();
-                                                                                        void commitInlineEdit();
+                                                                                        e.currentTarget.closest('td')?.focus();
                                                                                     } else if (e.key === 'Escape') {
                                                                                         e.preventDefault();
                                                                                         cancelInlineRef.current = true;
+                                                                                        e.currentTarget.closest('td')?.focus();
                                                                                         setEditingCell(null);
                                                                                     }
                                                                                 }}
@@ -2753,7 +2761,7 @@ export default function ResourceIndex({
                                                             return (
                                                                 <td
                                                                     key={col.name}
-                                                                    role="cell" tabIndex={canInlineEditText && !isEditingThis ? 0 : undefined}
+                                                                    role="cell" tabIndex={canInlineEditText ? (isEditingThis ? -1 : 0) : undefined}
                                                                         onKeyDown={(e) => {
                                                                             if (canInlineEditText && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
                                                                                 e.preventDefault(); e.currentTarget.click();
@@ -2817,10 +2825,11 @@ export default function ResourceIndex({
                                                                             onKeyDown={(e) => {
                                                                                 if (e.key === 'Enter') {
                                                                                     e.preventDefault();
-                                                                                    void commitInlineEdit();
+                                                                                    e.currentTarget.closest('td')?.focus();
                                                                                 } else if (e.key === 'Escape') {
                                                                                     e.preventDefault();
                                                                                     cancelInlineRef.current = true;
+                                                                                    e.currentTarget.closest('td')?.focus();
                                                                                     setEditingCell(null);
                                                                                 }
                                                                             }}
@@ -2863,6 +2872,7 @@ export default function ResourceIndex({
                                                     return (
                                                         <Fragment key={`group-${grp.key}`}>
                                                             <tr
+                                                                onClick={() => setCollapsedGroups((prev) => ({ ...prev, [grp.key]: !prev[grp.key] }))}
                                                                 className="cursor-pointer bg-slate-50/90 transition hover:bg-slate-100/80 dark:bg-slate-800/60 dark:hover:bg-slate-800"
                                                             >
                                                                 <td
@@ -2871,7 +2881,7 @@ export default function ResourceIndex({
                                                                 >
                                                                     <button
                                                                         type="button" aria-expanded={!isCollapsed}
-                                                                        onClick={() => setCollapsedGroups((prev) => ({ ...prev, [grp.key]: !prev[grp.key] }))}
+                                                                        onClick={(e) => { e.stopPropagation(); setCollapsedGroups((prev) => ({ ...prev, [grp.key]: !prev[grp.key] })); }}
                                                                         className="flex w-full items-center gap-2 text-start focus-visible:ring-2 focus-visible:ring-cyan-500"
                                                                     >
                                                                         {isCollapsed ? (
@@ -3124,10 +3134,10 @@ export default function ResourceIndex({
                         </div>
 
                         {editingId !== null && (schema.relations?.length ?? 0) > 0 && (
-                            <div role="tablist" className="flex items-center gap-1 border-b border-slate-200 bg-slate-50/70 px-6 pt-2 dark:border-slate-800 dark:bg-slate-900/50">
+                            <div className="flex items-center gap-1 border-b border-slate-200 bg-slate-50/70 px-6 pt-2 dark:border-slate-800 dark:bg-slate-900/50">
                                 <button
                                     type="button"
-                                    role="tab" aria-selected={activeTab === 'details'}
+                                    aria-pressed={activeTab === 'details'}
                                     onClick={() => setActiveTab('details')}
                                     className={`focus-visible:ring-2 focus-visible:ring-cyan-500 border-b-2 px-3.5 py-2 text-xs font-semibold transition ${
                                         activeTab === 'details'
@@ -3144,7 +3154,7 @@ export default function ResourceIndex({
                                         <button
                                             key={rel.slug}
                                             type="button"
-                                            role="tab" aria-selected={isActive}
+                                            aria-pressed={isActive}
                                             onClick={() => {
                                                 setActiveTab(rel.slug);
                                                 if (editingId !== null) {

@@ -1,7 +1,6 @@
 import { Check, ListFilter, Plus, RotateCcw, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
-import { usePopoverFocus } from '@/lib/useDialogFocus';
 import { useI18n } from '@/lib/i18n';
 
 export type QueryConstraint = {
@@ -160,7 +159,6 @@ export default function QueryBuilderBar({
     onClose,
 }: QueryBuilderBarProps) {
     const { t, tLabel } = useI18n();
-    const panelRef = usePopoverFocus(open, () => onClose?.());
     const [combinator, setCombinator] = useState<'and' | 'or'>(() => parseQueryBuilderValue(value).combinator);
     const [rules, setRules] = useState<QueryRule[]>(() => parseQueryBuilderValue(value).rules);
 
@@ -255,7 +253,7 @@ export default function QueryBuilderBar({
     }
 
     return (
-        <div ref={panelRef} className="border-b border-slate-200 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-800/40">
+        <div className="border-b border-slate-200 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-800/40">
             <div className="space-y-2.5">
                 {/* Header row: Combinator toggle + Close */}
                 <div className="flex flex-wrap items-center justify-between gap-2">

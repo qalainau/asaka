@@ -272,12 +272,12 @@ function TabsNode({ node, record }: { node: InfolistNode; record: Record<string,
 
     return (
         <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-            <div role="tablist" className="flex gap-1 border-b border-slate-200 px-3 pt-2 dark:border-slate-800">
+            <div className="flex gap-1 border-b border-slate-200 px-3 pt-2 dark:border-slate-800">
                 {tabs.map((tab, i) => (
                     <button
                         key={i}
                         type="button"
-                        role="tab" aria-selected={i === active}
+                        aria-pressed={i === active}
                         onClick={() => setActive(i)}
                         className={`focus-visible:ring-2 focus-visible:ring-cyan-500 border-b-2 px-3 py-2 text-xs font-semibold transition ${
                             i === active
@@ -306,23 +306,21 @@ function SectionNode({ node, record }: { node: InfolistNode; record: Record<stri
         <div className="rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
             {(node.label || node.description) && (
                 <div
-                    role={node.collapsible ? 'button' : undefined}
-                    tabIndex={node.collapsible ? 0 : undefined}
-                    aria-expanded={node.collapsible ? !collapsed : undefined}
-                    onKeyDown={(e) => {
-                        if (node.collapsible && (e.key === 'Enter' || e.key === ' ')) {
-                            e.preventDefault(); setCollapsed((c) => !c);
-                        }
-                    }}
                     onClick={() => node.collapsible && setCollapsed((c) => !c)}
                     className={`focus-visible:ring-2 focus-visible:ring-cyan-500 flex items-center justify-between border-b border-slate-100 px-5 py-3.5 dark:border-slate-800 ${
                         node.collapsible ? 'cursor-pointer select-none' : ''
                     }`}
                 >
                     <div>
-                        {node.label && (
+                        {(node.label || node.collapsible) && (
                             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                                <bdi>{tLabel(node.label)}</bdi>
+                                {node.collapsible ? (
+                                    <button type="button" aria-expanded={!collapsed}
+                                        onClick={(e) => { e.stopPropagation(); setCollapsed((c) => !c); }}
+                                        className="text-start focus-visible:ring-2 focus-visible:ring-cyan-500">
+                                        <bdi>{tLabel(node.label || node.description || '')}</bdi>
+                                    </button>
+                                ) : <bdi>{tLabel(node.label || '')}</bdi>}
                             </h3>
                         )}
                         {node.description && (

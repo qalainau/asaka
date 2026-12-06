@@ -562,12 +562,12 @@ export default function ResourceEdit({
                 {relations.length > 0 && (
                     <div className="space-y-3">
                         {relations.length > 1 && (
-                            <div role="tablist" className="flex gap-2 border-b border-slate-200 dark:border-slate-800">
+                            <div className="flex gap-2 border-b border-slate-200 dark:border-slate-800">
                                 {relations.map((rel, idx) => (
                                     <button
                                         key={rel.slug}
                                         type="button"
-                                        role="tab" aria-selected={idx === activeRelIdx}
+                                        aria-pressed={idx === activeRelIdx}
                                         onClick={() => setActiveRelIdx(idx)}
                                         className={`focus-visible:ring-2 focus-visible:ring-cyan-500 border-b-2 px-3 py-2 text-xs font-semibold ${
                                             idx === activeRelIdx
