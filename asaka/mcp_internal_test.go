@@ -15,7 +15,7 @@ import (
 )
 
 func TestMCPConcurrentToolState(t *testing.T) {
-	c := laraveltest.New(t, laravel.Options{})
+	c := laraveltest.New(t, laravel.Options{}, laraveltest.Env(map[string]string{"DATABASE_URL": ""}))
 	shared := &apiRequestState{rows: map[string]apiRowValues{}}
 	ctx, cancel := context.WithTimeout(context.WithValue(c.Context(), apiRequestKey{}, shared), 10*time.Second)
 	defer cancel()
