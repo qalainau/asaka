@@ -763,11 +763,22 @@ func (p *Panel) navigation(ctx context.Context) []NavItem {
 	items := make([]NavItem, 0, len(p.Resources)+len(p.Pages))
 	conn := db.From(ctx)
 	counts := make([]int64, len(p.Resources))
-	if conn != nil && len(p.Resources) > 0 {
+	// A Resource the user may not view is not in the menu, and its rows are not counted.
+	viewable := make([]bool, len(p.Resources))
+	anyViewable := false
+	req, _ := ctx.(*web.Request)
+	for i, res := range p.Resources {
+		viewable[i] = req == nil || res.Policy.AllowsView(req)
+		anyViewable = anyViewable || viewable[i]
+	}
+	if conn != nil && anyViewable {
 		subqueries := make([]string, 0, len(p.Resources))
 		args := make([]any, 0, len(p.Resources))
 		argIdx := 1
 		for i, res := range p.Resources {
+			if !viewable[i] {
+				continue
+			}
 			whereParts := []string{"1=1"}
 			if res.SoftDeletes {
 				whereParts = append(whereParts, `"deleted_at" IS NULL`)
@@ -794,6 +805,9 @@ func (p *Panel) navigation(ctx context.Context) []NavItem {
 		}
 	}
 	for i, res := range p.Resources {
+		if !viewable[i] {
+			continue
+		}
 		var badge, badgeColor string
 		if res.NavigationBadge != nil {
 			badge, badgeColor = res.NavigationBadge(ctx)

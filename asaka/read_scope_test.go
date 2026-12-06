@@ -995,3 +995,27 @@ func TestOptionsWithTheSameLabelAreOrderedByID(t *testing.T) {
 		t.Errorf("the options of the create page = %v, want %v", got, want)
 	}
 }
+
+// The navigation leaves out a Resource that ViewAny refuses, with its count, so the menu does not tell how many rows it holds.
+func TestNavigationLeavesOutAResourceTheUserMayNotView(t *testing.T) {
+	e := rsSetup(t)
+	rsSeed(t, e)
+
+	slugs := func(u *RsUser) map[string]bool {
+		props := rsPage(t, e.as(u).Get("/admin/rs-docs").AssertOK())
+		nav, _ := props["navigation"].([]any)
+		out := map[string]bool{}
+		for _, item := range nav {
+			if s, ok := item.(map[string]any)["slug"].(string); ok {
+				out[s] = true
+			}
+		}
+		return out
+	}
+	if got := slugs(&RsUser{ID: 1, Banned: true}); got["rs-gated"] || !got["rs-docs"] {
+		t.Errorf("navigation of a refused user = %v, want rs-docs and no rs-gated", got)
+	}
+	if got := slugs(&RsUser{ID: 1}); !got["rs-gated"] {
+		t.Errorf("navigation of an allowed user = %v, want rs-gated", got)
+	}
+}

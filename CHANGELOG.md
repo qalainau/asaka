@@ -16,6 +16,7 @@ Who may read which rows and fields is now decided once and followed by every way
 - **Cmd+K** leaves out rows that `View` (`CanViewRecord`) refuses, `auth.DenyAsNotFound()` included.
 - **Cmd+K does not ask the search engine** for a Resource when the user may not see a field that the engine indexes as text (it searches the visible columns instead), so the engine cannot tell whether a hidden field holds a word.
 - **The `belongs_to_many` relation list** applies the target's tenant, scope and soft delete.
+- **The menu leaves out a Resource the user may not view** (`ViewAny` / `CanView`, roles included), and does not count its rows: it listed every Resource with its row count.
 - **A header action that its `Authorize` refuses** is left off the page, as a refused row or bulk action already was (it was shown and then refused with `403`).
 - **The tenant column of a new row is the request's tenant.** A create (form, relation tab, create-option, CSV import of every kind) took a submitted value for the tenant column before the resolved tenant, so a form or file that carried it could create a row in another tenant. The resolved tenant now always wins (except for `asaka.AllTenants`), and an update ignores a submitted tenant column (an inline edit of it is a `422`).
 - **Create-option** follows the field rules of the Resource that owns the option's table (hidden fields dropped, not-editable ones a `422`). Reorder is a `403` when the reorder column is not editable for the user.
