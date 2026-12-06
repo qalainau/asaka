@@ -457,13 +457,23 @@ func pdfMoney(currency string, n int64) string {
 
 // pdfTranslator is the translator of a report. The built-in PDF fonts hold no
 // Japanese or Arabic, so without a font of the app (WithPDFFont) such a report
-// keeps its fixed texts in English instead of printing question marks.
+// keeps its fixed texts in English instead of printing question marks. The PDF
+// writer does no shaping and no bidi, so a right-to-left language keeps them in
+// English even with a font: its letters would come out unjoined and reversed.
 func (p *Panel) pdfTranslator(r *web.Request, hasFont bool) translator {
 	t := p.tr(r)
-	if !hasFont && !pdfLatinLocale(t.loc) {
+	if pdfRTLLocale(t.loc) || (!hasFont && !pdfLatinLocale(t.loc)) {
 		return translator{p: p, loc: "en"}
 	}
 	return t
+}
+
+func pdfRTLLocale(loc string) bool {
+	switch strings.SplitN(loc, "-", 2)[0] {
+	case "ar", "he", "fa", "ur":
+		return true
+	}
+	return false
 }
 
 func pdfLatinLocale(loc string) bool {

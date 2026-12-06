@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 
-import { useI18n } from '@/lib/i18n';
+import { isRTLLocale, useI18n } from '@/lib/i18n';
 
 // Intl locale of a page language. English keeps en-US so the output of an
 // English page does not change; any other language is passed to Intl as is.
@@ -108,17 +108,31 @@ export function makeFormatter(lang: string): Formatter {
         }
     };
 
+    // A right-to-left language writes "US$" or "$US" for the dollar, and the bidi
+    // algorithm turns that around a number; there the narrow symbol of English is used.
+    const rtl = isRTLLocale(lang);
     const money: Formatter['money'] = (value, currency = 'USD') => {
         const n = toNumber(value);
         if (n === null) return original(value);
         try {
-            const digits = new Intl.NumberFormat(locale, { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
-            return new Intl.NumberFormat(locale, {
+            const digits = new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol' }).resolvedOptions().maximumFractionDigits ?? 2;
+            const nf = new Intl.NumberFormat(locale, {
                 style: 'currency',
                 currency,
+                // "$" rather than "US$", whatever the language puts around it.
+                currencyDisplay: 'narrowSymbol',
                 minimumFractionDigits: Number.isInteger(n) ? 0 : digits,
                 maximumFractionDigits: digits,
-            }).format(n);
+            });
+            if (!rtl) return nf.format(n);
+            const symbol = new Intl.NumberFormat('en-US', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
+                .formatToParts(0)
+                .find((part) => part.type === 'currency')?.value;
+            if (!symbol) return nf.format(n);
+            return nf
+                .formatToParts(n)
+                .map((part) => (part.type === 'currency' ? symbol : part.value))
+                .join('');
         } catch {
             return `${currency} ${number(n)}`;
         }

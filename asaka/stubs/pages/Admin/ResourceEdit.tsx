@@ -38,6 +38,16 @@ function sameValue(a: unknown, b: unknown): boolean {
     return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
+// adoptSaved puts what the server stored into the form, but only in a field that still holds
+// what was sent: a character typed while the save was in flight is not overwritten.
+function adoptSaved(data: Record<string, unknown>, saved: Record<string, unknown>, sent: Record<string, unknown>): Record<string, unknown> {
+    const next = { ...data };
+    for (const [name, value] of Object.entries(saved)) {
+        if (!(name in sent) || sameValue(data[name], sent[name])) next[name] = value;
+    }
+    return next;
+}
+
 function showValue(value: unknown, empty: string): string {
     if (value === null || value === undefined || value === '') return empty;
     return typeof value === 'object' ? JSON.stringify(value) : String(value);
@@ -256,23 +266,35 @@ export default function ResourceEdit({
                 record?: Record<string, unknown> | null;
                 out_of_scope?: boolean;
             };
+            const saved = body.values ?? {};
+            // What the inputs hold now, not when the save started: the user may have typed meanwhile.
+            const now = form.current;
             if (body.out_of_scope) {
-                // The row was saved and left the user's list; the server flashed the message for the list.
-                leave();
-                router.visit(`${panel.prefix}/${resource.slug}`);
+                // The row was saved and left the user's list. Input in the other sections is not thrown
+                // away unless the user agrees: otherwise the page stays, with this section saved.
+                const othersEdited = Object.keys(now.formData).some(
+                    (name) => !names.includes(name) && !sameValue(now.formData[name], now.original[name]),
+                );
+                if (!othersEdited || window.confirm(t('sectionSavedOutOfScopeConfirm'))) {
+                    // The server flashed the message for the list.
+                    leave();
+                    router.visit(`${panel.prefix}/${resource.slug}`);
+                    return;
+                }
+                setOriginal({ ...now.original, ...saved });
+                setFormData(adoptSaved(now.formData, saved, values));
+                setSectionToast(t('sectionSavedOutOfScope'));
                 return;
             }
-            const saved = body.values ?? {};
             const current = body.record ?? {};
             const mine = new Set(names);
             // A field outside the section is replaced by what is stored now unless the user edited it.
             // If the user edited one whose stored value changed too, the old version stays, so that the
             // next full save is refused (409) and shows both, instead of writing old values back.
             let clash = false;
-            // What the inputs hold now, not when the save started: the user may have typed meanwhile.
-            const now = form.current;
             const nextOriginal: Record<string, unknown> = { ...now.original, ...saved };
-            const nextData: Record<string, unknown> = { ...now.formData, ...saved };
+            // A field of the section that the user typed in while the save was out keeps what they typed.
+            const nextData: Record<string, unknown> = adoptSaved(now.formData, saved, values);
             for (const [name, value] of Object.entries(current)) {
                 if (mine.has(name)) continue;
                 const edited = !sameValue(now.formData[name], now.original[name]);

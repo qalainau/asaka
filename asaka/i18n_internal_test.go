@@ -201,6 +201,13 @@ func TestPDFTextsFollowTheLanguage(t *testing.T) {
 	if got := p.pdfTranslator(i18nRequest(""), true).loc; got != "ja" {
 		t.Errorf("font: %q, want ja", got)
 	}
+	// gopdf does no shaping and no bidi, so a right-to-left report keeps its fixed texts in English even with a font.
+	for _, loc := range []string{"ar", "he", "fa", "ur", "ar-EG"} {
+		rtl := New("Admin", "/admin").WithLocale(loc)
+		if got := rtl.pdfTranslator(i18nRequest(""), true).loc; got != "en" {
+			t.Errorf("%s with a font: %q, want en", loc, got)
+		}
+	}
 
 	// The report is written with the translator it is given: the panel's
 	// override (here in Latin letters, which the built-in font can print) is in the file.
@@ -220,5 +227,32 @@ func TestPDFTextsFollowTheLanguage(t *testing.T) {
 	// The exported functions keep writing English.
 	if en := string(RenderTablePDF("Admin", "cyan", res, nil, false, d)); !strings.Contains(en, "Page 1 / 1") || !strings.Contains(en, "No records matched") {
 		t.Errorf("RenderTablePDF is no longer English")
+	}
+}
+
+// A language with a region falls back to its base language before English.
+func TestTranslatorFallsBackToTheBaseLanguage(t *testing.T) {
+	p := New("Admin", "/admin")
+	if got, want := (translator{p: p, loc: "ja-JP"}).T("pdfYes"), serverMessages["ja"]["pdfYes"]; got != want || got == serverMessages["en"]["pdfYes"] {
+		t.Errorf("ja-JP: %q, want the Japanese %q", got, want)
+	}
+	if got, want := (translator{loc: "ar-EG"}).T("pdfYes"), serverMessages["ar"]["pdfYes"]; got != want {
+		t.Errorf("ar-EG without a panel: %q, want %q", got, want)
+	}
+	p.WithTranslations("ja", map[string]string{"pdfYes": "はい!"}).WithLabelTranslations("ja", map[string]string{"Orders": "受注"})
+	tr := translator{p: p, loc: "ja-JP"}
+	if got := tr.T("pdfYes"); got != "はい!" {
+		t.Errorf("the ja override for ja-JP: %q", got)
+	}
+	if got := tr.L("Orders"); got != "受注" {
+		t.Errorf("the ja label for ja-JP: %q", got)
+	}
+	// The region's own text wins over the base language.
+	p.WithTranslations("ja-jp", map[string]string{"pdfYes": "ええ"})
+	if got := tr.T("pdfYes"); got != "ええ" {
+		t.Errorf("the ja-jp override: %q", got)
+	}
+	if got := (translator{p: p, loc: "xx-YY"}).T("pdfYes"); got != serverMessages["en"]["pdfYes"] {
+		t.Errorf("unknown language: %q, want English", got)
 	}
 }

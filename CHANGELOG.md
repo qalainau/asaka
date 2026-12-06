@@ -24,6 +24,17 @@ Copy a record, totals that say what they cover, saving one section of a form, an
 - The footer of the list says "Total of N matching" (it always was the total of every matching row, not of the page), and the numbers in group headers no longer pass the count of the page's rows off as the group's size.
 - The bundled page writes a range from `summary_details` with the number format of the page's language. Pages that copied Asaka's stubs keep working (all new props and fields are optional); copy the new `ResourceCreate`, `ResourceEdit`, `ResourceIndex`, `SchemaRenderer` and `i18n` to get the features.
 
+### Fixed
+- **The server's texts have their own keys where the screen's meant something else.** The shared `WithTranslations` table made an override such as `{"bulkDone": "完了"}` (written for the screen's "Done") drop the count from the server's bulk flash. The server now reads `bulkDoneCount`, `bulkFailedCount`, `bulkSkippedCount` (`{count}` in each), `importQueuedFlash` and `exportQueuedFlash`; `bulkDone`, `bulkFailed`, `bulkSkipped`, `importQueued` and `exportQueued` are the screen's again. An override you wrote for the server's bulk or "queued" texts moves to the new key. A test keeps every key that the server and the screen share on the same `{placeholders}`.
+- **Group totals on SQLite** of a column declared MONEY, NUMBER, BOOLEAN or with no type came back empty: SQLite's affinity rules now decide (CHAR, CLOB and TEXT are text, DATE and TIME names are dates, the rest is numeric). A column that the catalog cannot describe is not looked up again on every request, and a PostgreSQL table in another schema of the `search_path`, or named with its schema, is found.
+- **A right-to-left PDF** (Arabic, Hebrew, Persian, Urdu) keeps its fixed texts in English even with `WithPDFFont`: the PDF writer does no shaping or bidi, so the text would come out unjoined and reversed.
+- **The failure notification of a queued CSV job** that cannot name its Resource uses the panel's `WithTranslations` and default language; a job queued with no language uses the panel's default.
+- **A language with a region** (`ja-JP`, `ar-EG`) reads the texts of its base language (`ja`, `ar`) before English, on the server and on the screen, for messages and for labels.
+- **Saving one section** whose row then leaves the user's list no longer throws away what was typed in the other sections: the page asks first, and Cancel keeps the input with the section saved. Characters typed into the section while its save is in flight are kept instead of being overwritten by the response.
+- Money in Arabic, Hebrew, Persian and Urdu shows `$` (it showed `US$` or `$US`, which the bidi algorithm turns around the number); every language uses the narrow currency symbol.
+- A group header shows the label of a badge or select column's value (in the language on screen) instead of the raw value.
+- The page's own labels (headings, "Back to ...", action buttons) are translated on the first paint: a page mounted its translation listener after its layout had registered the panel's labels, and so showed them untranslated until its next render.
+
 ## [v0.26.0] - 2026-12-06
 
 Who may read which rows and fields is now decided once and followed by every way out of the panel, and every way the panel writes runs the application's rules. A panel that uses none of the new API behaves as before, except for the security fixes below.

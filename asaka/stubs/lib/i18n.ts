@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 export type Lang = string;
 
@@ -39,8 +39,20 @@ export function writeLangCookie(lang: Lang, prefix: string = panelPrefix) {
     document.cookie = `${STORAGE_KEY}=${encodeURIComponent(lang.toLowerCase())}; Path=${path}; Max-Age=31536000; SameSite=Lax${secure}`;
 }
 
+// Counts the registrations of the panel's translations. A page reads it as an
+// external store, so that a page that mounts its listener after its layout has
+// registered (a child's effect runs first) still renders with them.
+let i18nVersion = 0;
+const subscribeI18n = (onChange: () => void) => {
+    if (typeof window === 'undefined') return () => {};
+    window.addEventListener(I18N_EVENT, onChange);
+    return () => window.removeEventListener(I18N_EVENT, onChange);
+};
+const i18nSnapshot = () => i18nVersion;
+
 export function registerPanelI18n(cfg?: PanelI18nConfig | null) {
     if (!cfg) return;
+    i18nVersion++;
     if (cfg.prefix !== undefined) {
         panelPrefix = cfg.prefix === '' ? '/' : cfg.prefix;
         panelPrefixKnown = true;
@@ -125,6 +137,9 @@ const MESSAGES: Record<string, Record<string, string>> = {
         replicateBanner: 'Copy of {singular} #{key}',
         saveSection: 'Save section',
         sectionSaved: 'Saved “{label}”.',
+        sectionSavedOutOfScope: 'Saved. The record is no longer in your list.',
+        sectionSavedOutOfScopeConfirm:
+            'Saved. The record is no longer in your list. Other sections have changes that are not saved: leave this page and lose them? (Cancel keeps them.)',
         newRecord: 'New {label}',
         editRecord: 'Edit {label} #{id}',
         rowsCount: '{count} rows',
@@ -529,6 +544,9 @@ const MESSAGES: Record<string, Record<string, string>> = {
         replicateBanner: '{singular} #{key} の複製',
         saveSection: 'このセクションを保存',
         sectionSaved: '「{label}」を保存しました。',
+        sectionSavedOutOfScope: '保存しました。このレコードは一覧に表示されなくなりました。',
+        sectionSavedOutOfScopeConfirm:
+            '保存しました。このレコードは一覧に表示されなくなりました。ほかのセクションに未保存の変更があります。このページを離れて変更を破棄しますか？（キャンセルで変更を残します）',
         newRecord: '{label}を新規作成',
         editRecord: '{label} #{id} を編集',
         rowsCount: '{count} 件',
@@ -933,6 +951,9 @@ const MESSAGES: Record<string, Record<string, string>> = {
         replicateBanner: 'نسخة من {singular} رقم {key}',
         saveSection: 'حفظ القسم',
         sectionSaved: 'تم حفظ «{label}».',
+        sectionSavedOutOfScope: 'تم الحفظ. لم يعد السجل ضمن قائمتك.',
+        sectionSavedOutOfScopeConfirm:
+            'تم الحفظ. لم يعد السجل ضمن قائمتك. هناك تغييرات غير محفوظة في أقسام أخرى: هل تغادر هذه الصفحة وتفقدها؟ (الإلغاء يُبقيها.)',
         newRecord: 'إضافة {label}',
         editRecord: 'تعديل {label} #{id}',
         rowsCount: '{count} صف',
@@ -1336,7 +1357,7 @@ function readInitialLang(): Lang {
 
 export function useI18n() {
     const [lang, setLangState] = useState<Lang>(readInitialLang);
-    const [, setVersion] = useState(0);
+    const version = useSyncExternalStore(subscribeI18n, i18nSnapshot, i18nSnapshot);
 
     const setLang = useCallback((next: Lang) => {
         const normalized = next.trim().toLowerCase();
@@ -1381,7 +1402,6 @@ export function useI18n() {
             } else {
                 // The panel default may have just been registered.
                 setLangState(readInitialLang());
-                setVersion((v) => v + 1);
             }
         };
         window.addEventListener('storage', onStorage);
@@ -1392,14 +1412,22 @@ export function useI18n() {
         };
     }, []);
 
+    // The panel's default language may have been registered after this page chose its own.
+    useEffect(() => {
+        setLangState(readInitialLang());
+    }, [version]);
+
     const t = useCallback(
         (key: string, vars?: Record<string, string | number>): string => {
-            let text =
-                customMessages[lang]?.[key] ??
-                MESSAGES[lang]?.[key] ??
-                customMessages.en?.[key] ??
-                MESSAGES.en[key] ??
-                key;
+            // A language with a region (ja-JP) is read as its own, then as its base language, before English.
+            const base = lang.split('-')[0];
+            const langs = base !== lang ? [lang, base] : [lang];
+            let text: string | undefined;
+            for (const l of langs) {
+                text = customMessages[l]?.[key] ?? MESSAGES[l]?.[key];
+                if (text !== undefined) break;
+            }
+            text = text ?? customMessages.en?.[key] ?? MESSAGES.en[key] ?? key;
             if (vars) {
                 for (const [k, v] of Object.entries(vars)) {
                     text = text.replaceAll(`{${k}}`, String(v));
@@ -1407,17 +1435,24 @@ export function useI18n() {
             }
             return text;
         },
-        [lang],
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [lang, version],
     );
 
     const tLabel = useCallback(
         (enText: string): string => {
-            if (customLabels[lang]?.[enText]) {
-                return customLabels[lang][enText];
+            const base = lang.split('-')[0];
+            const langs = base !== lang ? [lang, base] : [lang];
+            for (const l of langs) {
+                if (customLabels[l]?.[enText]) return customLabels[l][enText];
             }
-            return LIBRARY_LABELS[lang]?.[enText] ?? enText;
+            for (const l of langs) {
+                if (LIBRARY_LABELS[l]?.[enText]) return LIBRARY_LABELS[l][enText];
+            }
+            return enText;
         },
-        [lang],
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [lang, version],
     );
 
     return {

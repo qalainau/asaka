@@ -1378,11 +1378,20 @@ export default function ResourceIndex({
     const groupedRows = useMemo(() => {
         if (!query.group) return null;
         const map = new Map<string, { key: string; label: string; rows: Record<string, unknown>[] }>();
+        const groupCol = schema.columns.find((c) => c.name === query.group);
         for (const row of rows) {
             const rawVal = row[query.group];
             const labelVal = row[`${query.group}__label`] ?? rawVal;
             const key = rawVal === null || rawVal === undefined || rawVal === '' ? '__empty__' : String(rawVal);
-            const label = labelVal === null || labelVal === undefined || labelVal === '' ? '—' : String(labelVal);
+            // The label the cell shows for a value of a badge or select column, in the language on screen.
+            const optionLabel =
+                key === '__empty__' ? undefined : (groupCol?.labels?.[key] ?? groupCol?.options?.find((o) => o.value === key)?.label);
+            const label =
+                optionLabel !== undefined && optionLabel !== ''
+                    ? tLabel(optionLabel)
+                    : labelVal === null || labelVal === undefined || labelVal === ''
+                      ? '—'
+                      : String(labelVal);
             let entry = map.get(key);
             if (!entry) {
                 entry = { key, label, rows: [] };
@@ -1391,7 +1400,7 @@ export default function ResourceIndex({
             entry.rows.push(row);
         }
         return Array.from(map.values());
-    }, [rows, query.group]);
+    }, [rows, query.group, schema.columns, tLabel]);
 
     const totalColSpan =
         visibleColumns.length +

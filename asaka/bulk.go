@@ -541,15 +541,15 @@ func (b *bulkRun) summaryIn(t translator) string {
 	if b.blocked {
 		return t.T("bulkNothingChanged", "label", label, "rejected", rejected, "skipped", skipped)
 	}
-	parts := []string{t.T("bulkDone", "count", done)}
+	parts := []string{t.T("bulkDoneCount", "count", done)}
 	if rejected > 0 {
 		parts = append(parts, t.T("bulkRefused", "count", rejected))
 	}
 	if failed > 0 {
-		parts = append(parts, t.T("bulkFailed", "count", failed))
+		parts = append(parts, t.T("bulkFailedCount", "count", failed))
 	}
 	if skipped > 0 {
-		parts = append(parts, t.T("bulkSkipped", "count", skipped))
+		parts = append(parts, t.T("bulkSkippedCount", "count", skipped))
 	}
 	return t.T("bulkSummary", "label", label, "parts", strings.Join(parts, t.T("listSeparator")))
 }

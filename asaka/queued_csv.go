@@ -84,12 +84,12 @@ func (ImportCSV) JobOptions() queue.Options {
 func (j ImportCSV) Handle(ctx context.Context) error {
 	if !queuedImportPath.MatchString(j.Path) {
 		// Nothing is read, written or deleted for a path that Asaka did not make.
-		_ = notifyQueuedFailure(ctx, "notifyCSVImportFailed", j.Locale, "the job names a file that is not an import", j.Recipient)
+		_ = notifyQueuedFailure(ctx, "notifyCSVImportFailed", j.Panel, j.Locale, "the job names a file that is not an import", j.Recipient)
 		return handleFailed(queue.Fail(fmt.Errorf("asaka: CSV import: %q is not a queued import path", j.Path)))
 	}
 	p, res, tenant, err := queuedResource(ctx, j.Panel, j.Resource, j.TenantColumn, j.TenantValue, j.TenantKind)
 	if err != nil {
-		_ = notifyQueuedFailure(ctx, "notifyCSVImportFailed", j.Locale, err.Error(), j.Recipient)
+		_ = notifyQueuedFailure(ctx, "notifyCSVImportFailed", j.Panel, j.Locale, err.Error(), j.Recipient)
 		return handleFailed(queue.Fail(err))
 	}
 	if tenant != nil {
@@ -100,7 +100,7 @@ func (j ImportCSV) Handle(ctx context.Context) error {
 
 	fkGates, err := decodeGates(j.FKGates)
 	if err != nil {
-		_ = notifyQueuedFailure(ctx, "notifyCSVImportFailed", j.Locale, err.Error(), j.Recipient)
+		_ = notifyQueuedFailure(ctx, "notifyCSVImportFailed", j.Panel, j.Locale, err.Error(), j.Recipient)
 		return handleFailed(queue.Fail(err))
 	}
 	conn := db.From(ctx)
@@ -216,12 +216,12 @@ func (ExportCSV) JobOptions() queue.Options {
 // failed_jobs.
 func (j ExportCSV) Handle(ctx context.Context) error {
 	if _, ok := validateExportFilename(j.Filename); !ok {
-		_ = notifyQueuedFailure(ctx, "notifyCSVExportFailed", j.Locale, "the job names a file that is not an export", j.Recipient)
+		_ = notifyQueuedFailure(ctx, "notifyCSVExportFailed", j.Panel, j.Locale, "the job names a file that is not an export", j.Recipient)
 		return handleFailed(queue.Fail(fmt.Errorf("asaka: CSV export: %q is not an export file name", j.Filename)))
 	}
 	p, res, tenant, err := queuedResource(ctx, j.Panel, j.Resource, j.TenantColumn, j.TenantValue, j.TenantKind)
 	if err != nil {
-		_ = notifyQueuedFailure(ctx, "notifyCSVExportFailed", j.Locale, err.Error(), j.Recipient)
+		_ = notifyQueuedFailure(ctx, "notifyCSVExportFailed", j.Panel, j.Locale, err.Error(), j.Recipient)
 		_ = storage.Delete(ctx, queuedExportDir+"/"+j.Filename+exportOwnerSuffix)
 		return handleFailed(queue.Fail(err))
 	}
@@ -233,13 +233,13 @@ func (j ExportCSV) Handle(ctx context.Context) error {
 	if j.HasScope {
 		scope = &exportScope{deny: j.ScopeDeny, sql: j.ScopeSQL, dialect: p.Dialect}
 		if scope.args, err = decodeScopeArgs(j.ScopeArgs); err != nil {
-			_ = notifyQueuedFailure(ctx, "notifyCSVExportFailed", j.Locale, err.Error(), j.Recipient)
+			_ = notifyQueuedFailure(ctx, "notifyCSVExportFailed", j.Panel, j.Locale, err.Error(), j.Recipient)
 			return handleFailed(queue.Fail(err))
 		}
 	}
 	gates, err := decodeGates(j.Gates)
 	if err != nil {
-		_ = notifyQueuedFailure(ctx, "notifyCSVExportFailed", j.Locale, err.Error(), j.Recipient)
+		_ = notifyQueuedFailure(ctx, "notifyCSVExportFailed", j.Panel, j.Locale, err.Error(), j.Recipient)
 		return handleFailed(queue.Fail(err))
 	}
 	err = p.runAsyncExport(ctx, asyncExportJob{
@@ -287,11 +287,29 @@ func dispatchQueued(ctx context.Context, job any) error {
 }
 
 // notifyQueuedFailure tells the recipient of a job that failed before it could
-// name its resource.
-func notifyQueuedFailure(ctx context.Context, titleKey, locale, why, recipient string) error {
+// name its resource. The panel is found by its prefix when it can be, so that the
+// panel's translations and default language apply; an empty locale is that default.
+func notifyQueuedFailure(ctx context.Context, titleKey, prefix, locale, why, recipient string) error {
 	t := translator{loc: locale}
+	if p := queuedPanel(ctx, prefix); p != nil {
+		t = p.trIn(locale)
+	}
 	n := Notify(t.T(titleKey)).Danger().WithBody(t.T("notifyJobFailedBody", "why", why))
 	return sendNotificationWithDB(ctx, db.From(ctx), n, recipient)
+}
+
+// queuedPanel is the panel of the application that has the prefix, or nil.
+func queuedPanel(ctx context.Context, prefix string) *Panel {
+	pkg := laravel.ServicesOf[*asakaPackage](ctx)
+	if pkg == nil {
+		return nil
+	}
+	for _, p := range pkg.panels {
+		if p != nil && p.Prefix == prefix {
+			return p
+		}
+	}
+	return nil
 }
 
 // queuedResource finds the panel and the Resource that a job names, among the

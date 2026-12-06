@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"time"
 
 	"go.laravel.com/db"
 )
@@ -29,45 +30,77 @@ const (
 	kindOther
 )
 
+// unknownKindFor is how long a failed catalog lookup is remembered, so that a
+// list does not query the catalog on every request for a column it cannot find.
+const unknownKindFor = time.Minute
+
+// columnKindEntry is a cached answer; until is zero for a column that was read.
+type columnKindEntry struct {
+	kind  columnKind
+	until time.Time
+}
+
 // kindOfColumn reads the type of a column from the database catalog once and
 // keeps the answer for the life of the panel. A catalog that cannot be read says
-// kindUnknown.
+// kindUnknown, which is kept for a minute. A Table may name its schema
+// ("tenant.orders"); a PostgreSQL table in another schema of the search_path is found too.
 func (p *Panel) kindOfColumn(ctx context.Context, conn *db.DB, res *Resource, col string) columnKind {
 	key := res.Table + "\x00" + col
 	if v, ok := p.columnKinds.Load(key); ok {
-		return v.(columnKind)
+		e := v.(columnKindEntry)
+		if e.until.IsZero() || time.Now().Before(e.until) {
+			return e.kind
+		}
+	}
+	schema, table := "", res.Table
+	if i := strings.Index(table, "."); i > 0 {
+		schema, table = table[:i], table[i+1:]
 	}
 	var q string
+	var args []any
 	dialect := p.Dialect.Normalized()
 	switch dialect {
 	case DialectSQLite:
-		q = `SELECT type FROM pragma_table_info($1) WHERE name = $2`
+		q, args = `SELECT type FROM pragma_table_info($1) WHERE name = $2`, []any{res.Table, col}
 	case DialectMySQL:
-		q = `SELECT data_type FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = $1 AND column_name = $2`
+		q = `SELECT data_type FROM information_schema.columns WHERE table_schema = COALESCE(NULLIF($1, ''), DATABASE()) AND table_name = $2 AND column_name = $3`
+		args = []any{schema, table, col}
 	default:
-		q = `SELECT data_type FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2`
+		// to_regclass follows the search_path, as the list's own query does.
+		reg := quoteIdent(res.Table)
+		if schema != "" {
+			reg = quoteIdent(schema) + "." + quoteIdent(table)
+		}
+		q = `SELECT c.data_type FROM information_schema.columns c
+			JOIN pg_class r ON r.relname = c.table_name
+			JOIN pg_namespace n ON n.oid = r.relnamespace AND n.nspname = c.table_schema
+			WHERE r.oid = COALESCE(to_regclass($1::text), to_regclass($2::text)) AND c.column_name = $3`
+		args = []any{reg, quoteIdent(res.Table), col}
 	}
-	q, args := p.Dialect.RewriteSQLWithArgs(q, res.Table, col)
+	q, args = p.Dialect.RewriteSQLWithArgs(q, args...)
 	var typ string
 	if err := conn.QueryRowContext(ctx, q, args...).Scan(&typ); err != nil {
+		p.columnKinds.Store(key, columnKindEntry{kind: kindUnknown, until: time.Now().Add(unknownKindFor)})
 		return kindUnknown
 	}
 	kind := classifyColumnType(dialect, typ)
-	p.columnKinds.Store(key, kind)
+	p.columnKinds.Store(key, columnKindEntry{kind: kind})
 	return kind
 }
 
 func classifyColumnType(dialect Dialect, typ string) columnKind {
 	t := strings.ToLower(strings.TrimSpace(typ))
 	if dialect == DialectSQLite {
-		// A declared type names a type affinity: INT, CHAR/CLOB/TEXT, REAL/FLOA/DOUB; DECIMAL and NUMERIC hold numbers here.
+		// SQLite gives a column the affinity of its declared type: CHAR, CLOB and TEXT are text,
+		// BLOB is no number, and anything else (INT, REAL, MONEY, NUMBER, BOOLEAN, no type) is NUMERIC or
+		// INTEGER or REAL. DATE and TIME names are NUMERIC too, but what they hold is not a sum.
 		switch {
-		case strings.Contains(t, "int"), strings.Contains(t, "real"), strings.Contains(t, "floa"), strings.Contains(t, "doub"), strings.HasPrefix(t, "decimal"), strings.HasPrefix(t, "numeric"):
-			return kindNumber
 		case strings.Contains(t, "char"), strings.Contains(t, "clob"), strings.Contains(t, "text"):
 			return kindText
+		case strings.Contains(t, "date"), strings.Contains(t, "time"), strings.Contains(t, "blob"):
+			return kindOther
 		}
-		return kindOther
+		return kindNumber
 	}
 	switch t {
 	case "smallint", "integer", "bigint", "int", "tinyint", "mediumint", "numeric", "decimal", "real", "float", "double", "double precision":

@@ -144,21 +144,28 @@ func (p *Panel) trIn(loc string) translator {
 // language, Asaka's own text of the language, the panel's English override,
 // Asaka's English text, and last the key.
 func (t translator) T(key string, kv ...any) string {
-	loc := t.loc
+	loc := strings.ToLower(t.loc)
 	if loc == "" {
 		loc = "en"
 	}
-	var text string
-	var ok bool
-	if t.p != nil {
-		if text, ok = t.p.Translations[loc][key]; !ok {
-			text, ok = serverMessages[loc][key]
+	text, ok := "", false
+	// A language with a region (ja-JP) is read as its own, then as its base language, before English.
+	langs := []string{loc}
+	if base, _, found := strings.Cut(loc, "-"); found && base != "" {
+		langs = append(langs, base)
+	}
+	for _, l := range langs {
+		if t.p != nil {
+			if text, ok = t.p.Translations[l][key]; ok {
+				break
+			}
 		}
-		if !ok {
-			text, ok = t.p.Translations["en"][key]
+		if text, ok = serverMessages[l][key]; ok {
+			break
 		}
-	} else {
-		text, ok = serverMessages[loc][key]
+	}
+	if !ok && t.p != nil {
+		text, ok = t.p.Translations["en"][key]
 	}
 	if !ok {
 		text, ok = serverMessages["en"][key]
@@ -182,8 +189,14 @@ func (t translator) L(label string) string {
 	if t.p == nil || label == "" {
 		return label
 	}
-	if v := t.p.LabelTranslations[t.loc][label]; v != "" {
+	loc := strings.ToLower(t.loc)
+	if v := t.p.LabelTranslations[loc][label]; v != "" {
 		return v
+	}
+	if base, _, found := strings.Cut(loc, "-"); found {
+		if v := t.p.LabelTranslations[base][label]; v != "" {
+			return v
+		}
 	}
 	return label
 }

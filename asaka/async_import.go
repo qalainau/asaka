@@ -342,7 +342,7 @@ func (p *Panel) handleAsyncImportCSV(r *web.Request, res *Resource) *web.Respons
 func (p *Panel) importQueuedResponse(r *web.Request) *web.Response {
 	return web.JSON(map[string]any{
 		"ok":      true,
-		"message": p.tr(r).T("importQueued"),
+		"message": p.tr(r).T("importQueuedFlash"),
 	}).WithStatus(http.StatusAccepted)
 }
 

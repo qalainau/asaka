@@ -140,7 +140,7 @@ func (p *Panel) handleAsyncExportCSV(r *web.Request, res *Resource) *web.Respons
 
 	return web.JSON(map[string]any{
 		"ok":       true,
-		"message":  p.tr(r).T("exportQueued"),
+		"message":  p.tr(r).T("exportQueuedFlash"),
 		"filename": filename,
 	}).WithStatus(http.StatusAccepted)
 }
