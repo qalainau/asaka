@@ -2,8 +2,10 @@ package asaka
 
 import (
 	"context"
-	"go.laravel.com/config"
+	"encoding/json"
 	"testing"
+
+	"go.laravel.com/config"
 )
 
 func TestAssistantStartupChecks(t *testing.T) {
@@ -37,4 +39,40 @@ type internalAssistant struct{}
 
 func (internalAssistant) Respond(context.Context, AssistantRequest) (AssistantReply, error) {
 	return AssistantReply{}, nil
+}
+
+func TestAssistantPropsTranslateTitleForRequest(t *testing.T) {
+	p := New("Test", "/admin").WithLabelTranslations("ja", map[string]string{"Record assistant": "レコードのアシスタント"}).
+		WithAssistant(AssistantConfig{Model: internalAssistant{}, Title: "Record assistant", Launcher: true})
+	for _, tc := range []struct{ locale, title string }{
+		{"ja", "レコードのアシスタント"}, {"en", "Record assistant"}, {"ja", "レコードのアシスタント"},
+	} {
+		r := i18nRequest(tc.locale)
+		for _, props := range []map[string]any{p.assistantProps(r), p.assistantPageProps(r)["asaka"].(map[string]any)["assistant"].(map[string]any)} {
+			if got := props["title"]; got != tc.title {
+				t.Errorf("%s title = %v, want %s", tc.locale, got, tc.title)
+			}
+			if props["launcher"] != true || props["endpoint"] != "/admin/assistant" || props["confirm_endpoint"] != "/admin/assistant/confirm" {
+				t.Fatalf("assistant props changed: %v", props)
+			}
+		}
+	}
+	if p.assistant.Title != "Record assistant" {
+		t.Fatal("translation mutated configured title")
+	}
+}
+
+func TestAssistantEntryAtInfolistRoot(t *testing.T) {
+	res := &Resource{InfolistSchema: Infolist(AssistantEntry("Help").Node())}
+	data, err := json.Marshal(res.EffectiveInfolist())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var nodes []InfolistNode
+	if err := json.Unmarshal(data, &nodes); err != nil {
+		t.Fatal(err)
+	}
+	if len(nodes) != 1 || nodes[0].Kind != "entry" || nodes[0].Entry == nil || nodes[0].Entry.Type != "assistant" || nodes[0].Entry.Label != "Help" {
+		t.Fatalf("root assistant lost in infolist: %s", data)
+	}
 }

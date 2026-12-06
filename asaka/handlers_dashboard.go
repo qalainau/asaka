@@ -425,7 +425,7 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 		"pollIntervalSec":  p.DashboardPollSec,
 		"flash":            r.Session().Get("flash"),
 		"notifications":    p.popSessionNotifications(r),
-	}, p.assistantPageProps())
+	}, p.assistantPageProps(r))
 }
 
 func formatUSD(n int64) string {

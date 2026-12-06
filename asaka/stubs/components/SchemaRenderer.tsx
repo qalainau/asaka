@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import { type ClipboardEvent, type ComponentType, createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 
-import AssistantChat from '@/components/AssistantChat';
+import AssistantChat, { AssistantSectionContext } from '@/components/AssistantChat';
 
 import { useDialogFocus, usePopoverFocus } from '@/lib/useDialogFocus';
 import { asakaHeaders } from '@/lib/csrf';
@@ -3323,6 +3323,14 @@ function CollapsibleSectionNodeView({
 }: Omit<InternalRendererProps, 'nodes'> & { node: SchemaNode }) {
     const [collapsed, setCollapsed] = useState(Boolean(node.collapsed));
     const sectionSave = useContext(SectionSaveContext);
+    const children = (node.children ?? []).filter((child) => evaluateCondition(child.visible_when, formValues));
+    if (children.length === 1 && children[0].kind === 'assistant') {
+        return (
+            <AssistantSectionContext.Provider value={null}>
+                <AssistantChat label={children[0].label} />
+            </AssistantSectionContext.Provider>
+        );
+    }
     return (
         <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-900/40">
             {(node.label || node.description) && (
@@ -3359,22 +3367,24 @@ function CollapsibleSectionNodeView({
                 </div>
             )}
             {!collapsed && (
-                <div className={gridColsClass(node.columns)}>
-                    {(node.children ?? []).map((child, idx) => (
-                        <SchemaNodeView
-                            key={child.field?.name || child.label || `sec-child-${idx}`}
-                            node={child}
-                            formValues={formValues}
-                            formErrors={formErrors}
-                            relationOptions={relationOptions}
-                            onChange={onChange}
-                            t={t}
-                            tLabel={tLabel}
-                            prefix={prefix}
-                            resourceSlug={resourceSlug}
-                        />
-                    ))}
-                </div>
+                <AssistantSectionContext.Provider value={{ label: node.label }}>
+                    <div className={gridColsClass(node.columns)}>
+                        {children.map((child, idx) => (
+                            <SchemaNodeView
+                                key={child.field?.name || child.label || `sec-child-${idx}`}
+                                node={child}
+                                formValues={formValues}
+                                formErrors={formErrors}
+                                relationOptions={relationOptions}
+                                onChange={onChange}
+                                t={t}
+                                tLabel={tLabel}
+                                prefix={prefix}
+                                resourceSlug={resourceSlug}
+                            />
+                        ))}
+                    </div>
+                </AssistantSectionContext.Provider>
             )}
             {!collapsed && sectionSave && node.save_button && node.key && (
                 <div className="mt-4 flex justify-end border-t border-slate-200 pt-3 dark:border-slate-800">

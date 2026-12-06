@@ -727,7 +727,7 @@ func (p *Panel) sharedPageProps(r *web.Request) map[string]any {
 		"notifications": p.popSessionNotifications(r),
 	}
 	if p.assistant != nil {
-		props["asaka"] = map[string]any{"assistant": p.assistantProps()}
+		props["asaka"] = map[string]any{"assistant": p.assistantProps(r)}
 	}
 	return props
 }

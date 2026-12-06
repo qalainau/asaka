@@ -1,7 +1,7 @@
 import { Check, CheckCircle2, ChevronDown, ChevronRight, Copy, ExternalLink, XCircle } from 'lucide-react';
 import { useState } from 'react';
 
-import AssistantChat from '@/components/AssistantChat';
+import AssistantChat, { AssistantSectionContext } from '@/components/AssistantChat';
 import type { SchemaCondition } from '@/components/SchemaRenderer';
 import { useFormat } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
@@ -300,6 +300,14 @@ function TabsNode({ node, record }: { node: InfolistNode; record: Record<string,
 function SectionNode({ node, record }: { node: InfolistNode; record: Record<string, unknown> }) {
     const { tLabel } = useI18n();
     const [collapsed, setCollapsed] = useState(Boolean(node.collapsed));
+    const children = (node.children ?? []).filter((child) => evalCond(child.visible_when, record));
+    if (children.length === 1 && children[0].kind === 'entry' && children[0].entry?.type === 'assistant') {
+        return (
+            <AssistantSectionContext.Provider value={null}>
+                <AssistantChat label={children[0].entry.label} />
+            </AssistantSectionContext.Provider>
+        );
+    }
     const cols = node.columns || 2;
     const gridCls = cols === 1 ? 'grid-cols-1' : cols === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2';
 
@@ -338,11 +346,13 @@ function SectionNode({ node, record }: { node: InfolistNode; record: Record<stri
                 </div>
             )}
             {!collapsed && (
-                <div className={`grid gap-4 p-5 ${gridCls}`}>
-                    {(node.children ?? []).map((child, idx) => (
-                        <NodeSwitch key={idx} node={child} record={record} />
-                    ))}
-                </div>
+                <AssistantSectionContext.Provider value={{ label: node.label }}>
+                    <div className={`grid gap-4 p-5 ${gridCls}`}>
+                        {children.map((child, idx) => (
+                            <NodeSwitch key={idx} node={child} record={record} />
+                        ))}
+                    </div>
+                </AssistantSectionContext.Provider>
             )}
         </div>
     );

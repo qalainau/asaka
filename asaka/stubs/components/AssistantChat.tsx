@@ -1,10 +1,12 @@
 import { usePage } from '@inertiajs/react';
 import { Check, Plus, Send, X } from 'lucide-react';
-import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { createContext, Fragment, useContext, useEffect, useId, useRef, useState } from 'react';
 
 import { asakaHeaders } from '@/lib/csrf';
 import { useI18n } from '@/lib/i18n';
 import { useDialogFocus } from '@/lib/useDialogFocus';
+
+export const AssistantSectionContext = createContext<{ label?: string } | null>(null);
 
 type AssistantConfig = {
     title?: string;
@@ -125,12 +127,16 @@ function Chat({
     context,
     launcher = false,
     prefix,
+    embedded = false,
+    hideTitle = false,
 }: {
     config: AssistantConfig;
     title: string;
     context?: RecordContext;
     launcher?: boolean;
     prefix: string;
+    embedded?: boolean;
+    hideTitle?: boolean;
 }) {
     const { t } = useI18n();
     const storageKey = `asaka:assistant:${prefix}`;
@@ -488,8 +494,8 @@ function Chat({
                 >
                     <Sparkle />
                 </span>
-                <div className="min-w-0">
-                    <p className="truncate font-semibold">{title}</p>
+                <div className="min-w-0 flex-1">
+                    {!hideTitle && <p className="break-words font-semibold leading-snug">{title}</p>}
                     <p
                         className={`flex items-center gap-1.5 text-xs ${launcher ? 'text-slate-300' : 'text-slate-500 dark:text-slate-400'}`}
                     >
@@ -610,7 +616,7 @@ function Chat({
     );
     if (!launcher)
         return (
-            <section className="col-span-full flex h-[560px] min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
+            <section className={`col-span-full flex h-[560px] min-w-0 flex-col overflow-hidden bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100 ${embedded ? '' : 'rounded-xl border border-slate-200 dark:border-slate-800'}`}>
                 {chat}
             </section>
         );
@@ -644,6 +650,7 @@ function Chat({
 }
 
 export default function AssistantChat({ label, launcher = false }: { label?: string; launcher?: boolean }) {
+    const section = useContext(AssistantSectionContext);
     const page = usePage();
     const { t, tLabel } = useI18n();
     const props = page.props as {
@@ -660,11 +667,14 @@ export default function AssistantChat({ label, launcher = false }: { label?: str
             ? { resource: props.resource.slug, id }
             : undefined;
     const prefix = props.panel?.prefix ?? config.endpoint.replace(/\/assistant$/, '');
+    const title = label ? tLabel(label) : (launcher && config.title) || t('asaka.assistant.title');
     return (
         <Chat
             key={launcher ? prefix : page.url}
             config={config}
-            title={label ? tLabel(label) : (launcher && config.title) || t('asaka.assistant.title')}
+            title={title}
+            embedded={!launcher && section !== null}
+            hideTitle={!launcher && !!section?.label && tLabel(section.label) === title}
             context={context}
             launcher={launcher}
             prefix={prefix}

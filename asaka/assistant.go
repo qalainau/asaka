@@ -167,8 +167,8 @@ func (p *Panel) assistantError(configs ...*config.Config) error {
 	}
 	return p.toolError(configs...)
 }
-func (p *Panel) assistantProps() map[string]any {
-	return map[string]any{"title": p.assistant.Title, "launcher": p.assistant.Launcher, "endpoint": p.Prefix + "/assistant", "confirm_endpoint": p.Prefix + "/assistant/confirm"}
+func (p *Panel) assistantProps(r *web.Request) map[string]any {
+	return map[string]any{"title": p.tr(r).L(p.assistant.Title), "launcher": p.assistant.Launcher, "endpoint": p.Prefix + "/assistant", "confirm_endpoint": p.Prefix + "/assistant/confirm"}
 }
 func (p *Panel) apiActions(r *web.Request, res *Resource, record map[string]any) []string {
 	names := []string{}
@@ -598,11 +598,11 @@ func (p *Panel) assistantIdentity(r *web.Request) string {
 	return ""
 }
 
-func (p *Panel) assistantPageProps() inertia.Props {
+func (p *Panel) assistantPageProps(r *web.Request) inertia.Props {
 	if p.assistant == nil {
 		return nil
 	}
-	return inertia.Props{"asaka": map[string]any{"assistant": p.assistantProps()}}
+	return inertia.Props{"asaka": map[string]any{"assistant": p.assistantProps(r)}}
 }
 
 func (p *Panel) assistantResultMessage(r *web.Request, b assistantBinding, result *mcp.CallToolResult) string {
