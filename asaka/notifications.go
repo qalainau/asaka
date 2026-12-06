@@ -266,7 +266,7 @@ func (p *Panel) allowsBroadcastNotifications() bool {
 	return !p.hasNotificationAccounts() || p.broadcastNotifications
 }
 
-// notificationScope is shared by the list and read endpoints. Missing account
+// notificationScope is shared by the list, read, and delete endpoints. Missing account
 // identities fail closed, even if a custom recipient resolver returns empty.
 func (p *Panel) notificationScope(placeholder string) string {
 	own := `"recipient_id" = ` + placeholder
@@ -370,7 +370,7 @@ func (p *Panel) handleNotificationDelete(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	recipient := p.notificationRecipient(r)
-	query, args := notificationDeleteQuery(id, recipient)
+	query, args := p.notificationDeleteQuery(id, recipient)
 	query, args = dialectOf(conn).RewriteSQLWithArgs(query, args...)
 	if _, err := conn.ExecContext(r, query, args...); err != nil {
 		return web.Fail(err)
@@ -378,8 +378,14 @@ func (p *Panel) handleNotificationDelete(r *web.Request) *web.Response {
 	return web.JSON(map[string]any{"ok": true})
 }
 
-// notificationDeleteQuery only matches rows addressed to recipient, so broadcast
-// rows (empty recipient_id) can be deleted only when no recipient is configured.
-func notificationDeleteQuery(id int64, recipient string) (string, []any) {
-	return `DELETE FROM "asaka_notifications" WHERE "id" = $1 AND "recipient_id" = $2`, []any{id, recipient}
+// notificationDeleteQuery never lets signed-in panels delete shared broadcast rows.
+func (p *Panel) notificationDeleteQuery(id int64, recipient string) (string, []any) {
+	scope := p.notificationScope("$2")
+	if p.hasNotificationAccounts() {
+		scope += ` AND "recipient_id" <> ''`
+	} else {
+		// Public panels may delete only their own recipient's rows.
+		scope += ` AND "recipient_id" = $2`
+	}
+	return `DELETE FROM "asaka_notifications" WHERE "id" = $1 AND ` + scope, []any{id, recipient}
 }

@@ -39,6 +39,7 @@ All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in
 
 ### Upgrade notes
 
+- On legacy `WithAuth` panels and `WithAccounts` panels, empty-recipient broadcasts (`recipient_id = ''`) are now hidden by default, including `SendToDatabase(ctx, "")`, v0.27 export-completion rows, and jobs queued before upgrading with `Recipient: ""`. Call `Panel.WithBroadcastNotifications()` to show them again.
 - After upgrading from v0.27, run `asaka install --force` to re-copy `resources/js/pages/Admin/Auth/` and `resources/js/components/AdminLayout.tsx`; back up and reapply application customizations. The new `current_password` field is required for email/password changes in both auth modes. `WithAccounts` requires the new pages and layout.
 - Legacy email rows differing only by case are resolved by lowest `id`; these duplicates must be merged before using case-insensitive account lookup.
 

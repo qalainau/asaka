@@ -353,3 +353,26 @@ func TestAccountsDuplicateCaseChoosesLowestID(t *testing.T) {
 		})
 	}
 }
+
+func TestLegacyLoginUnsupportedHashesHaveNeutralFailure(t *testing.T) {
+	for _, stored := range []string{
+		"$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHRzb21lc2FsdA$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaA",
+		"$6$somesalt$abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz",
+	} {
+		t.Run(stored[:3], func(t *testing.T) {
+			c, _, u := acSetup(t, true, nil)
+			c.Freeze()
+			if _, err := db.From(c.Context()).ExecContext(c.Context(), `UPDATE ac_users SET password = ? WHERE id = ?`, stored, u.ID); err != nil {
+				t.Fatal(err)
+			}
+			unknown := c.PostJSON("/accounts/login", map[string]any{"email": "unknown@example.com", "password": "wrong"}).AssertStatus(422)
+			for range 5 {
+				known := c.PostJSON("/accounts/login", map[string]any{"email": u.Email, "password": "wrong"}).AssertStatus(422)
+				if string(known.Body) != string(unknown.Body) {
+					t.Fatal("hash error discloses account existence")
+				}
+			}
+			c.PostJSON("/accounts/login", map[string]any{"email": u.Email, "password": "wrong"}).AssertStatus(429).AssertHeader("Retry-After", "12")
+		})
+	}
+}

@@ -180,7 +180,7 @@ func (p *Panel) handleLoginSubmit(r *web.Request) *web.Response {
 		user, err = p.Auth.Authenticate(r, email, password)
 	} else {
 		user, err = p.defaultAuthenticate(r, email, password)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) && !errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) && !errors.Is(err, bcrypt.ErrHashTooShort) {
+		if err != nil && !errors.Is(err, sql.ErrNoRows) && !errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
 			return web.Fail(err)
 		}
 	}
@@ -223,7 +223,8 @@ func (p *Panel) defaultAuthenticate(r *web.Request, email, password string) (*Au
 		return nil, err
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)); err != nil {
-		return nil, err
+		// Unsupported or malformed stored hashes are authentication failures too.
+		return nil, bcrypt.ErrMismatchedHashAndPassword
 	}
 	return &u, nil
 }

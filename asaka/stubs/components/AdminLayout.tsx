@@ -520,7 +520,7 @@ export default function AdminLayout({
                             href={sp.prefix}
                             className="rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                         >
-                            {sp.title}
+                            {tLabel(sp.title)}
                         </a>
                     ))}
                 </div>

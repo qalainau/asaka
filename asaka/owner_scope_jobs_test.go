@@ -123,8 +123,9 @@ func TestStartJobSurvivesRequestCancellation(t *testing.T) {
 }
 
 func TestNotificationDeleteQueryIgnoresBroadcasts(t *testing.T) {
-	query, args := notificationDeleteQuery(7, "alice")
-	if strings.Contains(query, "''") {
+	p := New("Test", "/test").WithAuth(AuthConfig{})
+	query, args := p.notificationDeleteQuery(7, "alice")
+	if !strings.Contains(query, `"recipient_id" <> ''`) {
 		t.Fatalf("delete query must not match broadcast rows: %s", query)
 	}
 	if len(args) != 2 || args[0] != int64(7) || args[1] != "alice" {

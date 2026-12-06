@@ -284,7 +284,7 @@ The file is stored at `asaka/uploads/<name>` on that disk. **The URL does not ch
 
 ## Sending to the bell from your notifications
 
-Panels configured with `WithAccounts` or an enabled legacy `WithAuth` default the notification recipient to the signed-in user ID string unless `WithNotificationRecipient` overrides it. Empty-recipient broadcast rows and broadcast SSE events are excluded by default; call `WithBroadcastNotifications()` to opt in. A user's own CSV import/export completion and queued failure messages use the same recipient. Public panels retain their previous behavior.
+Panels configured with `WithAccounts` or an enabled legacy `WithAuth` default the notification recipient to the signed-in user ID string unless `WithNotificationRecipient` overrides it. Empty-recipient broadcast rows and broadcast SSE events are excluded by default; call `WithBroadcastNotifications()` to opt in. A user's own CSV import/export completion and queued failure messages use the same recipient. Public panels retain their previous behavior. Panels with different user tables share `asaka_notifications` by plain user ID; use `WithNotificationRecipient` to prefix IDs per panel (for example, `"team:1"`) and send notifications to that same prefixed recipient. With `WithBroadcastNotifications()`, marking a broadcast row read marks it read for everyone because the row has one shared `read_at`.
 
 If your application already notifies users with Laravel for Go `notification` (mail, SMS), add the bell as one more channel (v0.20+). `asaka.Package` registers the channel `"asaka"`; there is nothing to configure.
 

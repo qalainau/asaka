@@ -117,3 +117,40 @@ func TestAccountCSVNotificationsKeepRecipientAcrossQueue(t *testing.T) {
 		})
 	}
 }
+
+func TestAccountNotificationDeleteCannotDeleteBroadcast(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		for _, broadcast := range []bool{false, true} {
+			for _, recipient := range []string{"", "1"} {
+				t.Run(fmt.Sprintf("legacy=%v/broadcast=%v/recipient=%q", legacy, broadcast, recipient), func(t *testing.T) {
+					c, _, u := acSetup(t, legacy, func(p *asaka.Panel) {
+						p.WithNotificationRecipient(func(*web.Request) string { return recipient })
+						if broadcast {
+							p.WithBroadcastNotifications()
+						}
+					})
+					c.PostJSON("/accounts/login", map[string]any{"email": u.Email, "password": "password"}).AssertOK()
+					for _, target := range []string{"", "1", "999"} {
+						if err := asaka.Notify("Test").SendToDatabase(c.Context(), target); err != nil {
+							t.Fatal(err)
+						}
+					}
+					for id := 1; id <= 3; id++ {
+						c.Delete(fmt.Sprintf("/accounts/notifications/%d", id)).AssertOK()
+					}
+					var remaining int
+					if err := db.From(c.Context()).QueryRowContext(c.Context(), `SELECT COUNT(*) FROM asaka_notifications`).Scan(&remaining); err != nil {
+						t.Fatal(err)
+					}
+					want := 3
+					if recipient != "" {
+						want = 2
+					}
+					if remaining != want {
+						t.Fatalf("remaining=%d, want %d (broadcast and other user's rows retained)", remaining, want)
+					}
+				})
+			}
+		}
+	}
+}
