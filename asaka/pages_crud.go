@@ -258,7 +258,7 @@ func (p *Panel) handleViewPage(r *web.Request, res *Resource) *web.Response {
 	}
 
 	if isAPI(r) {
-		return web.JSON(map[string]any{"data": apiRecord(res, record)})
+		return web.JSON(map[string]any{"data": apiRecord(r, res, record)})
 	}
 	props := p.sharedPageProps(r)
 	props["resource"] = res.toSchemaFor(r)

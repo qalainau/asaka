@@ -565,6 +565,6 @@ go test ./asaka/stubs
 - **Explicit opt-in**: Expose only resources with `Resource.API = true` and actions with `Action.WithAPI` or `Action.API = true`. Unmarked endpoints return `404`; no CRUD writes.
 - **Stateless auth**: Auth is application-owned via `auth.Via`. Asaka issues no tokens, runs no session or CSRF middleware, and never accepts panel cookies.
 - **Tenant & scope safety**: Check `X-Asaka-Tenant` membership via `ListTenants` (defaulting to the first). Never trust body tenant or IDs—re-read IDs under `Scope`.
-- **Shared behavior**: Reuse panel policies, `Scope`, visibility (hidden/password omitted), form validation, and bulk JSON results without flash messages. Cursor/page pagination is capped at 100.
-- **Typed actions**: Share UI/API handlers with `ActionInput[T](action, func(context.Context, []int64, T) (string, error))`.
-- **Unsupported**: Queued actions, workflow `ResumeAction`, and replicate links are unsupported over the API.
+- **Shared behavior**: Reuse panel policies, `Scope`, visibility (hidden/password, non-empty `HiddenOn`, and `ToggledHiddenByDefault` omitted), form validation, and bulk JSON results without flash messages. Cursor/page pagination is capped at 100.
+- **Typed actions**: A `Form` is required (package startup validation); decoding errors return `422` field errors. Share UI/API handlers with `ActionInput[T](action, func(context.Context, []int64, T) (string, error))`.
+- **Unsupported**: Actions execute synchronously (`200`); v0.30 has no queued-action `202` or status URL. Queued actions, workflow `ResumeAction`, and replicate links are unsupported over the API.

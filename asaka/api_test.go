@@ -1,10 +1,14 @@
 package asaka_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -15,10 +19,16 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
 	"go.laravel.com/db"
+	"go.laravel.com/db/mysql"
+	"go.laravel.com/db/postgres"
 	"go.laravel.com/db/sqlite"
+	"go.laravel.com/inertia"
 	"go.laravel.com/laraveltest"
+	"go.laravel.com/middleware"
 	"go.laravel.com/routing"
+	"go.laravel.com/session"
 	"go.laravel.com/web"
+	"reflect"
 )
 
 func apiClient(t *testing.T, mutate ...func(*asaka.Panel)) *laraveltest.Client {
@@ -50,7 +60,7 @@ func apiClient(t *testing.T, mutate ...func(*asaka.Panel)) *laraveltest.Client {
 	for _, m := range mutate {
 		m(p)
 	}
-	return laraveltest.New(t, laravel.Options{Drivers: []db.Driver{sqlite.Driver}, Packages: []laravel.Package{asaka.Package(p)}}, laraveltest.Env(map[string]string{"DATABASE_URL": dsn, "APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}))
+	return laraveltest.New(t, laravel.Options{Drivers: []db.Driver{sqlite.Driver}, Packages: []laravel.Package{asaka.Package(p)}, Middleware: func(m *laravel.Middleware, _ *config.Config) { m.Web.Append(inertia.Middleware{}) }}, laraveltest.Env(map[string]string{"DATABASE_URL": dsn, "APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}))
 }
 
 func TestAPIExposureAndGuard(t *testing.T) {
@@ -286,4 +296,310 @@ func TestAPICookieDoesNotAuthenticate(t *testing.T) {
 	c.Get("/login-test").AssertStatus(200).AssertSee(`"user":"1"`)
 	c.Get("/api/session/docs").AssertStatus(401).AssertHeaderContains("Content-Type", "application/json")
 	c.PostJSON("/api/session/docs/actions/nope", nil).AssertStatus(401)
+}
+
+// Regression cases ported from the v0.30 review reproductions.
+func TestAPIReviewPanelGate(t *testing.T) {
+	for _, kind := range []string{"forbidden", "redirect", "legacy", "accounts"} {
+		t.Run(kind, func(t *testing.T) {
+			if kind == "accounts" {
+				c, _, _ := acSetup(t, false, func(p *asaka.Panel) {
+					asaka.WithAccounts(p, asaka.Accounts[AcUser]{RequireVerifiedEmail: true})
+					p.WithAPI(asaka.APIConfig{Guard: auth.Via(func(*web.Request) (*AcUser, error) { return &AcUser{ID: 1}, nil })})
+				})
+				c.Get("/api/accounts/").AssertStatus(403).AssertHeaderContains("Content-Type", "application/json")
+				return
+			}
+			c := apiClient(t, func(p *asaka.Panel) {
+				if kind == "legacy" {
+					p.WithAuth(asaka.AuthConfig{})
+					p.Resources[0].Policy = asaka.Policy{}
+					return
+				}
+				p.WithAuthGuard(func(*web.Request) *web.Response {
+					if kind == "redirect" {
+						return web.Redirect("/login")
+					}
+					return web.Abort(403)
+				})
+			})
+			c.WithToken("test").Get("/api/admin/").AssertStatus(403).AssertHeaderContains("Content-Type", "application/json")
+		})
+	}
+}
+
+func TestAPIReviewHiddenBulkLabel(t *testing.T) {
+	for _, endpoint := range []string{"/api/admin/docs/actions/touch", "/admin/docs/actions/touch"} {
+		t.Run(endpoint, func(t *testing.T) {
+			c := apiClient(t, func(p *asaka.Panel) {
+				p.Resources[0].Policy.CanViewRecord = func(*web.Request, map[string]any) bool { return false }
+			})
+			apiSeed(t, c, 1, "TOP-SECRET-NAME")
+			r := c.ActingAs(&RsUser{ID: 1}).WithToken("test").WithoutRedirects().PostJSON(endpoint, map[string]any{"ids": []int{1}, "data": map[string]any{"note": "OK"}})
+			if strings.HasPrefix(endpoint, "/api/") {
+				r.AssertStatus(200).AssertDontSee("TOP-SECRET-NAME").AssertDontSee(`"label":`).AssertSee(`"skipped":1`).AssertSee(`"code":"not_found"`)
+			} else {
+				r.AssertStatus(302)
+				c.WithHeader("X-Inertia", "true").Get("/admin/docs").AssertStatus(200).AssertDontSee("TOP-SECRET-NAME").AssertSee(`"skipped":1`)
+			}
+		})
+	}
+}
+
+func TestAPIReviewCallbackShape(t *testing.T) {
+	var seen []string
+	c := apiClient(t, func(p *asaka.Panel) {
+		r := p.Resources[0]
+		r.Columns = append(r.Columns, asaka.TextColumn("price", "Price"), asaka.DateColumn("created_at", "Created"))
+		r.Policy.CanUpdateRecord = func(_ *web.Request, rec map[string]any) bool {
+			seen = append(seen, rec["price"].(string)+":"+rec["created_at"].(string))
+			return true
+		}
+		r.BulkActions = []asaka.Action{asaka.NewAction("touch", "Touch").WithAPI().WithVisible(func(rec map[string]any) bool {
+			price := rec["price"].(string)
+			date := rec["created_at"].(string)
+			return price == "12.50" && !strings.Contains(date, "T")
+		}).WithEach(func(context.Context, map[string]any, map[string]any) error { return nil })}
+	})
+	_, err := db.From(c.Context()).ExecContext(c.Context(), `ALTER TABLE rs_docs ADD price TEXT`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiSeed(t, c, 1, "Alpha")
+	_, err = db.From(c.Context()).ExecContext(c.Context(), `UPDATE rs_docs SET price='12.50' WHERE id=1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.ActingAs(&RsUser{ID: 1}).WithoutRedirects().PostJSON("/admin/docs/actions/touch", map[string]any{"ids": []int{1}}).AssertStatus(302)
+	c.WithToken("test").PostJSON("/api/admin/docs/actions/touch", map[string]any{"ids": []int{1}}).AssertStatus(200).AssertSee(`"done":1`)
+	if len(seen) != 2 || seen[0] != seen[1] {
+		t.Fatalf("UI/API callback rows differ: %v", seen)
+	}
+}
+
+func TestAPIReviewTypedInputErrors(t *testing.T) {
+	type input struct {
+		Count int `json:"count"`
+	}
+	for _, header := range []bool{true, false} {
+		t.Run(fmt.Sprint(header), func(t *testing.T) {
+			c := apiClient(t, func(p *asaka.Panel) {
+				a := asaka.ActionInput(asaka.NewAction("typed", "Typed").WithAPI().WithForm(asaka.TextInput("count", "Count").Node()), func(context.Context, []int64, input) (string, error) { t.Error("invalid input ran"); return "", nil })
+				if header {
+					p.Resources[0].HeaderActions = []asaka.Action{a}
+				} else {
+					p.Resources[0].BulkActions = []asaka.Action{a}
+				}
+			})
+			apiSeed(t, c, 1, "Alpha")
+			for _, prefix := range []string{"/admin", "/api/admin"} {
+				c.ActingAs(&RsUser{ID: 1}).WithToken("test").PostJSON(prefix+"/docs/actions/typed", map[string]any{"ids": []int{1}, "data": map[string]any{"count": "x"}}).AssertStatus(422).AssertSee(`"count"`)
+			}
+		})
+	}
+	p := asaka.New("Bad", "/admin").WithoutAuth().WithAPI(asaka.APIConfig{Guard: auth.Via(func(*web.Request) (*RsUser, error) { return nil, nil })}).Register(&asaka.Resource{Slug: "docs", Table: "rs_docs", API: true, HeaderActions: []asaka.Action{asaka.ActionInput(asaka.NewAction("typed", "Typed").WithAPI(), func(context.Context, []int64, input) (string, error) { return "", nil })}})
+	_, err := pkBuild(laravel.Options{Packages: []laravel.Package{asaka.Package(p)}})
+	if err == nil || !strings.Contains(err.Error(), "Form") {
+		t.Fatalf("expected missing Form startup error, got %v", err)
+	}
+}
+
+func TestAPIReviewHugePage(t *testing.T) {
+	c := apiClient(t)
+	for _, prefix := range []string{"/admin", "/api/admin"} {
+		c.ActingAs(&RsUser{ID: 1}).WithToken("test").Get(prefix + "/docs?page=922337203685477580&limit=100").AssertStatus(422)
+	}
+}
+
+func TestAPIReviewDescribePolicy(t *testing.T) {
+	for _, denial := range []string{"policy", "authorize", "visible", "disabled"} {
+		t.Run(denial, func(t *testing.T) {
+			c := apiClient(t, func(p *asaka.Panel) {
+				a := asaka.NewAction("restricted-header", "Restricted").WithAPI().WithRun(func(context.Context, []int64) (string, error) { t.Error("refused header ran"); return "", nil })
+				switch denial {
+				case "policy":
+					p.Resources[0].Policy.CanUpdate = func(*web.Request) bool { return false }
+				case "authorize":
+					a.Authorize = func(*web.Request, map[string]any) bool { return false }
+				case "visible":
+					a.Visible = func(map[string]any) bool { return false }
+				case "disabled":
+					a.Disabled = func(map[string]any) bool { return true }
+				}
+				p.Resources[0].HeaderActions = []asaka.Action{a}
+			})
+			c.WithToken("test").Get("/api/admin/").AssertStatus(200).AssertDontSee("restricted-header")
+			c.WithToken("test").PostJSON("/api/admin/docs/actions/restricted-header", nil).AssertStatus(403)
+		})
+	}
+}
+
+func TestAPIReviewGuardFailuresThrottled(t *testing.T) {
+	c := apiClient(t)
+	for i := 0; i < 60; i++ {
+		c.Get("/api/admin/").AssertStatus(401)
+	}
+	c.Get("/api/admin/").AssertStatus(429)
+	c.WithToken("test").Get("/api/admin/").AssertStatus(429)
+	c.WithIP("203.0.113.7").WithToken("test").Get("/api/admin/").AssertStatus(200)
+}
+
+func TestAPIReviewRunErrorLogged(t *testing.T) {
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(old)
+	c := apiClient(t, func(p *asaka.Panel) {
+		p.Resources[0].BulkActions = []asaka.Action{asaka.NewAction("broken", "Broken").WithAPI().WithRun(func(context.Context, []int64) (string, error) { return "", errors.New("review-run-error") })}
+	})
+	apiSeed(t, c, 1, "Alpha")
+	c.WithToken("test").PostJSON("/api/admin/docs/actions/broken", map[string]any{"ids": []int{1}}).AssertStatus(200).AssertSee(`"failed":1`).AssertDontSee("review-run-error")
+	if !strings.Contains(logs.String(), "review-run-error") {
+		t.Fatalf("Run error not logged: %s", logs.String())
+	}
+}
+
+func TestAPIReviewRejectSessionMiddleware(t *testing.T) {
+	p := asaka.New("Session", "/session").WithoutAuth().WithAPI(asaka.APIConfig{Guard: auth.Via(func(*web.Request) (*RsUser, error) { t.Error("guard ran with session"); return &RsUser{ID: 1}, nil })})
+	c := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{asaka.Package(p)}, Middleware: func(m *laravel.Middleware, _ *config.Config) {
+		m.API.Append(middleware.StartSession{Store: session.NewMemoryStore(time.Hour)})
+	}}, laraveltest.Env(map[string]string{"SESSION_DRIVER": "memory", "APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}))
+	c.WithToken("test").Get("/api/session/").AssertStatus(403).AssertSee("stateless").AssertHeaderContains("Content-Type", "application/json")
+}
+
+func apiReviewClient(t *testing.T, mutate func(p *asaka.Panel, res *asaka.Resource)) *laraveltest.Client {
+	t.Helper()
+	driver, dsn, dialect := mbDriver(t)
+	rsSchema(t, driver, dsn)
+	raw, err := db.Open(db.Config{URL: dsn}, postgres.Driver, mysql.Driver, sqlite.Driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = raw.ExecContext(context.Background(), `ALTER TABLE rs_docs ADD price DECIMAL(10,2) NULL`); err != nil {
+		t.Fatal(err)
+	}
+	_ = raw.Close()
+	res := &asaka.Resource{
+		Slug: "docs", Table: "rs_docs", Label: "Docs", SingularLabel: "Doc", API: true,
+		Columns: []asaka.Column{
+			asaka.TextColumn("title", "Title").MakeSearchable().MakeSortable(),
+			asaka.TextColumn("price", "Price").MakeSortable(),
+			asaka.DateColumn("created_at", "Created"),
+		},
+		Fields: []asaka.Field{asaka.TextInput("title", "Title"), asaka.NumberInput("price", "Price")},
+	}
+	p := asaka.New("API", "/admin").WithDialect(dialect).WithAPI(asaka.APIConfig{Guard: auth.Via(func(r *web.Request) (*RsUser, error) {
+		switch r.BearerToken() {
+		case "admin":
+			return &RsUser{ID: 1}, nil
+		case "customer":
+			return &RsUser{ID: 7}, nil
+		}
+		return nil, nil
+	}), PerMinute: 1000})
+	p.WithAuthGuard(func(r *web.Request) *web.Response {
+		if auth.ID(r) != "1" {
+			return web.Abort(http.StatusForbidden)
+		}
+		return nil
+	})
+	p.Register(res)
+	if mutate != nil {
+		mutate(p, p.Resources[0])
+	}
+	c := laraveltest.New(t, laravel.Options{Drivers: []db.Driver{postgres.Driver, mysql.Driver, sqlite.Driver}, Packages: []laravel.Package{asaka.Package(p)}}, laraveltest.Env(map[string]string{"DATABASE_URL": dsn, "APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}))
+	_, err = db.From(c.Context()).ExecContext(c.Context(), `INSERT INTO rs_docs (id,title,owner_id,amount,tenant_id,price,created_at,updated_at) VALUES (1,'Alpha',1,10,1,12.50,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),(2,'TOP-SECRET-NAME',1,20,1,99.99,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestAPIReviewCursorDates(t *testing.T) {
+	c := apiReviewClient(t, func(p *asaka.Panel, res *asaka.Resource) {
+		res.Columns[2] = asaka.DateColumn("created_at", "Created").MakeSortable()
+	})
+	for i := 3; i <= 6; i++ {
+		_, err := db.From(c.Context()).ExecContext(c.Context(), fmt.Sprintf(`INSERT INTO rs_docs (id,title,price,created_at) VALUES (%d,'D%d',%d.25,'2026-01-0%d 10:00:00.123456')`, i, i, i, i))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _ = db.From(c.Context()).ExecContext(c.Context(), `DELETE FROM rs_docs WHERE id IN (1,2)`)
+	for _, sort := range []string{"created_at", "price"} {
+		cur := ""
+		var got []string
+		for i := 0; i < 6; i++ {
+			u := "/api/admin/docs?pagination=cursor&limit=1&dir=asc&sort=" + sort
+			if cur != "" {
+				u += "&cursor=" + cur
+			}
+			r := c.WithToken("admin").Get(u)
+			if r.Status != 200 {
+				t.Errorf("%s: status %d %s", sort, r.Status, r.Body)
+				break
+			}
+			m := r.JSON[map[string]any]()
+			for _, row := range m["data"].([]any) {
+				got = append(got, row.(map[string]any)["title"].(string))
+			}
+			cur, _ = m["meta"].(map[string]any)["next_cursor"].(string)
+			if cur == "" {
+				break
+			}
+		}
+		t.Logf("%s order: %v", sort, got)
+		if strings.Join(got, ",") != "D3,D4,D5,D6" {
+			t.Errorf("BAD cursor paging by %s: %v", sort, got)
+		}
+		// same via UI cursor
+	}
+}
+
+func TestAPIReviewDefaultSortCursor(t *testing.T) {
+	c := apiReviewClient(t, func(p *asaka.Panel, res *asaka.Resource) {
+		res.DefaultSort = "amount"
+		res.DefaultDir = "desc"
+	})
+	m := c.WithToken("admin").Get("/api/admin/docs?pagination=cursor&limit=1").JSON[map[string]any]()
+	cur := m["meta"].(map[string]any)["next_cursor"].(string)
+	b, _ := base64.RawURLEncoding.DecodeString(cur)
+	if !strings.Contains(string(b), `"s":"amount"`) || strings.Contains(string(b), `"v":null`) {
+		t.Fatalf("default sort cursor: %s", b)
+	}
+}
+
+func TestAPIReviewDatabaseRows(t *testing.T) {
+	var seen []map[string]any
+	c := apiReviewClient(t, func(p *asaka.Panel, res *asaka.Resource) {
+		res.BulkActions = []asaka.Action{asaka.NewAction("touch", "Touch").WithAPI().WithEach(func(_ context.Context, rec map[string]any, _ map[string]any) error {
+			seen = append(seen, rec)
+			return nil
+		})}
+	})
+	c.ActingAs(&RsUser{ID: 7}).WithoutRedirects().Get("/admin/docs").AssertStatus(403)
+	c.WithToken("customer").Get("/api/admin/docs").AssertStatus(403)
+	c.ActingAs(&RsUser{ID: 1}).WithoutRedirects().PostJSON("/admin/docs/actions/touch", map[string]any{"ids": []int{1}}).AssertStatus(302)
+	c.WithToken("admin").PostJSON("/api/admin/docs/actions/touch", map[string]any{"ids": []int{1}}).AssertStatus(200)
+	if len(seen) != 2 || !reflect.DeepEqual(seen[0], seen[1]) {
+		t.Fatalf("UI/API rows differ: %#v", seen)
+	}
+	for _, path := range []string{"/api/admin/docs", "/api/admin/docs/1"} {
+		c.WithToken("admin").Get(path).AssertStatus(200).AssertSee(`"price":12.5`).AssertSee("T")
+	}
+	for _, prefix := range []string{"/admin", "/api/admin"} {
+		c.ActingAs(&RsUser{ID: 1}).WithToken("admin").Get(prefix + "/docs?page=922337203685477580&limit=100").AssertStatus(422)
+	}
+}
+
+func TestAPIReviewHiddenOutput(t *testing.T) {
+	c := apiClient(t, func(p *asaka.Panel) {
+		r := p.Resources[0]
+		r.Columns[1] = r.Columns[1].MakeToggleable(true)
+		r.Fields = append(r.Fields, asaka.TextInput("title", "Title").MakeHiddenOn("edit"))
+	})
+	apiSeed(t, c, 1, "Alpha")
+	for _, path := range []string{"/api/admin/", "/api/admin/docs", "/api/admin/docs/1"} {
+		c.WithToken("test").Get(path).AssertStatus(200).AssertDontSee(`"tenant_id"`).AssertDontSee(`"amount"`).AssertDontSee(`"title"`).AssertDontSee("Alpha")
+	}
 }

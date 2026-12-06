@@ -312,6 +312,7 @@ func (c Column) SummarizeRange() Column {
 
 // Action defines a custom row, header, or bulk action button with optional modal form.
 type Action struct {
+	typedInput           bool
 	API                  bool                                                                        `json:"-"`
 	Name                 string                                                                      `json:"name"`
 	Label                string                                                                      `json:"label"`

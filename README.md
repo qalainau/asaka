@@ -860,7 +860,7 @@ curl -X POST \
 
 - **Stateless auth only:** API routes run without session or CSRF middleware. Browser cookies alone do not authenticate requests.
 - **Tenancy:** When panel tenancy is enabled, pass an optional `X-Asaka-Tenant` header. Asaka checks membership against the authenticated user's tenants and defaults to the user's first tenant when the header is omitted.
-- **Authorization and field filtering:** Resource policies, query scopes, per-record checks, and `VisibleFor` are enforced. Hidden fields, `password` fields, and default-hidden columns are excluded from responses and filters.
+- **Authorization and field filtering:** Resource policies, query scopes, per-record checks, and `VisibleFor` are enforced. Hidden fields, `password` fields, fields with non-empty `HiddenOn`, and columns with `ToggledHiddenByDefault` are excluded from responses and filters.
 
 ### Data Format and Errors
 
@@ -878,9 +878,9 @@ Common error status codes:
 
 API actions return the v0.24 bulk-banner JSON structure: summary counts (`done`, `rejected`, `failed`, `skipped`) plus per-record `entries` containing `status`, `reason`, and `code`. API action responses never emit flash messages, toasts, or redirects.
 
-Only synchronous regular executable actions can be exposed via `.WithAPI()`. Queued actions, workflow `ResumeAction`, and replicate links/actions are not exposed.
+Only synchronous regular executable actions can be exposed via `.WithAPI()` (HTTP `200`; v0.30 has no queued-action `202` response or status URL). Queued actions, workflow `ResumeAction`, and replicate links/actions are not exposed.
 
-To share typed, validated form input between UI and API actions, wrap an action with `asaka.ActionInput[T]`. Field values are decoded into `T` using standard `json` struct tags:
+To share typed, validated form input between UI and API actions, wrap an action with `asaka.ActionInput[T]`. `ActionInput` requires a `Form` (checked at package startup). Field values are decoded into `T` using standard `json` struct tags; undecodable values return `422` with field errors:
 
 ```go
 type ApproveInput struct {

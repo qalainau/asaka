@@ -164,7 +164,10 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	started := time.Now()
 	sortCol := r.URL.Query().Get("sort")
 	sortDir := strings.ToLower(r.URL.Query().Get("dir"))
-	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	page, pageErr := strconv.Atoi(r.URL.Query().Get("page"))
+	if page > 1_000_000 || pageErr != nil && r.URL.Query().Get("page") != "" {
+		return web.JSON(map[string]any{"errors": map[string]string{"page": "Page must be at most 1000000."}}).WithStatus(422)
+	}
 	if page < 1 {
 		page = 1
 	}
@@ -351,6 +354,11 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 				orderExpr = fmt.Sprintf(`base."%s" ASC NULLS LAST, %s`, validGroup, orderExpr)
 			}
 		}
+		if isAPI(r) {
+			// Preserve database precision for cursor boundaries without changing the
+			// record values supplied to application callbacks.
+			selectCols = append(selectCols, p.Dialect.CastText(sortExpr)+` AS "__asaka_cursor_value"`)
+		}
 		queryWhereParts := append([]string{}, whereParts...)
 		queryArgs := append([]any{}, args...)
 		queryArgIdx := argIdx
@@ -407,6 +415,9 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		sortRowKey := validSort
 		if _, ok := joinMap[validSort]; ok {
 			sortRowKey = validSort + "__label"
+		}
+		if isAPI(r) {
+			sortRowKey = "__asaka_cursor_value"
 		}
 		if hasNext && len(rows) > 0 {
 			last := rows[len(rows)-1]
@@ -474,8 +485,9 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	if isAPI(r) {
 		data := make([]map[string]any, 0, len(rows))
 		for _, row := range rows {
+			delete(row, "__asaka_cursor_value")
 			if res.Policy.AllowsViewRecord(r, row) {
-				data = append(data, apiRecord(res, row))
+				data = append(data, apiRecord(r, res, row))
 			}
 		}
 		return web.JSON(map[string]any{"data": data, "meta": map[string]any{"page": page, "per_page": perPage, "total": total, "has_next": hasNext || (pagMode == PaginationOffset && int64(page*perPage) < total), "has_prev": hasPrev || page > 1, "next_cursor": nextCursor, "prev_cursor": prevCursor}})

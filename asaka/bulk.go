@@ -518,7 +518,11 @@ func (b *bulkRun) counts() (done, rejected, failed, skipped int) {
 func (b *bulkRun) result() BulkResult {
 	out := BulkResult{Records: make([]BulkRecord, len(b.entries))}
 	for i, e := range b.entries {
-		out.Records[i] = BulkRecord{ID: e.id(), Label: b.res.bulkLabel(e), Status: e.status, Reason: e.reasonIn(b.p.tr(b.r)), Code: e.code}
+		label := ""
+		if e.code != "not_found" {
+			label = b.res.bulkLabel(e)
+		}
+		out.Records[i] = BulkRecord{ID: e.id(), Label: label, Status: e.status, Reason: e.reasonIn(b.p.tr(b.r)), Code: e.code}
 	}
 	return out
 }
@@ -873,16 +877,19 @@ func runEach(r *web.Request, res *Resource, action *Action, e *bulkEntry, data m
 func (p *Panel) runBulkAction(r *web.Request, res *Resource, action *Action, entries []*bulkEntry, body bulkBody, formData map[string]any) *web.Response {
 	run := &bulkRun{p: p, r: r, res: res, label: action.Label, kind: "action", entries: entries, allOrNothing: action.Each == nil, requestID: body.RequestID}
 	_, _, scoped := p.tenantScope(r, res)
-	perRecord := isAPI(r) || res.Policy.CanUpdateRecord != nil || action.Authorize != nil || action.Each != nil
+	perRecord := res.Policy.CanViewRecord != nil || isAPI(r) || res.Policy.CanUpdateRecord != nil || action.Authorize != nil || action.Each != nil
 	if perRecord || scoped || p.readScopeOf(r, res) != nil {
 		if err := p.loadBulkRecords(r, res, entries, false, perRecord); err != nil {
 			return web.Fail(err)
 		}
 		// Running an action changes the records, so the user needs the update of each one.
-		run.refuse(res.Policy.AllowsUpdateRecord)
-		if isAPI(r) {
-			run.refuse(res.Policy.AllowsViewRecord)
+		for _, e := range entries {
+			if e.rec != nil && !res.Policy.AllowsViewRecord(r, e.rec) {
+				e.set(BulkSkipped, "not_found", reasonNotFound)
+				e.rec = nil
+			}
 		}
+		run.refuse(res.Policy.AllowsUpdateRecord)
 		for _, e := range entries {
 			if e.rec != nil {
 				res.stripPolicyColumns(e.rec)
@@ -947,7 +954,11 @@ func (p *Panel) runBulkAction(r *web.Request, res *Resource, action *Action, ent
 			msg, err = action.Run(r, ids)
 		}
 		if err != nil {
+			if response := actionInputResponse(err); response != nil {
+				return response
+			}
 			if isAPI(r) {
+				slog.ErrorContext(r, "asaka: a bulk action failed", "resource", res.Slug, "action", action.Name, "error", err)
 				for _, e := range entries {
 					if e.pending() {
 						e.set(BulkFailed, "failed", reasonFailed)

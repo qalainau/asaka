@@ -3,6 +3,7 @@ package asaka
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"go.laravel.com/auth"
 	"go.laravel.com/middleware"
+	"go.laravel.com/rate"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 )
@@ -27,6 +29,7 @@ func (a Action) WithAPI() Action              { a.API = true; return a }
 
 // ActionInput decodes validated form values for both UI and API actions.
 func ActionInput[T any](a Action, run func(context.Context, []int64, T) (string, error)) Action {
+	a.typedInput = true
 	return a.WithRunForm(func(ctx context.Context, ids []int64, data map[string]any) (string, error) {
 		var input T
 		b, err := json.Marshal(data)
@@ -34,15 +37,39 @@ func ActionInput[T any](a Action, run func(context.Context, []int64, T) (string,
 			return "", err
 		}
 		if err = json.Unmarshal(b, &input); err != nil {
-			return "", fmt.Errorf("asaka: action input: %w", err)
+			return "", &actionInputError{err}
 		}
 		return run(ctx, ids, input)
 	})
 }
 
+type actionInputError struct{ error }
+
+func actionInputResponse(err error) *web.Response {
+	var inputErr *actionInputError
+	if !errors.As(err, &inputErr) {
+		return nil
+	}
+	field := "_form"
+	var typeErr *json.UnmarshalTypeError
+	if errors.As(inputErr.error, &typeErr) && typeErr.Field != "" {
+		field = typeErr.Field
+	}
+	return web.JSON(map[string]any{"errors": map[string]string{field: "Invalid action input."}}).WithStatus(422)
+}
+
 type apiRequestKey struct{}
 
-func isAPI(r *web.Request) bool { v, _ := r.Value(apiRequestKey{}).(bool); return v }
+// Keep serialization values outside record maps so application callbacks receive
+// exactly the UI row shape. Maps stay alive until the request completes.
+type apiRowValues struct {
+	row     map[string]any
+	values  map[string]any
+	numeric map[string]bool
+}
+type apiRequestState struct{ rows map[string]apiRowValues }
+
+func isAPI(r *web.Request) bool { v, _ := r.Value(apiRequestKey{}).(*apiRequestState); return v != nil }
 func apiErrorResponse(status int) *web.Response {
 	if status == 422 {
 		return web.JSON(map[string]any{"message": http.StatusText(status), "errors": map[string]string{"_form": "Invalid action input."}}).WithStatus(status)
@@ -50,6 +77,18 @@ func apiErrorResponse(status int) *web.Response {
 	return web.JSON(map[string]any{"message": http.StatusText(status)}).WithStatus(status)
 }
 func (p *Panel) apiError() error {
+	for _, res := range p.Resources {
+		if res == nil {
+			continue
+		}
+		for _, group := range [][]Action{res.HeaderActions, res.RowActions, res.BulkActions} {
+			for _, a := range group {
+				if a.typedInput && len(a.Form) == 0 {
+					return fmt.Errorf("asaka: ActionInput %q requires a Form", a.Name)
+				}
+			}
+		}
+	}
 	if p.api == nil {
 		return nil
 	}
@@ -79,14 +118,55 @@ func (p *Panel) apiError() error {
 	return nil
 }
 
+// Reject stateful requests before the request guard can accept a session user.
+type apiGuardMiddleware struct{ p *Panel }
+
+func (m apiGuardMiddleware) Handle(r *web.Request, next web.Next) *web.Response {
+	if r.HasSession() {
+		return web.JSON(map[string]any{"message": "Asaka API requires stateless requests; remove session middleware."}).WithStatus(403)
+	}
+	key := "asaka:api:guard:" + m.p.Prefix + ":" + r.IP()
+	if _, err := rate.Check(r, key, rate.PerMinute(60)); err != nil {
+		return apiErrorResponse(429)
+	}
+	authenticated := false
+	response := m.p.api.Guard.Handle(r, func(r *web.Request) *web.Response {
+		if auth.ID(r) == "" {
+			return apiErrorResponse(401)
+		}
+		authenticated = true
+		return next(r)
+	})
+	if !authenticated {
+		if _, err := rate.Attempt(r, key, rate.PerMinute(60)); err != nil {
+			return apiErrorResponse(429)
+		}
+		return apiErrorResponse(401)
+	}
+	return response
+}
+
 type apiTenantMiddleware struct{ p *Panel }
 
 func (m apiTenantMiddleware) Handle(r *web.Request, next web.Next) *web.Response {
 	if auth.ID(r) == "" {
 		return apiErrorResponse(401)
 	}
-	r = r.WithContext(context.WithValue(r.Context(), apiRequestKey{}, true))
+	r = r.WithContext(context.WithValue(r.Context(), apiRequestKey{}, &apiRequestState{rows: map[string]apiRowValues{}}))
 	p := m.p
+	if p.Guard != nil && p.Guard(r) != nil {
+		return apiErrorResponse(403)
+	}
+	if p.accounts != nil {
+		// accounts.guard only uses session for redirects; force its JSON branch.
+		r.Header.Set("Accept", "application/json")
+		if p.accounts.guard(r, true) != nil {
+			return apiErrorResponse(403)
+		}
+	}
+	if p.Auth != nil && p.Auth.Enabled && (!r.HasSession() || p.CurrentUser(r) == nil) {
+		return apiErrorResponse(403)
+	}
 	if p.Tenancy != nil {
 		if p.Tenancy.ListTenants == nil {
 			return apiErrorResponse(403)
@@ -126,7 +206,7 @@ func (p *Panel) mountAPI(route *routing.Router) {
 	if limit <= 0 {
 		limit = 60
 	}
-	route = route.Prefix(prefix).Middleware(p.api.Guard, apiTenantMiddleware{p}, middleware.ThrottlePerMinute(limit).WithBucket("asaka:api:"+prefix))
+	route = route.Prefix(prefix).Middleware(apiGuardMiddleware{p}, apiTenantMiddleware{p}, middleware.ThrottlePerMinute(limit).WithBucket("asaka:api:"+prefix))
 	route.Get("/", p.describeAPI)
 	for _, res := range p.Resources {
 		if res == nil || !res.API {
@@ -201,8 +281,16 @@ func apiResource(res *Resource) *Resource {
 	c.Stats = nil
 	return &c
 }
-func apiRecord(res *Resource, row map[string]any) map[string]any {
+func apiRecord(r *web.Request, res *Resource, row map[string]any) map[string]any {
 	out := map[string]any{}
+	values := row
+	var numeric map[string]bool
+	if state, _ := r.Value(apiRequestKey{}).(*apiRequestState); state != nil {
+		if saved, ok := state.rows[fmt.Sprintf("%p", row)]; ok {
+			values = saved.values
+			numeric = saved.numeric
+		}
+	}
 	names := map[string]bool{"id": true}
 	for _, col := range res.Columns {
 		names[col.Name] = true
@@ -211,7 +299,10 @@ func apiRecord(res *Resource, row map[string]any) map[string]any {
 		names[f.Name] = true
 	}
 	for name := range names {
-		if v, ok := row[name]; ok {
+		if v, ok := values[name]; ok {
+			if numeric[name] {
+				v = apiNumber(v)
+			}
 			if t, ok := v.(time.Time); ok {
 				v = t.Format(time.RFC3339Nano)
 			}
@@ -276,7 +367,7 @@ func (p *Panel) describeAPI(r *web.Request) *web.Response {
 					continue
 				}
 				used[a.Name] = true
-				if i == 0 && (a.Authorize != nil && !a.Authorize(r, nil) || a.Visible != nil && !a.Visible(nil) || a.Disabled != nil && a.Disabled(nil)) {
+				if i == 0 && (!res.Policy.AllowsUpdate(r) || a.Authorize != nil && !a.Authorize(r, nil) || a.Visible != nil && !a.Visible(nil) || a.Disabled != nil && a.Disabled(nil)) {
 					continue
 				}
 				inputs := []any{}

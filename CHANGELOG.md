@@ -8,13 +8,13 @@ All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in
 
 - Opt-in JSON API for resource list/show endpoints and synchronous actions via `Panel.WithAPI(APIConfig)`, `Resource.API`, and `Action.WithAPI`, registered only under the framework API group via `asaka.Package`.
 - `GET` discovery endpoint, cursor and page pagination capped at 100 rows per request, and typed `ActionInput[T]` handlers shared between UI and API.
-- Synchronous API actions reuse existing form validation and the v0.24 bulk JSON result shape; queued actions are not exposed over the API.
+- Synchronous API actions reuse existing form validation and the v0.24 bulk JSON result shape; queued actions are not exposed over the API (no action `202` response or status URL in v0.30).
 
 ### Security
 
 - Requires an application-supplied stateless `auth.Via` guard; API routes never use sessions or CSRF protection and enforce user-scoped throttling (default 60 requests/minute).
 - Resolves multi-tenant context from `X-Asaka-Tenant` checked against `ListTenants`, defaulting to the user's first authorized tenant.
-- Enforces the same policies, `Scope`, per-row authorization checks, and `VisibleFor` rules as the panel, omitting hidden and password fields.
+- Enforces the same policies, `Scope`, per-row authorization checks, and `VisibleFor` rules as the panel, omitting hidden and password fields, fields with non-empty `HiddenOn`, and columns with `ToggledHiddenByDefault`.
 - Unmarked resources and actions return `404`, and direct CRUD write endpoints are not exposed.
 
 ## [v0.29.0] - 2026-12-06

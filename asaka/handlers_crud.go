@@ -571,6 +571,9 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 		msg, err = action.Run(r, nil)
 	}
 	if err != nil {
+		if response := actionInputResponse(err); response != nil {
+			return response
+		}
 		return web.Fail(err)
 	}
 	// The activity log keeps English: it is what the database holds.
