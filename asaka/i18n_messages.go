@@ -15,6 +15,7 @@ var serverMessages = map[string]map[string]string{
 		"assistantLimit":      "Too many assistant requests. Please try again later.",
 		"assistantSteps":      "I stopped after too many steps.",
 		"assistantStale":      "The record changed after it was read. Read it again.",
+		"assistantTooLarge":   "This conversation is too long. Start a new chat.",
 
 		"authThrottled":            "Too many attempts. Try again in {seconds} seconds.",
 		"authCurrentPassword":      "The current password is incorrect.",
@@ -183,6 +184,7 @@ var serverMessages = map[string]map[string]string{
 		"assistantLimit":      "アシスタントへのリクエストが多すぎます。しばらくしてからお試しください。",
 		"assistantSteps":      "手順が多すぎたため停止しました。",
 		"assistantStale":      "読み取り後にレコードが変更されました。もう一度読み取ってください。",
+		"assistantTooLarge":   "会話が長すぎます。新しいチャットを始めてください。",
 
 		"authThrottled":            "試行回数が多すぎます。{seconds} 秒後にお試しください。",
 		"authCurrentPassword":      "現在のパスワードが正しくありません。",
@@ -343,6 +345,7 @@ var serverMessages = map[string]map[string]string{
 		"assistantLimit":      "طلبات المساعد كثيرة جدًا. يرجى المحاولة لاحقًا.",
 		"assistantSteps":      "توقفت بعد عدد كبير من الخطوات.",
 		"assistantStale":      "تغير السجل بعد قراءته. اقرأه مرة أخرى.",
+		"assistantTooLarge":   "هذه المحادثة طويلة جدًا. ابدأ محادثة جديدة.",
 
 		"authThrottled":            "محاولات كثيرة. حاول مجددًا بعد {seconds} ثانية.",
 		"authCurrentPassword":      "كلمة المرور الحالية غير صحيحة.",

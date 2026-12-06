@@ -31,6 +31,8 @@ import {
 } from 'lucide-react';
 import { type ClipboardEvent, type ComponentType, createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 
+import AssistantChat from '@/components/AssistantChat';
+
 import { useDialogFocus, usePopoverFocus } from '@/lib/useDialogFocus';
 import { asakaHeaders } from '@/lib/csrf';
 import { useFormat } from '@/lib/format';
@@ -132,7 +134,7 @@ export type SchemaField = {
 };
 
 export type SchemaNode = {
-    kind: 'section' | 'tabs' | 'tab' | 'grid' | 'wizard' | 'step' | 'fieldset' | 'split' | 'callout' | 'placeholder' | 'field';
+    kind: 'assistant' | 'section' | 'tabs' | 'tab' | 'grid' | 'wizard' | 'step' | 'fieldset' | 'split' | 'callout' | 'placeholder' | 'field';
     label?: string;
     description?: string;
     icon?: string;
@@ -3407,6 +3409,8 @@ function SchemaNodeView({
     }
 
     switch (node.kind) {
+        case 'assistant':
+            return <AssistantChat label={node.label} />;
         case 'tabs':
             return (
                 <TabsNodeView

@@ -1,3 +1,4 @@
+import AssistantChat from '@/components/AssistantChat';
 import { Link, router } from '@inertiajs/react';
 import {
     Activity,
@@ -963,6 +964,7 @@ export default function AdminLayout({
                     </form>
                 </div>
             )}
+            <AssistantChat launcher />
         </div>
     );
 }

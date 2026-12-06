@@ -293,7 +293,7 @@ func transcriptMessages(items []assistantItem) ([]AssistantMessage, error) {
 func (p *Panel) assistantBody(r *web.Request, dest any) *web.Response {
 	b, err := io.ReadAll(io.LimitReader(r.Body, (512<<10)+1))
 	if len(b) > 512<<10 {
-		return apiErrorResponse(413)
+		return web.JSON(map[string]any{"error": "too_large", "message": p.tr(r).T("assistantTooLarge")}).WithStatus(413)
 	}
 	if err != nil || json.Unmarshal(b, dest) != nil {
 		return apiErrorResponse(422)
@@ -392,6 +392,12 @@ func (p *Panel) handleAssistant(r *web.Request) *web.Response {
 		results := []assistantResult{}
 		modelResults := []AssistantToolResult{}
 		for _, call := range reply.ToolCalls {
+			// A model may propose an action, but only the confirmation endpoint can spend a token.
+			var input map[string]json.RawMessage
+			if json.Unmarshal(call.Input, &input) == nil && input != nil {
+				delete(input, "confirmation")
+				call.Input, _ = json.Marshal(input)
+			}
 			binding, ok := m.tools[call.Name]
 			result := mcpFailure(p.tr(r).T("assistantToolError"))
 			if ok {

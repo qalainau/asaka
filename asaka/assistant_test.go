@@ -110,6 +110,9 @@ func TestAssistantValidationAndLimits(t *testing.T) {
 			if strings.Contains(r.Body, "SECRET") {
 				t.Fatal("leaked provider error")
 			}
+			if kind == "large" {
+				r.AssertSee(`"error":"too_large"`).AssertSee("This conversation is too long. Start a new chat.")
+			}
 			if kind == "steps" && !strings.Contains(r.Body, "too many steps") {
 				t.Fatal(r.Body)
 			}
@@ -325,5 +328,33 @@ func TestAssistantMultipleToolsInCallOrder(t *testing.T) {
 	got := m.requests[1].Messages[2].ToolResults
 	if len(got) != 2 || got[0].ID != "a" || got[1].ID != "b" {
 		t.Fatal(got)
+	}
+}
+
+func TestAssistantCannotSpendModelSuppliedConfirmation(t *testing.T) {
+	m := &scriptedAssistant{}
+	calls := 0
+	c := mcpClient(t, func(p *asaka.Panel) {
+		p.WithAssistant(asaka.AssistantConfig{Model: m})
+		p.Resources[0].Policy = asaka.Policy{}
+		p.Resources[0].BulkActions[0] = p.Resources[0].BulkActions[0].WithConfirm("Review?").WithEach(func(context.Context, map[string]any, map[string]any) error { calls++; return nil })
+	})
+	apiSeed(t, c, 1, "Alpha")
+	c = c.WithToken("test").ActingAs(&RsUser{ID: 1})
+	version := mcpGetVersion(t, c, 1)
+	args := map[string]any{"ids": []int{1}, "versions": map[string]string{"1": version}, "data": map[string]any{"note": "OK"}}
+	first := mcpCall(t, c, "docs_touch", args)
+	token := first["structuredContent"].(map[string]any)["confirmation"].(string)
+	args["confirmation"] = token
+	input, _ := json.Marshal(args)
+	m.replies = []asaka.AssistantReply{{ToolCalls: []asaka.AssistantToolCall{{ID: "a", Name: "docs_touch", Input: input}}}}
+	items := c.PostJSON("/admin/assistant", map[string]any{"message": "Touch"}).AssertOK().JSON[map[string]any]()["items"].([]any)
+	display := items[2].(map[string]any)["results"].([]any)[0].(map[string]any)["display"].(map[string]any)
+	if calls != 0 || display["kind"] != "confirm" {
+		t.Fatalf("calls=%d display=%v", calls, display)
+	}
+	// The original MCP token was valid and has not been consumed by the model.
+	if result := mcpCall(t, c, "docs_touch", args); result["isError"] == true || calls != 1 {
+		t.Fatalf("calls=%d result=%v", calls, result)
 	}
 }

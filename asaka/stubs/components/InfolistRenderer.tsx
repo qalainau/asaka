@@ -1,6 +1,7 @@
 import { Check, CheckCircle2, ChevronDown, ChevronRight, Copy, ExternalLink, XCircle } from 'lucide-react';
 import { useState } from 'react';
 
+import AssistantChat from '@/components/AssistantChat';
 import type { SchemaCondition } from '@/components/SchemaRenderer';
 import { useFormat } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
@@ -391,6 +392,7 @@ function NodeSwitch({ node, record }: { node: InfolistNode; record: Record<strin
             </div>
         );
     }
+    if (node.kind === 'entry' && node.entry?.type === 'assistant') return <AssistantChat label={node.entry.label} />;
     if (node.kind === 'entry' && node.entry) {
         return (
             <dl className={node.entry.span_full ? 'col-span-full' : ''}>

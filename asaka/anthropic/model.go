@@ -17,6 +17,7 @@ type Model struct {
 	APIKey, Model   string
 	MaxTokens       int64
 	Effort, BaseURL string
+	NoFallback      bool
 }
 
 func (m Model) Respond(ctx context.Context, req asaka.AssistantRequest) (asaka.AssistantReply, error) {
@@ -36,46 +37,50 @@ func (m Model) Respond(ctx context.Context, req asaka.AssistantRequest) (asaka.A
 	if tokens == 0 {
 		tokens = 16000
 	}
-	params := sdk.MessageNewParams{Model: sdk.Model(name), MaxTokens: tokens, System: []sdk.TextBlockParam{{Text: req.System}}}
+	params := sdk.BetaMessageNewParams{Model: sdk.Model(name), MaxTokens: tokens, System: []sdk.BetaTextBlockParam{{Text: req.System}}}
+	if !m.NoFallback {
+		params.Betas = []sdk.AnthropicBeta{"server-side-fallback-2026-07-01"}
+		params.Fallbacks = sdk.BetaFallbacksParamOfDefault()
+	}
 	if m.Effort != "" {
-		params.OutputConfig = sdk.OutputConfigParam{Effort: sdk.OutputConfigEffort(m.Effort)}
+		params.OutputConfig = sdk.BetaOutputConfigParam{Effort: sdk.BetaOutputConfigEffort(m.Effort)}
 	}
 	for _, message := range req.Messages {
-		blocks := []sdk.ContentBlockParamUnion{}
+		blocks := []sdk.BetaContentBlockParamUnion{}
 		if message.Role == "assistant" && len(message.Raw) > 0 {
 			var raw []json.RawMessage
 			if err := json.Unmarshal(message.Raw, &raw); err != nil {
 				return asaka.AssistantReply{}, err
 			}
 			for _, b := range raw {
-				blocks = append(blocks, param.Override[sdk.ContentBlockParamUnion](b))
+				blocks = append(blocks, param.Override[sdk.BetaContentBlockParamUnion](b))
 			}
 		} else {
 			if message.Text != "" {
-				blocks = append(blocks, sdk.NewTextBlock(message.Text))
+				blocks = append(blocks, sdk.NewBetaTextBlock(message.Text))
 			}
 			for _, call := range message.ToolCalls {
-				blocks = append(blocks, sdk.NewToolUseBlock(call.ID, call.Input, call.Name))
+				blocks = append(blocks, sdk.NewBetaToolUseBlock(call.ID, call.Input, call.Name))
 			}
 			for _, result := range message.ToolResults {
-				blocks = append(blocks, sdk.NewToolResultBlock(result.ID, result.Content, result.IsError))
+				blocks = append(blocks, sdk.NewBetaToolResultBlock(result.ID, result.Content, result.IsError))
 			}
 		}
 		if message.Role == "assistant" {
-			params.Messages = append(params.Messages, sdk.NewAssistantMessage(blocks...))
+			params.Messages = append(params.Messages, sdk.BetaMessageParam{OfAssistant: &sdk.BetaAssistantMessageParam{Content: blocks}})
 		} else {
-			params.Messages = append(params.Messages, sdk.NewUserMessage(blocks...))
+			params.Messages = append(params.Messages, sdk.NewBetaUserMessage(blocks...))
 		}
 	}
 	for _, tool := range req.Tools {
 		schemaBytes, _ := json.Marshal(tool.InputSchema)
-		var schema sdk.ToolInputSchemaParam
+		var schema sdk.BetaToolInputSchemaParam
 		if err := json.Unmarshal(schemaBytes, &schema); err != nil {
 			return asaka.AssistantReply{}, err
 		}
-		params.Tools = append(params.Tools, sdk.ToolUnionParam{OfTool: &sdk.ToolParam{Name: tool.Name, Description: sdk.String(tool.Description), InputSchema: schema}})
+		params.Tools = append(params.Tools, sdk.BetaToolUnionParam{OfTool: &sdk.BetaToolParam{Name: tool.Name, Description: sdk.String(tool.Description), InputSchema: schema}})
 	}
-	response, err := client.Messages.New(ctx, params)
+	response, err := client.Beta.Messages.New(ctx, params)
 	if err != nil {
 		return asaka.AssistantReply{}, err
 	}
