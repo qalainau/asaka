@@ -629,7 +629,7 @@ export default function ResourceIndex({
             }
             if (openActionGroup) {
                 const target = e.target as HTMLElement | null;
-                if (!target?.closest('[data-action-group-menu]')) {
+                if (!target?.closest('[data-action-group-menu], [role="dialog"]')) {
                     setOpenActionGroup(null);
                 }
             }
@@ -1506,7 +1506,7 @@ export default function ResourceIndex({
                                                     type="button"
                                                     disabled={rm?.disabled}
                                                     onClick={() => {
-                                                        setOpenActionGroup(null);
+                                                        if (!(act.form?.length || act.modal_heading || act.slide_over)) setOpenActionGroup(null);
                                                         handleCustomAction(
                                                             rm?.url ? { ...act, url: rm.url } : act,
                                                             rowSelection(id),
@@ -1662,6 +1662,7 @@ export default function ResourceIndex({
         href?: string;
         newTab?: boolean;
         onSelect?: () => void;
+        opensDialog?: boolean;
     };
 
     function renderHeaderMenu(
@@ -1709,7 +1710,7 @@ export default function ResourceIndex({
                                     key={item.key}
                                     type="button"
                                     onClick={() => {
-                                        setOpenActionGroup(null);
+                                        if (!item.opensDialog) setOpenActionGroup(null);
                                         item.onSelect?.();
                                     }}
                                     className={itemClass}
@@ -1808,6 +1809,7 @@ export default function ResourceIndex({
                                     key: act.name,
                                     label: tLabel(act.label),
                                     onSelect: () => handleCustomAction(act, null),
+                                    opensDialog: Boolean(act.form?.length || act.modal_heading || act.slide_over),
                                 })),
                             ),
                         )}
@@ -1902,7 +1904,7 @@ export default function ResourceIndex({
                                                     : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800'
                                             }`}
                                         >
-                                            <span>{tLabel(tab.label)}</span>
+                                            {tLabel(tab.label)}
                                             <span
                                                 className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
                                                     isActive
@@ -2009,6 +2011,7 @@ export default function ResourceIndex({
                                         return (
                                             <select
                                                 key={f.name}
+                                                aria-label={tLabel(f.label)}
                                                 value={query.filters?.[f.name] ?? ''}
                                                 onChange={(e) =>
                                                     visitWithParams({ [`filter_${f.name}`]: e.target.value, page: 1 })

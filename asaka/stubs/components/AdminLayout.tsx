@@ -756,7 +756,7 @@ export default function AdminLayout({
                                 type="button"
                                 onClick={toggleDir}
                                 title={t('switchDirection')}
-                                aria-label={t('switchDirection')}
+                                aria-label={`LTR / RTL ${t('switchDirection')}`}
                                 className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 font-mono text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                             >
                                 <span className={dir === 'ltr' ? 'text-cyan-600 dark:text-cyan-400' : 'opacity-45'}>

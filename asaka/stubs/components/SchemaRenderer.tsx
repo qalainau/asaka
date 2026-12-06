@@ -687,6 +687,7 @@ const COLOR_PRESETS = [
 ];
 
 function PasswordInputField({
+    id,
     field,
     value,
     onChange,
@@ -694,12 +695,14 @@ function PasswordInputField({
     field: SchemaField;
     value: string;
     onChange: (val: string) => void;
+    id: string;
 }) {
     const { t } = useI18n();
     const [visible, setVisible] = useState(false);
     return (
         <div className="relative" dir="ltr">
             <input
+                id={id}
                 type={visible ? 'text' : 'password'}
                 dir="ltr"
                 required={field.required}
@@ -2138,6 +2141,7 @@ function BuilderField({
                                                 </label>
                                                 {bf.type === 'select' ? (
                                                     <select
+                                                        aria-label={`${tLabel(field.label)} ${idx + 1} ${tLabel(bf.label)}`}
                                                         required={bf.required}
                                                         value={String(item.data[bf.name] ?? '')}
                                                         onChange={(e) => updateBlockField(idx, bf.name, e.target.value)}
@@ -2151,6 +2155,7 @@ function BuilderField({
                                                     </select>
                                                 ) : bf.type === 'textarea' ? (
                                                     <textarea
+                                                        aria-label={`${tLabel(field.label)} ${idx + 1} ${tLabel(bf.label)}`}
                                                         rows={2}
                                                         required={bf.required}
                                                         placeholder={bf.placeholder}
@@ -2160,6 +2165,7 @@ function BuilderField({
                                                     />
                                                 ) : bf.type === 'checkbox' || bf.type === 'toggle' ? (
                                                     <input
+                                                        aria-label={`${tLabel(field.label)} ${idx + 1} ${tLabel(bf.label)}`}
                                                         type="checkbox"
                                                         checked={parseBoolValue(item.data[bf.name])}
                                                         onChange={(e) => updateBlockField(idx, bf.name, e.target.checked)}
@@ -2167,6 +2173,7 @@ function BuilderField({
                                                     />
                                                 ) : (
                                                     <input
+                                                        aria-label={`${tLabel(field.label)} ${idx + 1} ${tLabel(bf.label)}`}
                                                         type={bf.type === 'number' || bf.type === 'date' ? bf.type : 'text'}
                                                         required={bf.required}
                                                         placeholder={bf.placeholder}
@@ -2324,6 +2331,7 @@ function RepeaterField({
                                                 <td key={sf.name} className="px-1 py-1">
                                                     {sf.type === 'select' ? (
                                                         <select
+                                                            aria-label={`${tLabel(field.label)} ${idx + 1} ${tLabel(sf.label)}`}
                                                             required={sf.required}
                                                             value={String(row[sf.name] ?? '')}
                                                             onChange={(e) => updateRow(idx, sf.name, e.target.value)}
@@ -2338,6 +2346,7 @@ function RepeaterField({
                                                     ) : sf.type === 'checkbox' || sf.type === 'toggle' ? (
                                                         <div className="flex justify-center">
                                                             <input
+                                                                aria-label={`${tLabel(field.label)} ${idx + 1} ${tLabel(sf.label)}`}
                                                                 type="checkbox"
                                                                 checked={parseBoolValue(row[sf.name])}
                                                                 onChange={(e) =>
@@ -2348,6 +2357,7 @@ function RepeaterField({
                                                         </div>
                                                     ) : (
                                                         <input
+                                                            aria-label={`${tLabel(field.label)} ${idx + 1} ${tLabel(sf.label)}`}
                                                             type={
                                                                 sf.type === 'number' ||
                                                                 sf.type === 'date' ||
@@ -2503,6 +2513,7 @@ function RepeaterField({
                                             </label>
                                             {sf.type === 'select' ? (
                                                 <select
+                                                    aria-label={`${tLabel(field.label)} ${idx + 1} ${tLabel(sf.label)}`}
                                                     required={sf.required}
                                                     value={String(row[sf.name] ?? '')}
                                                     onChange={(e) => updateRow(idx, sf.name, e.target.value)}
@@ -2517,6 +2528,7 @@ function RepeaterField({
                                             ) : sf.type === 'checkbox' || sf.type === 'toggle' ? (
                                                 <label className="inline-flex cursor-pointer items-center gap-2 py-1 text-xs text-slate-700 dark:text-slate-300">
                                                     <input
+                                                        aria-label={`${tLabel(field.label)} ${idx + 1} ${tLabel(sf.label)}`}
                                                         type="checkbox"
                                                         checked={parseBoolValue(row[sf.name])}
                                                         onChange={(e) => updateRow(idx, sf.name, e.target.checked)}
@@ -2526,6 +2538,7 @@ function RepeaterField({
                                                 </label>
                                             ) : (
                                                 <input
+                                                    aria-label={`${tLabel(field.label)} ${idx + 1} ${tLabel(sf.label)}`}
                                                     type={sf.type === 'number' || sf.type === 'date' || sf.type === 'email' ? sf.type : 'text'}
                                                     required={sf.required}
                                                     placeholder={sf.placeholder}
@@ -2737,7 +2750,7 @@ function TabsNodeView({
 
     return (
         <div className="space-y-4">
-            <div role="tablist" className="flex flex-wrap items-center gap-1 border-b border-slate-200 dark:border-slate-800">
+            <div role="group" className="flex flex-wrap items-center gap-1 border-b border-slate-200 dark:border-slate-800">
                 {visibleTabs.map((tab, idx) => {
                     const isActive = idx === safeIdx;
                     const hasErr = nodeHasError(tab, formErrors);
@@ -2745,7 +2758,7 @@ function TabsNodeView({
                         <button
                             key={tab.label || `tab-${idx}`}
                             type="button"
-                            role="tab" aria-selected={isActive}
+                            aria-pressed={isActive}
                             onClick={() => setActiveIdx(idx)}
                             className={`focus-visible:ring-2 focus-visible:ring-cyan-500 inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold transition ${
                                 isActive
@@ -2795,6 +2808,7 @@ function FieldNodeView({
     prefix = '/admin',
     resourceSlug,
 }: Omit<InternalRendererProps, 'nodes'> & { field: SchemaField }) {
+    const fieldId = useId();
     const [extraOptions, setExtraOptions] = useState<SchemaOption[]>([]);
     const [createModalOpen, setCreateModalOpen] = useState(false);
 
@@ -2828,7 +2842,7 @@ function FieldNodeView({
     return (
         <div className={field.span_full ? 'col-span-full' : ''}>
             {!selfLabeled && (
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <label htmlFor={fieldId} className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     <bdi>{tLabel(field.label)}</bdi>
                     {field.required && <span className="ms-1 text-rose-500">*</span>}
                     {field.not_editable && (
@@ -2976,6 +2990,7 @@ function FieldNodeView({
                             />
                         ) : (
                             <select
+                                id={fieldId}
                                 required={field.required}
                                 value={String(formValues[field.name] ?? '')}
                                 onChange={(e) => onChange(field.name, e.target.value)}
@@ -3029,6 +3044,7 @@ function FieldNodeView({
                 </div>
             ) : field.type === 'textarea' ? (
                 <textarea
+                    id={fieldId}
                     rows={3}
                     required={field.required}
                     value={String(formValues[field.name] ?? '')}
@@ -3038,12 +3054,14 @@ function FieldNodeView({
                 />
             ) : field.type === 'password' ? (
                 <PasswordInputField
+                    id={fieldId}
                     field={field}
                     value={String(formValues[field.name] ?? '')}
                     onChange={(val) => onChange(field.name, val)}
                 />
             ) : field.type === 'datetime' ? (
                 <input
+                    id={fieldId}
                     type="datetime-local"
                     required={field.required}
                     value={normalizeDateTimeLocal(formValues[field.name])}
@@ -3052,6 +3070,7 @@ function FieldNodeView({
                 />
             ) : (
                 <input
+                    id={fieldId}
                     type={field.type}
                     dir={field.type === 'email' || field.type === 'url' || field.type === 'tel' ? 'ltr' : undefined}
                     required={field.required}

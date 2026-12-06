@@ -47,7 +47,7 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
     const [groups, setGroups] = useState<SearchGroup[]>([]);
     const [serverMs, setServerMs] = useState<number | null>(null);
     const [loading, setLoading] = useState(false);
-    const [activeIdx, setActiveIdx] = useState(0);
+    const [activeIdx, setActiveIdx] = useState(-1);
     const inputRef = useRef<HTMLInputElement | null>(null);
     const reqSeq = useRef(0);
 
@@ -70,7 +70,7 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
     // Reset the active result when opened
     useEffect(() => {
         if (open) {
-            setActiveIdx(0);
+            setActiveIdx(-1);
         }
     }, [open]);
 
@@ -82,7 +82,7 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
             setGroups([]);
             setServerMs(null);
             setLoading(false);
-            setActiveIdx(0);
+            setActiveIdx(-1);
             return;
         }
 
@@ -96,7 +96,7 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                 if (reqSeq.current !== seq) return;
                 setGroups(data.groups ?? []);
                 setServerMs(typeof data.server_ms === 'number' ? data.server_ms : 0);
-                setActiveIdx(0);
+                setActiveIdx(-1);
             } catch {
                 if (reqSeq.current === seq) {
                     setGroups([]);
@@ -140,11 +140,11 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
         } else if (e.key === 'ArrowUp') {
             e.preventDefault();
             if (flatItems.length > 0) {
-                setActiveIdx((prev) => (prev - 1 + flatItems.length) % flatItems.length);
+                setActiveIdx((prev) => (prev < 0 ? flatItems.length - 1 : (prev - 1 + flatItems.length) % flatItems.length));
             }
         } else if (e.key === 'Enter') {
             e.preventDefault();
-            const selected = flatItems[activeIdx];
+            const selected = flatItems[activeIdx < 0 ? 0 : activeIdx];
             if (selected) {
                 navigateTo(selected.item);
             }
@@ -171,9 +171,7 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                     <Search className="h-4 w-4 shrink-0 text-slate-400" />
                     <input
                         ref={inputRef}
-                        role="combobox" aria-expanded={flatItems.length > 0} aria-controls={resultsId}
-                        aria-autocomplete="list" aria-label={t('globalSearch')}
-                        aria-activedescendant={flatItems.length ? `${resultsId}-${activeIdx}` : undefined}
+                        aria-controls={resultsId} aria-label={t('globalSearch')}
                         type="text"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
@@ -207,7 +205,7 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                 </div>
 
                 {/* Results Body */}
-                <div id={resultsId} role="listbox" aria-label={t('globalSearch')} className="flex-1 overflow-y-auto p-2">
+                <div id={resultsId} role="group" aria-label={t('globalSearch')} className="flex-1 overflow-y-auto p-2">
                     {query.trim() === '' ? (
                         <div className="px-4 py-10 text-center text-xs text-slate-400">{t('searchHint')}</div>
                     ) : loading && groups.length === 0 ? (
@@ -232,7 +230,7 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                                             return (
                                                 <button
                                                     key={`${group.slug}-${item.id}`}
-                                                    id={`${resultsId}-${idx}`} role="option" aria-selected={isSelected} tabIndex={-1}
+                                                    id={`${resultsId}-${idx}`} aria-pressed={isSelected}
                                                     type="button"
                                                     onMouseEnter={() => setActiveIdx(idx)}
                                                     onClick={() => navigateTo(item)}

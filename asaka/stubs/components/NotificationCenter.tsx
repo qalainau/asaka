@@ -313,7 +313,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                 }}
                 className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                 title={t('bellTitle')}
-                aria-label={t('bellTitle')}
+                aria-label={`${t('bellTitle')}${unread > 0 ? ` ${unread > 99 ? '99+' : unread}` : ''}`}
             >
                 <Bell className="h-4 w-4" />
                 {unread > 0 && (

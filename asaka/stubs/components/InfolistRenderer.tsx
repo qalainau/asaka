@@ -395,14 +395,14 @@ function NodeSwitch({ node, record }: { node: InfolistNode; record: Record<strin
     }
     if (node.kind === 'entry' && node.entry) {
         return (
-            <div className={node.entry.span_full ? 'col-span-full' : ''}>
+            <dl className={node.entry.span_full ? 'col-span-full' : ''}>
                 <dt className="text-xs font-medium text-slate-500 dark:text-slate-400">
                     <bdi>{tLabel(node.entry.label)}</bdi>
                 </dt>
                 <dd className="mt-1">
                     <EntryValue entry={node.entry} record={record} />
                 </dd>
-            </div>
+            </dl>
         );
     }
     return null;
