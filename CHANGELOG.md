@@ -2,7 +2,7 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
-## [v0.27.0] - Unreleased (2026-12-06)
+## [v0.27.0] - 2026-12-06
 
 Copy a record, totals that say what they cover, saving one section of a form, and a panel that writes numbers, dates and its own messages in the language on screen. Nothing changes for a panel that uses none of the new API, except that the footer and the group headers of the bundled list say what their numbers cover, and the times listed under "Changed" are now RFC 3339.
 
