@@ -305,6 +305,13 @@ For actions without a form, use `.WithConfirm("Are you sure?")` and `.WithRun(fu
 - **belongs_to values.** `belongsToErrors` checks a set or changed key against the target's tenant and scope (no trash condition); an unchanged key is not checked. Imports cache per (field, value).
 - **Writes go through the owner of the table.** A relation tab whose table is a panel Resource (its owner for a self-table tab, `RelationTab.Resource`, or the first match) writes through that Resource: its record policy, Model, `Hooks`, tenant, scope and soft delete, plus the tab's `Can*` and the parent's update. A tab with fields that are not model columns writes with SQL only after `relatedRawGuard`. Create-option goes through the target Resource (`_screen` decides Create or Update; absent means either). Force delete needs a trashed row and checks before any hook. A Model soft delete calls `Deleting(ctx)` first. Keep the write-path table in the README true when you add a path.
 
+### Keyboard and dialog focus (v0.29+)
+
+- Every modal uses `useDialogFocus` (`stubs/lib/useDialogFocus.ts`): focus moves inside on open, Tab and Shift+Tab stay inside, Escape closes, focus returns to the opener. A menu item that opens a dialog closes its menu, and focus returns to the menu's button. Popovers (`usePopoverFocus`) handle Escape only when focus is inside them (or on the page body after a click inside). Do not attach Escape handlers to `document` without that check.
+- Clickable things are `<button type="button">` or links, never `div` with `onClick`. Do not add `role="tab"`, `role="menu"` or `role="listbox"` without the full keyboard pattern; plain buttons with `aria-pressed` / `aria-current` / `aria-expanded` are the default. Cmd+K is the one combobox: `aria-controls` only while its listbox is rendered, options only inside it.
+- Every field widget has a name: native inputs get `id` for `<label htmlFor>`, custom widgets get `aria-labelledby` pointing at the label. An accessible name must contain the visible text (axe `label-content-name-mismatch`). The code editor's Tab indents; Escape then Tab leaves.
+- The demo's e2e runs axe (serious and critical, `color-contrast` off). Keep it at zero.
+
 ### Accounts, tenants and per-user notifications (v0.28+)
 
 - **`asaka.WithAccounts[U](panel, asaka.Accounts[U]{...})`** is the sign-in path: it sits on the framework's `auth.Session[U]` (startup fails without it in the web middleware) and uses `auth.Attempt`, `Login`, `Logout`, `SendResetLink`, `ResetPassword`, `SendVerificationLink`, `VerifyEmail` and `UpdatePassword`. Do not write a second login with raw SQL; the old `WithAuth` is deprecated and only kept working. One `WithAccounts` panel per `Package` (the framework's reset and verification route names are global).
