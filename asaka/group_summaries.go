@@ -42,8 +42,8 @@ type columnKindEntry struct {
 
 // kindOfColumn reads the type of a column from the database catalog once and
 // keeps the answer for the life of the panel. A catalog that cannot be read says
-// kindUnknown, which is kept for a minute. A Table may name its schema
-// ("tenant.orders"); a PostgreSQL table in another schema of the search_path is found too.
+// kindUnknown, which is kept for a minute. A PostgreSQL table in another schema of the
+// search_path is found too; a Table is one identifier (no "schema.table"), as in the list's own SQL.
 func (p *Panel) kindOfColumn(ctx context.Context, conn *db.DB, res *Resource, col string) columnKind {
 	key := res.Table + "\x00" + col
 	if v, ok := p.columnKinds.Load(key); ok {
@@ -52,10 +52,6 @@ func (p *Panel) kindOfColumn(ctx context.Context, conn *db.DB, res *Resource, co
 			return e.kind
 		}
 	}
-	schema, table := "", res.Table
-	if i := strings.Index(table, "."); i > 0 {
-		schema, table = table[:i], table[i+1:]
-	}
 	var q string
 	var args []any
 	dialect := p.Dialect.Normalized()
@@ -63,19 +59,15 @@ func (p *Panel) kindOfColumn(ctx context.Context, conn *db.DB, res *Resource, co
 	case DialectSQLite:
 		q, args = `SELECT type FROM pragma_table_info($1) WHERE name = $2`, []any{res.Table, col}
 	case DialectMySQL:
-		q = `SELECT data_type FROM information_schema.columns WHERE table_schema = COALESCE(NULLIF($1, ''), DATABASE()) AND table_name = $2 AND column_name = $3`
-		args = []any{schema, table, col}
+		q = `SELECT data_type FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = $1 AND column_name = $2`
+		args = []any{res.Table, col}
 	default:
 		// to_regclass follows the search_path, as the list's own query does.
-		reg := quoteIdent(res.Table)
-		if schema != "" {
-			reg = quoteIdent(schema) + "." + quoteIdent(table)
-		}
 		q = `SELECT c.data_type FROM information_schema.columns c
 			JOIN pg_class r ON r.relname = c.table_name
 			JOIN pg_namespace n ON n.oid = r.relnamespace AND n.nspname = c.table_schema
-			WHERE r.oid = COALESCE(to_regclass($1::text), to_regclass($2::text)) AND c.column_name = $3`
-		args = []any{reg, quoteIdent(res.Table), col}
+			WHERE r.oid = to_regclass($1::text) AND c.column_name = $2`
+		args = []any{quoteIdent(res.Table), col}
 	}
 	q, args = p.Dialect.RewriteSQLWithArgs(q, args...)
 	var typ string
@@ -91,9 +83,13 @@ func (p *Panel) kindOfColumn(ctx context.Context, conn *db.DB, res *Resource, co
 func classifyColumnType(dialect Dialect, typ string) columnKind {
 	t := strings.ToLower(strings.TrimSpace(typ))
 	if dialect == DialectSQLite {
+		if t == "" {
+			return kindUnknown
+		}
 		// SQLite gives a column the affinity of its declared type: CHAR, CLOB and TEXT are text,
-		// BLOB is no number, and anything else (INT, REAL, MONEY, NUMBER, BOOLEAN, no type) is NUMERIC or
+		// BLOB is no number, and anything else (INT, REAL, MONEY, NUMBER, BOOLEAN) is NUMERIC or
 		// INTEGER or REAL. DATE and TIME names are NUMERIC too, but what they hold is not a sum.
+		// A column with no declared type has BLOB affinity: nothing is known, so the aggregate is tried.
 		switch {
 		case strings.Contains(t, "char"), strings.Contains(t, "clob"), strings.Contains(t, "text"):
 			return kindText

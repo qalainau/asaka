@@ -18,7 +18,7 @@ import SchemaRenderer, {
 import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer';
 import { asakaHeaders } from '@/lib/csrf';
 import { useI18n } from '@/lib/i18n';
-import { useUnsavedChanges } from '@/lib/unsaved';
+import { LOST_CHANGES_KEY, useUnsavedChanges } from '@/lib/unsaved';
 
 type RecordActionMeta = Record<string, { visible?: boolean; disabled?: boolean; url?: string }>;
 
@@ -214,6 +214,10 @@ export default function ResourceEdit({
                 setErrors(body.errors ?? {});
                 return;
             }
+            if (!res.ok) {
+                setErrors({ _form: t('bulkRequestFailedStatus', { status: res.status }) });
+                return;
+            }
             leave();
             router.visit(`${panel.prefix}/${resource.slug}`);
         } finally {
@@ -270,20 +274,21 @@ export default function ResourceEdit({
             // What the inputs hold now, not when the save started: the user may have typed meanwhile.
             const now = form.current;
             if (body.out_of_scope) {
-                // The row was saved and left the user's list. Input in the other sections is not thrown
-                // away unless the user agrees: otherwise the page stays, with this section saved.
+                // The row was saved and left the user's list: nothing else on this page can be saved
+                // now. The server flashed the message for the list; what was typed in other sections
+                // is lost, and the list says so until it is dismissed.
                 const othersEdited = Object.keys(now.formData).some(
                     (name) => !names.includes(name) && !sameValue(now.formData[name], now.original[name]),
                 );
-                if (!othersEdited || window.confirm(t('sectionSavedOutOfScopeConfirm'))) {
-                    // The server flashed the message for the list.
-                    leave();
-                    router.visit(`${panel.prefix}/${resource.slug}`);
-                    return;
+                if (othersEdited) {
+                    try {
+                        window.sessionStorage.setItem(LOST_CHANGES_KEY, t('sectionSavedOutOfScopeLost'));
+                    } catch {
+                        // no storage: the list shows only the server's message
+                    }
                 }
-                setOriginal({ ...now.original, ...saved });
-                setFormData(adoptSaved(now.formData, saved, values));
-                setSectionToast(t('sectionSavedOutOfScope'));
+                leave();
+                router.visit(`${panel.prefix}/${resource.slug}`);
                 return;
             }
             const current = body.record ?? {};

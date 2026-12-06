@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 
-import { isRTLLocale, useI18n } from '@/lib/i18n';
+import { useI18n } from '@/lib/i18n';
 
 // Intl locale of a page language. English keeps en-US so the output of an
 // English page does not change; any other language is passed to Intl as is.
@@ -52,6 +52,9 @@ function toNumber(value: unknown): number | null {
     }
     return null;
 }
+
+// Currencies whose short symbol is the same in every language.
+const NARROWED = new Set(['USD', 'JPY', 'GBP', 'EUR']);
 
 const original = (value: unknown): string => (value === null || value === undefined ? '' : String(value));
 
@@ -108,30 +111,33 @@ export function makeFormatter(lang: string): Formatter {
         }
     };
 
-    // A right-to-left language writes "US$" or "$US" for the dollar, and the bidi
-    // algorithm turns that around a number; there the narrow symbol of English is used.
-    const rtl = isRTLLocale(lang);
+    // The locale's own symbol of the currency: "CA$" for the Canadian dollar in English, "ر.س.‏" for
+    // the riyal in Arabic. Only the four currencies below, written as "US$", "$US", "JP¥" or even
+    // "JPY" in some languages, are shortened to "$", "¥", "£" or "€", which is what a reader of any
+    // language knows (and which does not turn around a number in a right-to-left line).
     const money: Formatter['money'] = (value, currency = 'USD') => {
         const n = toNumber(value);
         if (n === null) return original(value);
         try {
-            const digits = new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol' }).resolvedOptions().maximumFractionDigits ?? 2;
+            const standard = new Intl.NumberFormat(locale, { style: 'currency', currency });
+            const symbol = standard.formatToParts(0).find((part) => part.type === 'currency')?.value ?? '';
+            const narrow = NARROWED.has(currency.toUpperCase()) && /[A-Za-z]/.test(symbol);
+            const digits = standard.resolvedOptions().maximumFractionDigits ?? 2;
             const nf = new Intl.NumberFormat(locale, {
                 style: 'currency',
                 currency,
-                // "$" rather than "US$", whatever the language puts around it.
-                currencyDisplay: 'narrowSymbol',
                 minimumFractionDigits: Number.isInteger(n) ? 0 : digits,
                 maximumFractionDigits: digits,
             });
-            if (!rtl) return nf.format(n);
-            const symbol = new Intl.NumberFormat('en-US', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
+            if (!narrow) return nf.format(n);
+            // The short symbol is taken from English: some languages' own narrow symbol is still "US$".
+            const short = new Intl.NumberFormat('en-US', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
                 .formatToParts(0)
                 .find((part) => part.type === 'currency')?.value;
-            if (!symbol) return nf.format(n);
+            if (!short) return nf.format(n);
             return nf
                 .formatToParts(n)
-                .map((part) => (part.type === 'currency' ? symbol : part.value))
+                .map((part) => (part.type === 'currency' ? short : part.value))
                 .join('');
         } catch {
             return `${currency} ${number(n)}`;

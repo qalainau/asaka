@@ -45,6 +45,7 @@ import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer'
 import { asakaHeaders } from '@/lib/csrf';
 import { useFormat } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
+import { LOST_CHANGES_KEY } from '@/lib/unsaved';
 
 type Option = {
     value: string;
@@ -557,6 +558,18 @@ export default function ResourceIndex({
     const [rangeDraft, setRangeDraft] = useState<Record<string, string>>(() => ({ ...(query.filters || {}) }));
     const rangeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [toast, setToast] = useState<string | null>(flash ?? null);
+    // A page that was left with input it could not save says so here, until it is dismissed.
+    const [lostNotice, setLostNotice] = useState<string | null>(null);
+    useEffect(() => {
+        try {
+            const text = window.sessionStorage.getItem(LOST_CHANGES_KEY);
+            if (!text) return;
+            window.sessionStorage.removeItem(LOST_CHANGES_KEY);
+            setLostNotice(text);
+        } catch {
+            // no storage
+        }
+    }, []);
     const [lastMetric, setLastMetric] = useState<{ label: string; ms: number }>({
         label: 'Go + PG',
         ms: serverMs,
@@ -1928,6 +1941,21 @@ export default function ResourceIndex({
                             >
                                 <span>{inlineConflict}</span>
                                 <button type="button" aria-label={t('bulkDismiss')} onClick={() => setInlineConflict(null)}>
+                                    <X className="h-4 w-4 opacity-60 hover:opacity-100" />
+                                </button>
+                            </div>
+                        )}
+
+                        {lostNotice && (
+                            <div
+                                role="alert"
+                                className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
+                            >
+                                <span className="flex items-center gap-2">
+                                    <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                    {lostNotice}
+                                </span>
+                                <button type="button" aria-label={t('bulkDismiss')} onClick={() => setLostNotice(null)}>
                                     <X className="h-4 w-4 opacity-60 hover:opacity-100" />
                                 </button>
                             </div>

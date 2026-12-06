@@ -469,7 +469,7 @@ func (p *Panel) pdfTranslator(r *web.Request, hasFont bool) translator {
 }
 
 func pdfRTLLocale(loc string) bool {
-	switch strings.SplitN(loc, "-", 2)[0] {
+	switch strings.SplitN(strings.ToLower(strings.TrimSpace(loc)), "-", 2)[0] {
 	case "ar", "he", "fa", "ur":
 		return true
 	}
@@ -477,7 +477,7 @@ func pdfRTLLocale(loc string) bool {
 }
 
 func pdfLatinLocale(loc string) bool {
-	switch strings.SplitN(loc, "-", 2)[0] {
+	switch strings.SplitN(strings.ToLower(strings.TrimSpace(loc)), "-", 2)[0] {
 	case "ja", "zh", "ko", "ar", "he", "fa", "ur", "th", "hi", "ru", "uk", "el", "bg", "sr":
 		return false
 	}

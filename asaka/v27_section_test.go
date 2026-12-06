@@ -389,8 +389,11 @@ func TestSectionSaveAnswersWithTheWholeRecord(t *testing.T) {
 	if rec["title"] != "Newer" || rec["sort_order"] != float64(7) {
 		t.Errorf("record = %v", rec)
 	}
-	if strings.Contains(res.Body, "250") {
-		t.Errorf("the answer holds the hidden value: %s", res.Body)
+	// Look at every value but the version, a hash whose hex digits may hold "250".
+	hidden := secDecode(t, res.Body)
+	delete(hidden, "version")
+	if body, _ := json.Marshal(hidden); strings.Contains(string(body), "250") {
+		t.Errorf("the answer holds the hidden value: %s", body)
 	}
 }
 

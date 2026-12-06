@@ -49,33 +49,6 @@ func TestUnknownColumnKindIsCached(t *testing.T) {
 	}
 }
 
-// PostgreSQL: a table named with its schema, outside current_schema(), has its
-// type read, so a group of "" rows is counted with the NULL ones.
-func TestColumnKindOfASchemaQualifiedTable(t *testing.T) {
-	e, _ := v27Setup(t, aggItems())
-	if e.driver != "postgres" {
-		t.Skip("PostgreSQL schemas")
-	}
-	conn := db.From(e.ctx)
-	for _, s := range []string{
-		`DROP SCHEMA IF EXISTS asaka_kind_other CASCADE`,
-		`CREATE SCHEMA asaka_kind_other`,
-		`CREATE TABLE asaka_kind_other.kind_items (id BIGSERIAL PRIMARY KEY, cat VARCHAR(20), amount NUMERIC(10,2), at TIMESTAMP)`,
-	} {
-		if _, err := conn.ExecContext(e.ctx, s); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Cleanup(func() { _, _ = conn.ExecContext(e.ctx, `DROP SCHEMA IF EXISTS asaka_kind_other CASCADE`) })
-	res := aggItems()
-	res.Table = "asaka_kind_other.kind_items"
-	for col, want := range map[string]int{"cat": 2, "amount": 1, "at": 3} {
-		if got := e.panel.KindOfColumn(e.ctx, conn, res, col); got != want {
-			t.Errorf("%s: kind = %d, want %d", col, got, want)
-		}
-	}
-}
-
 // A queued CSV job that fails before it can name its Resource still writes its
 // notification with the panel's overrides, and a job with no Locale uses the
 // panel's default language.

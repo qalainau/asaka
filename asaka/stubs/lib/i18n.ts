@@ -138,8 +138,8 @@ const MESSAGES: Record<string, Record<string, string>> = {
         saveSection: 'Save section',
         sectionSaved: 'Saved “{label}”.',
         sectionSavedOutOfScope: 'Saved. The record is no longer in your list.',
-        sectionSavedOutOfScopeConfirm:
-            'Saved. The record is no longer in your list. Other sections have changes that are not saved: leave this page and lose them? (Cancel keeps them.)',
+        sectionSavedOutOfScopeLost:
+            'Your other changes on this page were not saved, because the record is no longer in your list.',
         newRecord: 'New {label}',
         editRecord: 'Edit {label} #{id}',
         rowsCount: '{count} rows',
@@ -545,8 +545,8 @@ const MESSAGES: Record<string, Record<string, string>> = {
         saveSection: 'このセクションを保存',
         sectionSaved: '「{label}」を保存しました。',
         sectionSavedOutOfScope: '保存しました。このレコードは一覧に表示されなくなりました。',
-        sectionSavedOutOfScopeConfirm:
-            '保存しました。このレコードは一覧に表示されなくなりました。ほかのセクションに未保存の変更があります。このページを離れて変更を破棄しますか？（キャンセルで変更を残します）',
+        sectionSavedOutOfScopeLost:
+            'このページのほかの変更は、レコードが一覧に表示されなくなったため保存されませんでした。',
         newRecord: '{label}を新規作成',
         editRecord: '{label} #{id} を編集',
         rowsCount: '{count} 件',
@@ -952,8 +952,8 @@ const MESSAGES: Record<string, Record<string, string>> = {
         saveSection: 'حفظ القسم',
         sectionSaved: 'تم حفظ «{label}».',
         sectionSavedOutOfScope: 'تم الحفظ. لم يعد السجل ضمن قائمتك.',
-        sectionSavedOutOfScopeConfirm:
-            'تم الحفظ. لم يعد السجل ضمن قائمتك. هناك تغييرات غير محفوظة في أقسام أخرى: هل تغادر هذه الصفحة وتفقدها؟ (الإلغاء يُبقيها.)',
+        sectionSavedOutOfScopeLost:
+            'لم تُحفظ تغييراتك الأخرى في هذه الصفحة لأن السجل لم يعد ضمن قائمتك.',
         newRecord: 'إضافة {label}',
         editRecord: 'تعديل {label} #{id}',
         rowsCount: '{count} صف',

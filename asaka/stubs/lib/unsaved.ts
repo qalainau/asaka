@@ -52,3 +52,6 @@ export function useUnsavedChanges(dirty: boolean, message: string): () => void {
         leaving.current = true;
     }, []);
 }
+
+// Where a page that was left leaves a notice for the next one (sessionStorage, read once).
+export const LOST_CHANGES_KEY = 'asaka:lost-changes';
