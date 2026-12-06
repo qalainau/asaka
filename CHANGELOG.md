@@ -6,7 +6,9 @@ All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in
 
 ### Security
 
-- Added token-bucket login throttling (`rate.PerMinute(5)`, 5 failures per email + IP, cleared on successful login) and separate throttles for forgot-password, reset-password, registration, and verification actions in `WithAccounts`.
+- Isolated panel notifications per signed-in user by default when `WithAccounts` or an enabled legacy `WithAuth` is configured: recipients default to the signed-in user ID string unless overridden with `WithNotificationRecipient`, empty-recipient broadcast rows and SSE events are excluded unless `WithBroadcastNotifications()` is enabled, and own CSV import/export completion and queued failure messages use the same recipient.
+
+- Added token-bucket login throttling in `WithAccounts` and legacy `WithAuth`: 5 attempts per email + IP and per matched user ID + IP (`rate.PerMinute(5)`), plus 60 attempts per IP (`rate.PerMinute(60)`), reserved before authentication. Successful login clears only email + IP and user ID + IP counters, retaining the IP counter. Forgot-password, reset-password, registration, and verification actions have separate throttles.
 - Returned neutral responses for forgot-password requests (registration and legacy registration may still disclose account existence via application validation).
 - Required the current password to change email or password in both `WithAccounts` and legacy `WithAuth`; with `WithAccounts`, email changes clear `email_verified_at` and queue verification, and password changes use framework `UpdatePassword` to invalidate other sessions while keeping the current session.
 - Hardened legacy `WithAuth` with session rotation on login, registration, and logout, plus login and registration throttling.
@@ -23,18 +25,22 @@ All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in
 ### Changed
 
 - JSON account and tenant form submissions return a redirect URL with status 200, preventing fetch from replaying POST/PUT requests; browser forms keep HTTP redirects. Unverified JSON logins succeed before browser navigation to the verification notice.
-- Login throttling now reserves attempts atomically and adds limits per IP and found user ID. Profile current-password checks are throttled per user.
+- Login throttling now reserves attempts atomically and adds limits per IP and found user ID + IP. Profile current-password checks are throttled per user.
 - Login, reset, and profile email checks are case-insensitive, including addresses stored with capitals. Profile updates reject duplicate emails with validation errors and only clear verification when the model has that column.
 - Registration callback errors are logged and returned as generic validation errors unless they are `*web.InputError`. Verification mail failure after saving shows a translated notice while keeping the save. Account input has length limits and malformed bodies return 422.
 - Tenant creation and membership checks share a database transaction; callbacks must use their supplied context. The empty-tenant page includes logout when available.
 - Legacy `WithAuth` logout preserves other panels' sessions and tenant choices. With `WithAuthGuard`, the logout button is shown only when `WithLogoutURL` is supplied.
 - Profile display respects configured name/email columns. A second `WithAccounts` panel in one package is refused at startup because reset and verification route names are shared.
-- Panels without file-upload fields are exempt from shared upload guard-order and disk-matching checks. A public uploading panel may precede a guarded panel without uploads; shared downloads still use the first panel's guard.
-
-
+- Kept `POST <prefix>/upload` registered for compatibility with custom upload code, except on guarded panels after public panels that `Package` validation exempts because they have no upload fields, custom fields, or custom page components; exempted panels skip `POST` registration while shared downloads retain the first panel's guard.
+- Updated generic live search placeholders and resource search hints so they no longer refer to demo counts or orders.
 - Deprecated legacy `WithAuth` in favor of `WithAccounts` (legacy `WithAuth` continues to work).
 - Mounted account routes after application web routes via `asaka.Package(panel)` so existing `login`, `password.reset`, `verification.notice`, and `verification.verify` route names are preserved.
 - Updated tenant switching to navigate to the current resource's list view.
+
+### Upgrade notes
+
+- After upgrading from v0.27, run `asaka install --force` to re-copy `resources/js/pages/Admin/Auth/` and `resources/js/components/AdminLayout.tsx`; back up and reapply application customizations. The new `current_password` field is required for email/password changes in both auth modes. `WithAccounts` requires the new pages and layout.
+- Legacy email rows differing only by case are resolved by lowest `id`; these duplicates must be merged before using case-insensitive account lookup.
 
 ## [v0.27.0] - 2026-12-06
 

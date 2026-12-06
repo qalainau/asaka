@@ -113,6 +113,8 @@ func OrdersResource() *asaka.Resource {
 
 ## Accounts: sign in, reset, verify, profile
 
+After upgrading from v0.27, run `asaka install --force` to re-copy `resources/js/pages/Admin/Auth/` and `resources/js/components/AdminLayout.tsx` (back up and reapply application customizations). The new Auth pages include `current_password`, required to change email or password in both auth modes; `WithAccounts` requires the new pages and layout.
+
 `asaka.WithAccounts` wires panel authentication, password reset, email verification, and profile management onto Laravel for Go's `auth.Session[U]` web middleware. If matching `auth.Session[U]` middleware is not registered, startup stops immediately. Only one `WithAccounts` panel is supported per `asaka.Package`: a second is refused at startup because password-reset and verification route names are shared.
 
 ```go
@@ -167,7 +169,7 @@ Registration routes are mounted only when `Accounts.Register` (`func(context.Con
 ### Profile updates, security, and runtime requirements
 
 - **Profile and password changes:** Provide optional `Accounts.UpdateProfile` (`func(context.Context, *models.User, asaka.ProfileChange) error`) to persist `Name` and `Email`. By default, Asaka calls `model.Update` using configurable `NameColumn` and `EmailColumn` (defaulting to `name` and `email`). Both email and password changes require the current password. Changing the email address clears `email_verified_at` and queues a verification email. Password changes use framework `UpdatePassword`, which invalidates other sessions while retaining the current session.
-- **Rate limiting and enumeration:** Login is rate-limited to 5 failures per email + IP using token-bucket `rate.PerMinute(5)`, and a successful login clears the limiter. Forgot-password, reset-password, registration, and verification actions are throttled separately. Forgot-password always returns a neutral response.
+- **Rate limiting and enumeration:** Login reserves token-bucket attempts before authentication: 5 attempts per email + IP and per matched user ID + IP (`rate.PerMinute(5)`), plus 60 attempts per IP (`rate.PerMinute(60)`). Successful login clears only the email + IP and user ID + IP counters; the IP counter is retained. Forgot-password, reset-password, registration, and verification actions are throttled separately. Forgot-password always returns a neutral response.
 - **Queues, cache, and localization:** Framework default emails are queued—run a queue worker or configure the sync queue, and use a shared cache across servers in multi-instance deployments. Account UI and new server strings are localized in `en`, `ja`, and `ar`.
 - **Custom guards and legacy `WithAuth`:** Panels using a custom `WithAuthGuard` can call `panel.WithLogoutURL("/logout")` to render a `POST` logout button; otherwise no logout button is shown. Legacy `WithAuth` is deprecated as of v0.28 and remains functional, with session rotation on login, registration, and logout, login/registration throttling, and current-password checks for email and password changes.
 
@@ -255,6 +257,8 @@ laravel.Options{
 
 ## Uploads on a storage disk
 
+Custom fields (`Type: "custom"`) and custom `Page.Component` components may upload; keep their panels ordered with guarded panels first and matching explicit upload disks, as for file-upload fields.
+
 By default the upload route (`POST {prefix}/upload`, used by `FileUploadInput`) writes to `public/uploads/asaka` of the machine that got the request, so a second web server does not have the file. With `WithUploadDisk` (v0.19+) the files go to a Laravel for Go storage disk, such as `s3`:
 
 ```go
@@ -271,7 +275,7 @@ The file is stored at `asaka/uploads/<name>` on that disk. **The URL does not ch
 | A bucket whose `TemporaryURL` fails | Streamed by the app, images and PDF too | There is nothing to redirect to |
 | A file that is not on the disk, or a disk that cannot say (S3 `403` without `ListBucket`) | Looked for in `public/uploads/asaka` | Files uploaded before the switch |
 
-- **One disk per app.** Panels share one uploads route, and the first panel serves it with its own guard and disk. Every later panel with a file-upload field must use the same disk and cannot be guarded if a preceding panel is public. Panels without file-upload fields (including nested forms) are exempt from both checks. With `Mount` nothing checks this: use the same upload disk on every panel that uploads.
+- **One disk per app.** Panels share one uploads route, and the first panel serves it with its own guard and disk. Every later panel that may upload must use the same disk when explicitly configured and cannot be guarded if a preceding panel is public. Panels without file-upload fields (including nested forms), custom fields, or custom page components are exempt from both checks. `POST <prefix>/upload` remains registered for compatibility with custom upload code, except on guarded panels after public panels that `Package` validation exempts; exempted panels skip `POST` registration while shared downloads retain the first panel's guard. With `Mount` nothing checks this: use the same upload disk on every panel that uploads.
 - **The disk must be private.** A public local disk (`Public: true`, such as the default `public`) serves its files at its mount with no guard and no signature, so `asaka.Package` refuses it. Use `local` or a disk of your own with `Public: false`.
 - `asaka.Package` also refuses a disk name that `config.Filesystems.Disks` does not have. With `Mount` there is no config to check, so the first upload or download fails with an error that names `WithUploadDisk`.
 - The route takes a form of up to 21 MiB (a file is at most 20 MB, so Asaka's own size check answers `422`); a bigger one gets `413` from the framework, and the upload field shows "the file is too large".
@@ -279,6 +283,8 @@ The file is stored at `asaka/uploads/<name>` on that disk. **The URL does not ch
 - A temporary URL of a bucket lets whoever holds it fetch the file for 5 minutes.
 
 ## Sending to the bell from your notifications
+
+Panels configured with `WithAccounts` or an enabled legacy `WithAuth` default the notification recipient to the signed-in user ID string unless `WithNotificationRecipient` overrides it. Empty-recipient broadcast rows and broadcast SSE events are excluded by default; call `WithBroadcastNotifications()` to opt in. A user's own CSV import/export completion and queued failure messages use the same recipient. Public panels retain their previous behavior.
 
 If your application already notifies users with Laravel for Go `notification` (mail, SMS), add the bell as one more channel (v0.20+). `asaka.Package` registers the channel `"asaka"`; there is nothing to configure.
 
@@ -306,7 +312,7 @@ It is stored like `asaka.Notify(...).SendToDatabase(ctx, recipient)`: a row in `
 
 - **It never goes to everyone.** In Asaka an empty recipient means "everyone". A user whose `AsakaRecipient()` is `""` gets no bell message. To notify everyone, call `asaka.Notify(...).SendToDatabase(ctx, "")` yourself.
 - **Refused before it is sent** (`Bell.Validate`): a blank or over 200 character `Title`, a `Body` over 65535 bytes, a `Label` over 100 characters, text that is not UTF-8 or has a NUL, a `Tone` other than `success`, `warning`, `danger`, `info` (or empty), an `Icon` over 64 characters, and a `URL` that is not empty, a path starting with a single `/`, or `http(s)://` (at most 2048 bytes, no user name, no `.` or `..` segment). `javascript:`, `//host` and whitespace in a URL are refused, because the bell renders the URL as a link.
-- **Run `laravel migrate` first.** In a transaction the table is not created for you (MySQL would commit the transaction), so the send fails until `asaka_notifications` exists. A panel needs `WithNotificationRecipient` to show messages for users: `asaka:doctor` notes a panel without it.
+- **Run `laravel migrate` first.** In a transaction the table is not created for you (MySQL would commit the transaction), so the send fails until `asaka_notifications` exists. Panels without `WithAccounts` or enabled `WithAuth` need `WithNotificationRecipient` to show messages for users: `asaka:doctor` notes a panel without it.
 - `Icon` is stored, but the bell does not draw it yet.
 - **The live toast needs the web process.** With `notification.Send` in a request (or `QUEUE_CONNECTION=sync`) the user sees the toast at once. From a queue worker the row is stored and appears the next time the user opens the bell or changes page.
 - Test it with `notificationtest.New(client)`: `sent.AssertSentTo(user, func(s notificationtest.Sent[notifications.InvoicePaid]) bool { b, ok := s.Message[asaka.Bell](); return ok && b.Tone == "success" })`.
@@ -617,6 +623,7 @@ panel.WithTranslations("ja", map[string]string{"flashCreated": "{label}を登録
   ```
 
   A date column that holds `2026-12-06` is a calendar date and is never moved by a time zone; a date and time is shown in the browser's time zone with the zone named. `Column.Prefix` and `Suffix`, when set, replace the currency symbol as before. The server sends the times of the system pages and the bell as RFC 3339 (`2026-12-06T09:30:00Z`) and the page shows them in the visitor's time zone; the table's own date columns come back as they are in the database.
+- Generic live search placeholders and resource search hints no longer refer to demo counts or orders.
 - **Your own labels** (infolist entries, sections and tabs, widget headings, Stat labels and descriptions, action labels, relation tabs, notification titles) go through `WithLabelTranslations`; a label with no translation is shown as written. The library keeps only the words Asaka itself writes; your Orders and Customers are yours to translate.
 
 ## Serving Asaka's own UI (no Node)
@@ -658,7 +665,7 @@ Asaka copies your value (`Share`, `EncryptHistory`, `PreserveBigIntegers`, `AllE
 - **Hot reload of Asaka's pages.** Only your extension entry reloads in development.
 - **Your own root view and `ErrorPage`.** The panel uses Asaka's (`resources/views/vendor/asaka/root.html` overrides the root view).
 
-**Behind a proxy that terminates TLS** (nginx, a load balancer), list it in `m.Proxies` (Laravel for Go's *Trusting proxies*). The panel links `/vendor/asaka/asaka.js` with an absolute URL built from the request, so without it the page asks for `http://…` and an HTTPS browser blocks the bundle. Once forwarded hosts are trusted, also list every host the binary serves in `middleware.TrustHosts`.
+**Behind a proxy that terminates TLS** (nginx, a load balancer), list it in `m.Proxies` (Laravel for Go's *Trusting proxies*). The panel links `/vendor/asaka/asaka.js` with an absolute URL built from the request, so without it the page asks for `http://…` and an HTTPS browser blocks the bundle. Login throttling also requires trusted proxies in `m.Proxies` behind nginx/Ploi: without them, all users can share the proxy IP (`127.0.0.1`), so 60 attempts per IP per minute can block everyone. Once forwarded hosts are trusted, also list every host the binary serves in `middleware.TrustHosts`.
 
 The bundle is 662 kB of JavaScript (178 kB gzip) and 81 kB of CSS (12.5 kB gzip), about 0.73 MB embedded in every binary that lists `WithBundledUI` (the files are embedded in the module either way). To replace a file of the bundle, put your copy in `public/vendor/asaka/`: it overrides the embedded file and survives `go get` upgrades (so check it after one: it also hides the new bundle's file). To change the root view, `resources/views/vendor/asaka/root.html`. Maintainers: `cd asaka/ui && npm ci && npm run build:asaka-ui` (or `npm --prefix asaka/ui run build:asaka-ui`), then commit `asaka/ui/dist` (a Go test fails when it is older than `asaka/stubs`).
 

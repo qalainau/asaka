@@ -106,7 +106,7 @@ func (a *accounts[U, P]) view(u *U) map[string]any {
 // Resolve the stored spelling before handing credentials to the configured provider.
 // Authentication and its provider's eligibility checks still run through auth.Attempt.
 func (a *accounts[U, P]) findEmail(r *web.Request, email string) (*U, error) {
-	u, err := model.Query[U]().WhereRaw("LOWER("+db.From(r).Dialect().Quote(a.emailColumn())+") = LOWER(?)", email).First(r)
+	u, err := model.Query[U]().WhereRaw("LOWER("+db.From(r).Dialect().Quote(a.emailColumn())+") = LOWER(?)", email).OrderBy("id").First(r)
 	return auth.Found(&u, err)
 }
 func accountRedirect(r *web.Request, target string) *web.Response {
@@ -329,7 +329,7 @@ func (a *accounts[U, P]) login(r *web.Request) *web.Response {
 	if res := a.p.accountLimit(r, keys[0], 5); res != nil {
 		return res
 	}
-	if res := a.p.accountLimit(r, keys[1], 20); res != nil {
+	if res := a.p.accountLimit(r, keys[1], 60); res != nil {
 		return res
 	}
 	u, err := a.findEmail(r, email)
@@ -338,7 +338,7 @@ func (a *accounts[U, P]) login(r *web.Request) *web.Response {
 	}
 	if u != nil {
 		email = a.view(u)["email"].(string)
-		keys = append(keys, "asaka:"+a.p.Prefix+":login-user|"+a.view(u)["id"].(string))
+		keys = append(keys, "asaka:"+a.p.Prefix+":login-user|"+a.view(u)["id"].(string)+"|"+r.IP())
 		if res := a.p.accountLimit(r, keys[2], 5); res != nil {
 			return res
 		}
@@ -351,7 +351,11 @@ func (a *accounts[U, P]) login(r *web.Request) *web.Response {
 		}
 		return accountError("email", a.p.tr(r).T("authInvalid"), 422)
 	}
-	for _, key := range keys {
+	for i, key := range keys {
+		// Successful logins still count toward the IP-wide limit.
+		if i == 1 {
+			continue
+		}
 		if err := rate.Clear(r, key); err != nil {
 			return web.Fail(err)
 		}

@@ -252,7 +252,31 @@ func (p *Panel) notificationRecipient(r *web.Request) string {
 	if p.NotificationRecipient != nil {
 		return p.NotificationRecipient(r)
 	}
+	if p.hasNotificationAccounts() {
+		return resolveRBACUserID(p, nil, r)
+	}
 	return ""
+}
+
+func (p *Panel) hasNotificationAccounts() bool {
+	return p.accounts != nil || (p.Auth != nil && p.Auth.Enabled)
+}
+
+func (p *Panel) allowsBroadcastNotifications() bool {
+	return !p.hasNotificationAccounts() || p.broadcastNotifications
+}
+
+// notificationScope is shared by the list and read endpoints. Missing account
+// identities fail closed, even if a custom recipient resolver returns empty.
+func (p *Panel) notificationScope(placeholder string) string {
+	own := `"recipient_id" = ` + placeholder
+	if p.hasNotificationAccounts() {
+		own = `(` + own + ` AND "recipient_id" <> '')`
+	}
+	if p.allowsBroadcastNotifications() {
+		return `("recipient_id" = '' OR ` + own + `)`
+	}
+	return own
 }
 
 func (p *Panel) handleNotificationsIndex(r *web.Request) *web.Response {
@@ -265,7 +289,7 @@ func (p *Panel) handleNotificationsIndex(r *web.Request) *web.Response {
 	listSQL, listArgs := dialectOf(conn).RewriteSQLWithArgs(`
 		SELECT "id", "title", "body", "tone", "icon", "actions_json"::text, "read_at", "created_at"
 		FROM "asaka_notifications"
-		WHERE "recipient_id" = '' OR "recipient_id" = $1
+		WHERE `+p.notificationScope("$1")+`
 		ORDER BY "id" DESC
 		LIMIT 30
 	`, recipient)
@@ -316,7 +340,7 @@ func (p *Panel) handleNotificationMarkRead(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	recipient := p.notificationRecipient(r)
-	readSQL, readArgs := dialectOf(conn).RewriteSQLWithArgs(`UPDATE "asaka_notifications" SET "read_at" = NOW() WHERE "id" = $1 AND ("recipient_id" = '' OR "recipient_id" = $2)`, id, recipient)
+	readSQL, readArgs := dialectOf(conn).RewriteSQLWithArgs(`UPDATE "asaka_notifications" SET "read_at" = NOW() WHERE "id" = $1 AND `+p.notificationScope("$2"), id, recipient)
 	if _, err := conn.ExecContext(r, readSQL, readArgs...); err != nil {
 		return web.Fail(err)
 	}
@@ -329,7 +353,7 @@ func (p *Panel) handleNotificationsMarkAllRead(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	recipient := p.notificationRecipient(r)
-	readAllSQL, readAllArgs := dialectOf(conn).RewriteSQLWithArgs(`UPDATE "asaka_notifications" SET "read_at" = NOW() WHERE "read_at" IS NULL AND ("recipient_id" = '' OR "recipient_id" = $1)`, recipient)
+	readAllSQL, readAllArgs := dialectOf(conn).RewriteSQLWithArgs(`UPDATE "asaka_notifications" SET "read_at" = NOW() WHERE "read_at" IS NULL AND `+p.notificationScope("$1"), recipient)
 	if _, err := conn.ExecContext(r, readAllSQL, readAllArgs...); err != nil {
 		return web.Fail(err)
 	}

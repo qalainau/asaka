@@ -108,6 +108,7 @@ func (a *asakaPackage) validate() error {
 			errs = append(errs, fmt.Errorf("asaka: panel %d passed to Package is nil", i+1))
 			continue
 		}
+		p.uploadsExempt = false
 		if p.accounts != nil {
 			if accountsPanel != "" {
 				errs = append(errs, fmt.Errorf("asaka: only one WithAccounts panel is supported: %q and %q share password reset and verification route names", accountsPanel, p.Prefix))
@@ -124,6 +125,8 @@ func (a *asakaPackage) validate() error {
 			if public == "" {
 				public = p.Prefix
 			}
+		} else if public != "" && !p.usesUploads() {
+			p.uploadsExempt = true
 		} else if public != "" && p.usesUploads() {
 			errs = append(errs, fmt.Errorf("asaka: panel %q is public (WithoutAuth) and listed before the guarded panel %q: list guarded panels first: the shared uploads route uses the first panel's guard", public, p.Prefix))
 			public = ""
@@ -155,7 +158,7 @@ func (a *asakaPackage) validate() error {
 		if err := p.systemPagesError(); err != nil {
 			errs = append(errs, err)
 		}
-		if p.usesUploads() && p.uploadDisk != first.uploadDisk {
+		if p.usesUploads() && p.uploadDisk != "" && p.uploadDisk != first.uploadDisk {
 			errs = append(errs, fmt.Errorf("asaka: panel %q has WithUploadDisk(%q) but the first panel %q has %q: the uploads route is shared and the first panel serves it, so give both the same disk", p.Prefix, p.uploadDisk, first.Prefix, first.uploadDisk))
 		}
 	}
@@ -255,12 +258,12 @@ func (d *doctorCommand) Run(ctx context.Context, c *console.Console) error {
 	return nil
 }
 
-// Only file_upload fields post to the uploads endpoint. Inspect nested forms too.
+// Custom fields and page components may upload too. Inspect nested forms.
 func (p *Panel) usesUploads() bool {
 	var fields func([]Field) bool
 	fields = func(fs []Field) bool {
 		for _, f := range fs {
-			if f.Type == "file_upload" || fields(f.SubFields) {
+			if f.Type == "file_upload" || f.Type == "custom" || fields(f.SubFields) {
 				return true
 			}
 			for _, block := range f.Blocks {
@@ -305,7 +308,7 @@ func (p *Panel) usesUploads() bool {
 		}
 		var fs []Field
 		collectSchemaFields(page.FormSchema, &fs)
-		if fields(fs) || actions(page.HeaderActions) {
+		if page.Component != "" || fields(fs) || actions(page.HeaderActions) {
 			return true
 		}
 	}

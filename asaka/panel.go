@@ -49,6 +49,7 @@ type Panel struct {
 	Guard                 func(*web.Request) *web.Response
 	anonymous             bool
 	queuedCSV             bool
+	uploadsExempt         bool
 	uploadDisk            string
 	accounts              *accountRoutes
 	logoutURL             string
@@ -80,6 +81,8 @@ type Panel struct {
 	jobs             *JobRunner
 	systemPages      *SystemPages
 	bundledUI        *bundledUI
+
+	broadcastNotifications bool
 }
 
 const defaultQueryTimeout = 10 * time.Second
@@ -296,6 +299,13 @@ func (p *Panel) WithUploadDisk(name string) *Panel {
 // and single records (single=true).
 func (p *Panel) WithPDFRenderer(fn func(r *web.Request, res *Resource, records []map[string]any, single bool) ([]byte, error)) *Panel {
 	p.PDFRenderer = fn
+	return p
+}
+
+// WithBroadcastNotifications includes broadcast rows and live notifications in
+// account panels. By default WithAccounts and WithAuth show only the user's rows.
+func (p *Panel) WithBroadcastNotifications() *Panel {
+	p.broadcastNotifications = true
 	return p
 }
 
@@ -529,8 +539,10 @@ func (p *Panel) mount(route *routing.Router) {
 	route.Get(p.Prefix, p.withGuard(func(r *web.Request) *web.Response { return p.handleDashboard(r) }))
 	route.Get(p.Prefix+"/search", p.withGuard(func(r *web.Request) *web.Response { return p.handleGlobalSearch(r) }))
 	// The framework refuses a form with uploads over 16 MiB before the handler runs.
-	route.Post(p.Prefix+"/upload", p.withGuard(func(r *web.Request) *web.Response { return p.handleUpload(r) })).
-		Limits(web.Limits{Uploads: int64(hardCapMaxUploadKB)*1024 + 1<<20})
+	if !p.uploadsExempt {
+		route.Post(p.Prefix+"/upload", p.withGuard(func(r *web.Request) *web.Response { return p.handleUpload(r) })).
+			Limits(web.Limits{Uploads: int64(hardCapMaxUploadKB)*1024 + 1<<20})
+	}
 	hasUploadServe := false
 	for _, rt := range route.Routes() {
 		if rt.URI == "/uploads/asaka/{filename}" {

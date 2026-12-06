@@ -63,7 +63,7 @@ func TestAccountsLoginIPLimit(t *testing.T) {
 		t.Run(fmt.Sprint(legacy), func(t *testing.T) {
 			c, _, _ := acSetup(t, legacy, nil)
 			c.Freeze()
-			for i := range 20 {
+			for i := range 60 {
 				c.PostJSON("/accounts/login", map[string]any{"email": fmt.Sprintf("unknown%d@example.com", i), "password": "wrong"}).AssertStatus(422)
 			}
 			c.PostJSON("/accounts/login", map[string]any{"email": "another@example.com", "password": "wrong"}).AssertStatus(429)
@@ -221,7 +221,7 @@ func TestAccountsLoginReservesBeforeAuthentication(t *testing.T) {
 		})
 	}
 }
-func TestAccountsLoginUserLimitAcrossIPs(t *testing.T) {
+func TestAccountsLoginVictimUnaffectedByOtherIPs(t *testing.T) {
 	for _, legacy := range []bool{false, true} {
 		t.Run(fmt.Sprint(legacy), func(t *testing.T) {
 			c, _, u := acSetup(t, legacy, nil)
@@ -229,7 +229,7 @@ func TestAccountsLoginUserLimitAcrossIPs(t *testing.T) {
 			for i := range 5 {
 				c.WithIP(fmt.Sprintf("192.0.2.%d", i+1)).PostJSON("/accounts/login", map[string]any{"email": u.Email, "password": "wrong"}).AssertStatus(422)
 			}
-			c.WithIP("192.0.2.6").PostJSON("/accounts/login", map[string]any{"email": u.Email, "password": "wrong"}).AssertStatus(429)
+			c.WithIP("192.0.2.6").PostJSON("/accounts/login", map[string]any{"email": u.Email, "password": "password"}).AssertOK()
 		})
 	}
 }
@@ -311,4 +311,45 @@ func TestAccountsRegisterVerificationFailureNotice(t *testing.T) {
 	c.PostJSON("/accounts/register", map[string]any{"name": "New", "email": "new@example.com", "password": "password"}).AssertOK().AssertSee(`"redirect":"/accounts"`)
 	c.Get("/accounts").AssertRedirect("/accounts/email/verify")
 	c.WithHeader("X-Inertia", "true").WithHeader("X-Inertia-Version", "test").Get("/accounts/email/verify").AssertOK().AssertSee("could not")
+}
+
+func TestAccountsLoginSuccessKeepsIPLimit(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		t.Run(fmt.Sprint(legacy), func(t *testing.T) {
+			c, _, u := acSetup(t, legacy, nil)
+			c.Freeze()
+			for cycle := range 3 {
+				for i := range 19 {
+					c.PostJSON("/accounts/login", map[string]any{"email": fmt.Sprintf("unknown%d-%d@example.com", cycle, i), "password": "wrong"}).AssertStatus(422)
+				}
+				c.PostJSON("/accounts/login", map[string]any{"email": u.Email, "password": "password"}).AssertOK()
+				c.PostJSON("/accounts/logout", nil).AssertOK()
+			}
+			c.PostJSON("/accounts/login", map[string]any{"email": "last@example.com", "password": "wrong"}).AssertStatus(429)
+		})
+	}
+}
+
+func TestLegacyLoginLookupErrorIsServerError(t *testing.T) {
+	c, _, u := acSetup(t, true, nil)
+	if _, err := db.From(c.Context()).ExecContext(c.Context(), "DROP TABLE ac_users"); err != nil {
+		t.Fatal(err)
+	}
+	c.PostJSON("/accounts/login", map[string]any{"email": u.Email, "password": "password"}).AssertStatus(500)
+}
+
+func TestAccountsDuplicateCaseChoosesLowestID(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		t.Run(fmt.Sprint(legacy), func(t *testing.T) {
+			c, _, u := acSetup(t, legacy, nil)
+			other := AcUser{Name: "Duplicate", Email: strings.ToUpper(u.Email), Password: "invalid"}
+			if err := model.Create(c.Context(), &other); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.From(c.Context()).ExecContext(c.Context(), "PRAGMA reverse_unordered_selects = ON"); err != nil {
+				t.Fatal(err)
+			}
+			c.PostJSON("/accounts/login", map[string]any{"email": u.Email, "password": "password"}).AssertOK()
+		})
+	}
 }

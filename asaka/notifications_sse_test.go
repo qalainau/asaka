@@ -145,3 +145,37 @@ func TestNotificationHubNonBlockingSlowConsumer(t *testing.T) {
 		t.Fatalf("fast consumer buffered %d items, want %d", got, notificationSubscriberBuffer)
 	}
 }
+
+func TestNotificationHubAccountBroadcastOptIn(t *testing.T) {
+	hub := newNotificationHub()
+	private, cancelPrivate := hub.subscribe("7", false)
+	defer cancelPrivate()
+	optedIn, cancelOptedIn := hub.subscribe("7", true)
+	defer cancelOptedIn()
+	hub.publish("", Notification{Title: "Broadcast"})
+	select {
+	case n := <-private:
+		t.Fatalf("private account received broadcast: %+v", n)
+	default:
+	}
+	select {
+	case <-optedIn:
+	default:
+		t.Fatal("opt-in missed broadcast")
+	}
+	hub.publish("8", Notification{Title: "Other"})
+	select {
+	case n := <-private:
+		t.Fatalf("private account received other user's notification: %+v", n)
+	default:
+	}
+	hub.publish("7", Notification{Title: "Own"})
+	select {
+	case n := <-private:
+		if n.Title != "Own" {
+			t.Fatal(n)
+		}
+	default:
+		t.Fatal("private account missed own notification")
+	}
+}

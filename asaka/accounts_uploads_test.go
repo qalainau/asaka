@@ -12,6 +12,8 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/laraveltest"
+	"go.laravel.com/routing"
+	"go.laravel.com/web"
 )
 
 func TestAccountsPublicUploadsBeforeNonUploadingPanel(t *testing.T) {
@@ -31,6 +33,7 @@ func TestAccountsPublicUploadsBeforeNonUploadingPanel(t *testing.T) {
 			}, laraveltest.FakeDisk("local")).WithoutRedirects()
 			name := udUpload(t, c, "logo.png", udPNG)
 			c.Get("/uploads/asaka/" + name).AssertOK().AssertSee(string(udPNG))
+			c.PostJSON("/team/upload", nil).AssertNotFound()
 		})
 	}
 }
@@ -51,4 +54,44 @@ func TestAccountsPublicUploadsStillRefuseGuardedUploadFields(t *testing.T) {
 			t.Fatalf("guarded uploads accepted: %v", err)
 		}
 	}
+}
+
+func TestUploadsImplicitSecondDiskAccepted(t *testing.T) {
+	first := asaka.New("First", "/first").WithoutAuth().WithUploadDisk("local")
+	second := asaka.New("Second", "/second").WithoutAuth().Register(&asaka.Resource{Slug: "photos", Table: "photos", Fields: []asaka.Field{asaka.FileUploadInput("photo", "Photo")}})
+	app, err := pkBuild(laravel.Options{Packages: []laravel.Package{asaka.Package(first, second)}})
+	if app != nil {
+		defer app.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+func TestCustomFieldsRequireUploadGuardOrder(t *testing.T) {
+	public := asaka.New("Public", "/public").WithoutAuth()
+	guarded := asaka.New("Guarded", "/guarded").WithAuthGuard(func(*web.Request) *web.Response { return nil }).Register(&asaka.Resource{Slug: "custom", Table: "custom", Fields: []asaka.Field{{Name: "custom", Type: "custom"}}})
+	app, err := pkBuild(laravel.Options{Packages: []laravel.Package{asaka.Package(public, guarded)}})
+	if app != nil {
+		defer app.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "list guarded panels first") {
+		t.Fatalf("want upload guard error, got %v", err)
+	}
+}
+func TestCustomFieldRegistersUploadRoute(t *testing.T) {
+	p := asaka.New("Custom", "/custom").WithoutAuth().Register(&asaka.Resource{Slug: "items", Table: "items", Fields: []asaka.Field{{Name: "custom", Type: "custom"}}})
+	rt := routing.New()
+	p.Mount(rt)
+	for _, route := range rt.Routes() {
+		if len(route.Methods) == 1 && route.Methods[0] == "POST" && route.URI == "/custom/upload" {
+			return
+		}
+	}
+	t.Fatal("custom field has no upload route")
+}
+
+func TestSingleGuardedPanelKeepsUploadEndpoint(t *testing.T) {
+	c, _, u := acSetup(t, false, nil)
+	c.PostJSON("/accounts/login", map[string]any{"email": u.Email, "password": "password"}).AssertOK()
+	c.PostJSON("/accounts/upload", nil).AssertStatus(400)
 }

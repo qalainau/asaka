@@ -335,7 +335,7 @@ func (p *Panel) DoctorNotes(ctx context.Context) []string {
 		}()
 	}
 	notes := modelNotes(p, logs, changes)
-	if p.NotificationRecipient == nil {
+	if p.NotificationRecipient == nil && !p.hasNotificationAccounts() {
 		notes = append(notes, "panel has no NotificationRecipient (WithNotificationRecipient), so its bell shows only notifications for everyone; asaka.Bell messages sent to a user will not show there")
 	}
 	return notes

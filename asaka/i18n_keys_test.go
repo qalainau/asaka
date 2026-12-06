@@ -123,3 +123,20 @@ func TestPDFLocalesAreReadLikeTheTranslatorReadsThem(t *testing.T) {
 		}
 	}
 }
+
+func TestGenericSearchTranslationsDoNotDescribeTheDemo(t *testing.T) {
+	src, err := os.ReadFile("stubs/lib/i18n.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"liveSearchPlaceholder: 'Live search...'", "liveSearchPlaceholder: 'リアルタイム検索...'", "liveSearchPlaceholder: 'بحث فوري...'", "searchPlaceholder: 'Search records...'"} {
+		if !strings.Contains(string(src), want) {
+			t.Errorf("missing generic translation %q", want)
+		}
+	}
+	for _, line := range strings.Split(string(src), "\n") {
+		if strings.Contains(line, "10,000") || (strings.Contains(line, "searchHint:") && strings.Contains(line, "PostgreSQL")) {
+			t.Errorf("demo-specific translation: %s", line)
+		}
+	}
+}

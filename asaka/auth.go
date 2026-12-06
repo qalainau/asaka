@@ -2,6 +2,8 @@ package asaka
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -116,8 +118,9 @@ func (p *Panel) CurrentUser(r *web.Request) *AuthUser {
 		return nil
 	}
 	var u AuthUser
-	q := fmt.Sprintf(`SELECT "id", "%s", "%s" FROM "%s" WHERE "id" = $1 LIMIT 1`, p.Auth.nameCol(), p.Auth.emailCol(), p.Auth.table())
-	if err := conn.QueryRowContext(r, q, uid).Scan(&u.ID, &u.Name, &u.Email); err != nil {
+	q := fmt.Sprintf(`SELECT "id", %s, %s FROM %s WHERE "id" = $1 LIMIT 1`, quoteIdent(p.Auth.nameCol()), quoteIdent(p.Auth.emailCol()), quoteIdent(p.Auth.table()))
+	q, args := dialectOf(conn).RewriteSQLWithArgs(q, uid)
+	if err := conn.QueryRowContext(r, q, args...).Scan(&u.ID, &u.Name, &u.Email); err != nil {
 		return nil
 	}
 	return &u
@@ -152,16 +155,21 @@ func (p *Panel) handleLoginSubmit(r *web.Request) *web.Response {
 	if res := p.accountLimit(r, keys[0], 5); res != nil {
 		return res
 	}
-	if res := p.accountLimit(r, keys[1], 20); res != nil {
+	if res := p.accountLimit(r, keys[1], 60); res != nil {
 		return res
 	}
 	// Count known database users before checking their password, including aliases
 	// that compare equal under the database collation.
 	if p.Auth.Authenticate == nil {
 		var id int64
-		q := fmt.Sprintf(`SELECT "id" FROM %s WHERE LOWER(%s) = LOWER($1) LIMIT 1`, quoteIdent(p.Auth.table()), quoteIdent(p.Auth.emailCol()))
-		if err := db.From(r).QueryRowContext(r, q, email).Scan(&id); err == nil {
-			keys = append(keys, "asaka:"+p.Prefix+":login-user|"+strconv.FormatInt(id, 10))
+		q := fmt.Sprintf(`SELECT "id" FROM %s WHERE LOWER(%s) = LOWER($1) ORDER BY "id" LIMIT 1`, quoteIdent(p.Auth.table()), quoteIdent(p.Auth.emailCol()))
+		q, args := dialectOf(db.From(r)).RewriteSQLWithArgs(q, email)
+		lookupErr := db.From(r).QueryRowContext(r, q, args...).Scan(&id)
+		if lookupErr != nil && !errors.Is(lookupErr, sql.ErrNoRows) {
+			return web.Fail(lookupErr)
+		}
+		if lookupErr == nil {
+			keys = append(keys, "asaka:"+p.Prefix+":login-user|"+strconv.FormatInt(id, 10)+"|"+r.IP())
 			if res := p.accountLimit(r, keys[2], 5); res != nil {
 				return res
 			}
@@ -172,10 +180,13 @@ func (p *Panel) handleLoginSubmit(r *web.Request) *web.Response {
 		user, err = p.Auth.Authenticate(r, email, password)
 	} else {
 		user, err = p.defaultAuthenticate(r, email, password)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) && !errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) && !errors.Is(err, bcrypt.ErrHashTooShort) {
+			return web.Fail(err)
+		}
 	}
 	// A custom authenticator may return an identity without using AuthConfig.Table.
 	if user != nil && len(keys) == 2 {
-		keys = append(keys, "asaka:"+p.Prefix+":login-user|"+strconv.FormatInt(user.ID, 10))
+		keys = append(keys, "asaka:"+p.Prefix+":login-user|"+strconv.FormatInt(user.ID, 10)+"|"+r.IP())
 		if res := p.accountLimit(r, keys[2], 5); res != nil {
 			return res
 		}
@@ -184,7 +195,11 @@ func (p *Panel) handleLoginSubmit(r *web.Request) *web.Response {
 		return web.JSON(map[string]any{"errors": map[string]string{"email": p.tr(r).T("authInvalid")}}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
-	for _, key := range keys {
+	for i, key := range keys {
+		// Successful logins still count toward the IP-wide limit.
+		if i == 1 {
+			continue
+		}
 		if err := rate.Clear(r, key); err != nil {
 			return web.Fail(err)
 		}
@@ -201,9 +216,10 @@ func (p *Panel) defaultAuthenticate(r *web.Request, email, password string) (*Au
 		u    AuthUser
 		hash string
 	)
-	q := fmt.Sprintf(`SELECT "id", "%s", "%s", "%s" FROM "%s" WHERE LOWER("%s") = LOWER($1) LIMIT 1`,
-		p.Auth.nameCol(), p.Auth.emailCol(), p.Auth.passCol(), p.Auth.table(), p.Auth.emailCol())
-	if err := conn.QueryRowContext(r, q, email).Scan(&u.ID, &u.Name, &u.Email, &hash); err != nil {
+	q := fmt.Sprintf(`SELECT "id", %s, %s, %s FROM %s WHERE LOWER(%s) = LOWER($1) ORDER BY "id" LIMIT 1`,
+		quoteIdent(p.Auth.nameCol()), quoteIdent(p.Auth.emailCol()), quoteIdent(p.Auth.passCol()), quoteIdent(p.Auth.table()), quoteIdent(p.Auth.emailCol()))
+	q, args := dialectOf(conn).RewriteSQLWithArgs(q, email)
+	if err := conn.QueryRowContext(r, q, args...).Scan(&u.ID, &u.Name, &u.Email, &hash); err != nil {
 		return nil, err
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)); err != nil {
@@ -273,7 +289,11 @@ func (p *Panel) handleRegisterSubmit(r *web.Request) *web.Response {
 
 	conn := db.From(r)
 	var exists int64
-	_ = conn.QueryRowContext(r, fmt.Sprintf(`SELECT COUNT(*) FROM "%s" WHERE LOWER("%s") = LOWER($1)`, p.Auth.table(), p.Auth.emailCol()), email).Scan(&exists)
+	checkSQL := fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE LOWER(%s) = LOWER($1)`, quoteIdent(p.Auth.table()), quoteIdent(p.Auth.emailCol()))
+	checkSQL, checkArgs := dialectOf(conn).RewriteSQLWithArgs(checkSQL, email)
+	if err := conn.QueryRowContext(r, checkSQL, checkArgs...).Scan(&exists); err != nil {
+		return web.Fail(err)
+	}
 	if exists > 0 {
 		return web.JSON(map[string]any{"errors": map[string]string{"email": p.tr(r).T("authEmailTaken")}}).WithStatus(http.StatusUnprocessableEntity)
 	}
@@ -283,10 +303,10 @@ func (p *Panel) handleRegisterSubmit(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	now := time.Now()
-	var uid int64
-	q := fmt.Sprintf(`INSERT INTO "%s" ("%s", "%s", "%s", "created_at", "updated_at") VALUES ($1, $2, $3, $4, $5) RETURNING "id"`,
-		p.Auth.table(), p.Auth.nameCol(), p.Auth.emailCol(), p.Auth.passCol())
-	if err := conn.QueryRowContext(r, q, name, email, string(hash), now, now).Scan(&uid); err != nil {
+	q := fmt.Sprintf(`INSERT INTO %s (%s, %s, %s, "created_at", "updated_at") VALUES ($1, $2, $3, $4, $5)`,
+		quoteIdent(p.Auth.table()), quoteIdent(p.Auth.nameCol()), quoteIdent(p.Auth.emailCol()), quoteIdent(p.Auth.passCol()))
+	uid, err := insertReturningID(r, conn, dialectOf(conn), q, name, email, string(hash), now, now)
+	if err != nil {
 		return web.Fail(err)
 	}
 
@@ -378,7 +398,8 @@ func (p *Panel) handleProfileUpdate(r *web.Request) *web.Response {
 	var exists int64
 	checkQ := fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE LOWER(%s) = LOWER($1) AND "id" != $2`,
 		quoteIdent(p.Auth.table()), quoteIdent(p.Auth.emailCol()))
-	if err := conn.QueryRowContext(r, checkQ, email, user.ID).Scan(&exists); err != nil {
+	checkQ, checkArgs := dialectOf(conn).RewriteSQLWithArgs(checkQ, email, user.ID)
+	if err := conn.QueryRowContext(r, checkQ, checkArgs...).Scan(&exists); err != nil {
 		return web.Fail(err)
 	}
 	if exists > 0 {
@@ -392,13 +413,15 @@ func (p *Panel) handleProfileUpdate(r *web.Request) *web.Response {
 		}
 		q := fmt.Sprintf(`UPDATE %s SET %s = $1, %s = $2, %s = $3, "updated_at" = $4 WHERE "id" = $5`,
 			quoteIdent(p.Auth.table()), quoteIdent(p.Auth.nameCol()), quoteIdent(p.Auth.emailCol()), quoteIdent(p.Auth.passCol()))
-		if _, err := conn.ExecContext(r, q, name, email, string(hash), time.Now(), user.ID); err != nil {
+		q, args := dialectOf(conn).RewriteSQLWithArgs(q, name, email, string(hash), time.Now(), user.ID)
+		if _, err := conn.ExecContext(r, q, args...); err != nil {
 			return web.Fail(err)
 		}
 	} else {
 		q := fmt.Sprintf(`UPDATE %s SET %s = $1, %s = $2, "updated_at" = $3 WHERE "id" = $4`,
 			quoteIdent(p.Auth.table()), quoteIdent(p.Auth.nameCol()), quoteIdent(p.Auth.emailCol()))
-		if _, err := conn.ExecContext(r, q, name, email, time.Now(), user.ID); err != nil {
+		q, args := dialectOf(conn).RewriteSQLWithArgs(q, name, email, time.Now(), user.ID)
+		if _, err := conn.ExecContext(r, q, args...); err != nil {
 			return web.Fail(err)
 		}
 	}

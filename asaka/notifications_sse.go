@@ -15,24 +15,29 @@ const (
 	notificationPingInterval     = 25 * time.Second
 )
 
+type notificationSubscription struct {
+	recipient string
+	broadcast bool
+}
+
 type notificationHub struct {
 	mu          sync.RWMutex
-	subscribers map[chan Notification]string
+	subscribers map[chan Notification]notificationSubscription
 }
 
 func newNotificationHub() *notificationHub {
 	return &notificationHub{
-		subscribers: make(map[chan Notification]string),
+		subscribers: make(map[chan Notification]notificationSubscription),
 	}
 }
 
 var defaultNotificationHub = newNotificationHub()
 
-func (h *notificationHub) subscribe(recipient string) (<-chan Notification, func()) {
+func (h *notificationHub) subscribe(recipient string, broadcasts ...bool) (<-chan Notification, func()) {
 	ch := make(chan Notification, notificationSubscriberBuffer)
 
 	h.mu.Lock()
-	h.subscribers[ch] = recipient
+	h.subscribers[ch] = notificationSubscription{recipient: recipient, broadcast: len(broadcasts) == 0 || broadcasts[0]}
 	h.mu.Unlock()
 
 	var once sync.Once
@@ -53,7 +58,7 @@ func (h *notificationHub) publish(recipient string, n Notification) {
 	defer h.mu.RUnlock()
 
 	for ch, subRecipient := range h.subscribers {
-		if recipient == "" || subRecipient == recipient {
+		if (recipient == "" && subRecipient.broadcast) || (recipient != "" && subRecipient.recipient == recipient) {
 			select {
 			case ch <- n:
 			default:
@@ -71,7 +76,7 @@ func (p *Panel) handleNotificationsStream(r *web.Request) *web.Response {
 	watch := p.watchFromRequest(r)
 
 	return web.Stream(func(w io.Writer) error {
-		ch, unsubscribe := defaultNotificationHub.subscribe(recipient)
+		ch, unsubscribe := defaultNotificationHub.subscribe(recipient, p.allowsBroadcastNotifications())
 		defer unsubscribe()
 		// A nil channel is never ready, so a stream that watches nothing skips this case.
 		var saved <-chan recordEvent
