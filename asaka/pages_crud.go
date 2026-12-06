@@ -257,6 +257,9 @@ func (p *Panel) handleViewPage(r *web.Request, res *Resource) *web.Response {
 		return res.denied(record)
 	}
 
+	if isAPI(r) {
+		return web.JSON(map[string]any{"data": apiRecord(res, record)})
+	}
 	props := p.sharedPageProps(r)
 	props["resource"] = res.toSchemaFor(r)
 	recordMeta := res.evaluateRecordPageMeta(r, record, p.recordTrashed(r, res, record))

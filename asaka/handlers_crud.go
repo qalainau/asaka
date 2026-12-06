@@ -496,7 +496,7 @@ func findAction(res *Resource, name string) (*Action, bool) {
 }
 
 func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
-	if !res.Policy.AllowsUpdate(r) {
+	if !isAPI(r) && !res.Policy.AllowsUpdate(r) {
 		return web.Abort(http.StatusForbidden)
 	}
 
@@ -518,8 +518,14 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 	}
 
 	body, err := readBulkBody(r)
-	if err != nil && !isHeader {
+	if err != nil && (!isHeader || isAPI(r)) {
+		if isAPI(r) {
+			return apiErrorResponse(422)
+		}
 		return p.redirectToIndex(res)
+	}
+	if isAPI(r) && body.Selection != nil {
+		return apiErrorResponse(422)
 	}
 	var entries []*bulkEntry
 	if !isHeader {
@@ -528,6 +534,9 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 			return resp
 		}
 		if len(entries) == 0 {
+			if isAPI(r) {
+				return apiErrorResponse(422)
+			}
 			return p.redirectToIndex(res)
 		}
 	}
@@ -572,6 +581,9 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 	}
 	p.recordActivityKey(r, res.Slug, nil, "action:"+action.Name, summary, nil)
 
+	if isAPI(r) {
+		return (&bulkRun{p: p, r: r, res: res, label: action.Label, kind: "action", entries: []*bulkEntry{}, requestID: body.RequestID}).finish(msg)
+	}
 	Notify(msg).Success().Send(r)
 	r.Session().Flash("flash", msg)
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))

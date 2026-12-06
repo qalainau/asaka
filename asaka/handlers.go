@@ -178,6 +178,19 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		}
 	}
 
+	if isAPI(r) {
+		n, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		if n <= 0 {
+			n, _ = strconv.Atoi(r.URL.Query().Get("per_page"))
+		}
+		if n <= 0 {
+			n = res.PerPage
+		}
+		if n <= 0 {
+			n = 25
+		}
+		perPage = min(n, 100)
+	}
 	// Whitelist sort column
 	validSort := res.DefaultSort
 	if sortCol == "id" {
@@ -458,6 +471,15 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		}
 	}
 
+	if isAPI(r) {
+		data := make([]map[string]any, 0, len(rows))
+		for _, row := range rows {
+			if res.Policy.AllowsViewRecord(r, row) {
+				data = append(data, apiRecord(res, row))
+			}
+		}
+		return web.JSON(map[string]any{"data": data, "meta": map[string]any{"page": page, "per_page": perPage, "total": total, "has_next": hasNext || (pagMode == PaginationOffset && int64(page*perPage) < total), "has_prev": hasPrev || page > 1, "next_cursor": nextCursor, "prev_cursor": prevCursor}})
+	}
 	// The groups on this page are counted and summed over every row that matches.
 	groupSummaries := map[string]any{}
 	if validGroup != "" && pagMode != PaginationCursor && len(rows) > 0 {

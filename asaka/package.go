@@ -50,6 +50,9 @@ func (a *asakaPackage) Register(app *laravel.Registrar) error {
 		deferPanels = deferPanels || p.accounts != nil
 	}
 	for _, p := range a.panels {
+		if p.api != nil {
+			app.API(func(route *routing.Router, _ *config.Config) { p.mountAPI(route) })
+		}
 		var webRoutes *routing.Router
 		app.Web(func(route *routing.Router, _ *config.Config) {
 			if p.bundledUI != nil {
@@ -107,6 +110,9 @@ func (a *asakaPackage) validate() error {
 		if p == nil {
 			errs = append(errs, fmt.Errorf("asaka: panel %d passed to Package is nil", i+1))
 			continue
+		}
+		if err := p.apiError(); err != nil {
+			errs = append(errs, err)
 		}
 		p.uploadsExempt = false
 		if p.accounts != nil {

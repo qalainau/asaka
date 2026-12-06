@@ -753,6 +753,18 @@ func queryRowsAsMaps(ctx context.Context, conn *db.DB, query string, args ...any
 		return nil, err
 	}
 
+	api, _ := ctx.Value(apiRequestKey{}).(bool)
+	numeric := map[string]bool{}
+	if api {
+		if types, err := sqlRows.ColumnTypes(); err == nil {
+			for i, t := range types {
+				switch strings.ToUpper(t.DatabaseTypeName()) {
+				case "NUMERIC", "DECIMAL", "REAL", "FLOAT", "FLOAT4", "FLOAT8", "DOUBLE", "DOUBLE PRECISION":
+					numeric[colNames[i]] = true
+				}
+			}
+		}
+	}
 	out := make([]map[string]any, 0)
 	for sqlRows.Next() {
 		rawVals := make([]any, len(colNames))
@@ -797,6 +809,10 @@ func queryRowsAsMaps(ctx context.Context, conn *db.DB, query string, args ...any
 				}
 				m[name] = string(v)
 			case time.Time:
+				if api {
+					m[name] = v.Format(time.RFC3339Nano)
+					continue
+				}
 				if v.Hour() == 0 && v.Minute() == 0 && v.Second() == 0 {
 					m[name] = v.Format("2006-01-02")
 				} else {
@@ -804,6 +820,11 @@ func queryRowsAsMaps(ctx context.Context, conn *db.DB, query string, args ...any
 				}
 			default:
 				m[name] = v
+			}
+		}
+		if api {
+			for name := range numeric {
+				m[name] = apiNumber(m[name])
 			}
 		}
 		out = append(out, m)

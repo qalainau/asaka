@@ -580,6 +580,9 @@ func (e *bulkEntry) reasonIn(t translator) string {
 // the result for the banner of the list. A mixed result is never "done".
 func (b *bulkRun) finish(msg string) *web.Response {
 	done, rejected, failed, skipped := b.counts()
+	if isAPI(b.r) {
+		return web.JSON(map[string]any{"request_id": b.requestID, "action": b.labelIn(b.p.tr(b.r)), "kind": b.kind, "total": len(b.entries), "done": done, "rejected": rejected, "failed": failed, "skipped": skipped, "blocked": b.blocked, "all_or_nothing": b.allOrNothing, "entries": b.result().Records, "more": 0, "details": true})
+	}
 	clean := rejected == 0 && failed == 0 && !b.blocked
 	if msg == "" || !clean {
 		msg = b.summary()
@@ -870,13 +873,16 @@ func runEach(r *web.Request, res *Resource, action *Action, e *bulkEntry, data m
 func (p *Panel) runBulkAction(r *web.Request, res *Resource, action *Action, entries []*bulkEntry, body bulkBody, formData map[string]any) *web.Response {
 	run := &bulkRun{p: p, r: r, res: res, label: action.Label, kind: "action", entries: entries, allOrNothing: action.Each == nil, requestID: body.RequestID}
 	_, _, scoped := p.tenantScope(r, res)
-	perRecord := res.Policy.CanUpdateRecord != nil || action.Authorize != nil || action.Each != nil
+	perRecord := isAPI(r) || res.Policy.CanUpdateRecord != nil || action.Authorize != nil || action.Each != nil
 	if perRecord || scoped || p.readScopeOf(r, res) != nil {
 		if err := p.loadBulkRecords(r, res, entries, false, perRecord); err != nil {
 			return web.Fail(err)
 		}
 		// Running an action changes the records, so the user needs the update of each one.
 		run.refuse(res.Policy.AllowsUpdateRecord)
+		if isAPI(r) {
+			run.refuse(res.Policy.AllowsViewRecord)
+		}
 		for _, e := range entries {
 			if e.rec != nil {
 				res.stripPolicyColumns(e.rec)
@@ -884,6 +890,11 @@ func (p *Panel) runBulkAction(r *web.Request, res *Resource, action *Action, ent
 		}
 		if action.Authorize != nil {
 			run.refuseWith(action.Authorize)
+		}
+		if isAPI(r) {
+			run.refuseWith(func(r *web.Request, rec map[string]any) bool {
+				return res.Policy.AllowsUpdate(r) && res.Policy.AllowsView(r) && (action.Visible == nil || action.Visible(rec)) && (action.Disabled == nil || !action.Disabled(rec))
+			})
 		}
 	} else {
 		for _, e := range entries {
@@ -922,6 +933,9 @@ func (p *Panel) runBulkAction(r *web.Request, res *Resource, action *Action, ent
 		for _, key := range keys {
 			n, ok := key.(int64)
 			if !ok {
+				if isAPI(r) {
+					return apiErrorResponse(422)
+				}
 				return p.redirectToIndex(res)
 			}
 			ids = append(ids, n)
@@ -933,6 +947,14 @@ func (p *Panel) runBulkAction(r *web.Request, res *Resource, action *Action, ent
 			msg, err = action.Run(r, ids)
 		}
 		if err != nil {
+			if isAPI(r) {
+				for _, e := range entries {
+					if e.pending() {
+						e.set(BulkFailed, "failed", reasonFailed)
+					}
+				}
+				return run.finish("")
+			}
 			return web.Fail(err)
 		}
 		if strings.TrimSpace(msg) == "" {

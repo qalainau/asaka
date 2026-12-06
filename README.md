@@ -785,3 +785,114 @@ MIT
 ---
 
 Built in Asaka, Japan.
+
+## JSON API
+
+Asaka v0.30 can expose selected resources and actions over a stateless JSON API alongside the web UI. Nothing is exposed by default: opt in per resource with `API: true` and per action with `.WithAPI()`.
+
+### Setup
+
+Configure `WithAPI` on the panel and register the panel through `asaka.Package(panel)`—not `Mount`—so the framework mounts the API routes on `app.API` with the `/api` prefix and stateless middleware:
+
+```go
+// appAuthGuard and approveOrders are existing application functions.
+panel := asaka.New("Admin", "/admin").
+	WithAuthGuard(appAuthGuard).
+	WithAPI(asaka.APIConfig{
+		Guard:     auth.Via(apitokens.User),
+		PerMinute: 60,
+	}).
+	Register(&asaka.Resource{
+		Slug:  "orders",
+		Table: "orders",
+		API:   true,
+		Columns: []asaka.Column{
+			asaka.TextColumn("status", "Status"),
+		},
+		BulkActions: []asaka.Action{
+			asaka.NewAction("approve", "Approve").WithAPI().WithRun(approveOrders),
+		},
+	})
+
+// Register panel with the application using asaka.Package(panel).
+```
+
+- `APIConfig.Guard` is required and must be a stateless request guard supplied by your application (for example `auth.Via(apitokens.User)`). The guard returns a user pointer or `nil`; Asaka does not issue or store API tokens.
+- `APIConfig.Prefix` is optional and relative to `/api`. It defaults to the panel prefix (`/admin` -> `/api/admin`).
+- `APIConfig.PerMinute` sets the per-user rate limit (defaults to `60` requests/minute/user).
+
+### Endpoints
+
+With the panel prefix `/admin`:
+
+- `GET /api/admin/` — Discovery document listing the caller's viewable API resources, their fields (`name`, `type`, `searchable`, `sortable`, `filterable`), and API-enabled actions (`name`, `header`, `fields`).
+- `GET /api/admin/orders` — List records. Supports `limit` / `per_page` (capped at `100`), offset pagination (`page`), cursor pagination (`pagination=cursor`, returning `next_cursor`), and the same `search`, `filter_*`, and `sort` / `dir` query parameters as the UI.
+- `GET /api/admin/orders/1` — Fetch a single record.
+- `POST /api/admin/orders/actions/approve` — Run an API-enabled action with `{"ids":[1],"data":{}}`. Header actions omit `ids` (`{"data":{}}`).
+
+There are no CRUD write endpoints (create, update, or delete); state changes go through explicit API actions.
+
+```bash
+export API_TOKEN="your-bearer-token"
+
+# Discover resources and actions
+curl -H "Authorization: Bearer $API_TOKEN" \
+  https://example.com/api/admin/
+
+# List records (cursor pagination, optional tenant header)
+curl -H "Authorization: Bearer $API_TOKEN" \
+  -H "X-Asaka-Tenant: acme" \
+  "https://example.com/api/admin/orders?pagination=cursor&limit=25&filter_status=pending&sort=id&dir=desc"
+
+# Fetch one record
+curl -H "Authorization: Bearer $API_TOKEN" \
+  https://example.com/api/admin/orders/1
+
+# Run a row/bulk action (omit "ids" for header actions)
+curl -X POST \
+  -H "Authorization: Bearer $API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"ids":[1],"data":{}}' \
+  https://example.com/api/admin/orders/actions/approve
+```
+
+### Auth, Tenancy, and Visibility
+
+- **Stateless auth only:** API routes run without session or CSRF middleware. Browser cookies alone do not authenticate requests.
+- **Tenancy:** When panel tenancy is enabled, pass an optional `X-Asaka-Tenant` header. Asaka checks membership against the authenticated user's tenants and defaults to the user's first tenant when the header is omitted.
+- **Authorization and field filtering:** Resource policies, query scopes, per-record checks, and `VisibleFor` are enforced. Hidden fields, `password` fields, and default-hidden columns are excluded from responses and filters.
+
+### Data Format and Errors
+
+Record payloads contain raw values rather than UI-formatted strings: timestamps are serialized as RFC 3339 strings, and money columns are serialized as `{"amount": ..., "currency": "..."}`.
+
+Common error status codes:
+
+- `401` — Unauthenticated request (missing or rejected token).
+- `403` — Policy denial, invalid or unauthorized tenant, or unavailable header action.
+- `404` — Unknown resource, record, or action not enabled with `.WithAPI()`.
+- `422` — Validation failure with per-field `errors`.
+- `429` — Rate limit exceeded (`APIConfig.PerMinute`, default `60`/min/user).
+
+### Actions and Typed Input
+
+API actions return the v0.24 bulk-banner JSON structure: summary counts (`done`, `rejected`, `failed`, `skipped`) plus per-record `entries` containing `status`, `reason`, and `code`. API action responses never emit flash messages, toasts, or redirects.
+
+Only synchronous regular executable actions can be exposed via `.WithAPI()`. Queued actions, workflow `ResumeAction`, and replicate links/actions are not exposed.
+
+To share typed, validated form input between UI and API actions, wrap an action with `asaka.ActionInput[T]`. Field values are decoded into `T` using standard `json` struct tags:
+
+```go
+type ApproveInput struct {
+	Reason string `json:"reason"`
+}
+
+approveAction := asaka.ActionInput(
+	asaka.NewAction("approve", "Approve").
+		WithAPI().
+		WithForm(asaka.TextInput("reason", "Reason").MakeRequired().Node()),
+	func(ctx context.Context, ids []int64, in ApproveInput) (string, error) {
+		return approveWithReason(ctx, ids, in.Reason)
+	},
+)
+```

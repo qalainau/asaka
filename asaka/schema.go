@@ -312,6 +312,7 @@ func (c Column) SummarizeRange() Column {
 
 // Action defines a custom row, header, or bulk action button with optional modal form.
 type Action struct {
+	API                  bool                                                                        `json:"-"`
 	Name                 string                                                                      `json:"name"`
 	Label                string                                                                      `json:"label"`
 	Icon                 string                                                                      `json:"icon,omitempty"`
@@ -1006,6 +1007,7 @@ type NavItem struct {
 
 // Resource declares a full CRUD admin screen from a single Go struct.
 type Resource struct {
+	API bool
 	// hiddenFields are the names that VisibleFor hides from the user of the
 	// request this copy was made for; only forRequest sets it.
 	hiddenFields    map[string]bool
