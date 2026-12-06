@@ -446,16 +446,19 @@ func TestPanelMetaNavigationAndHelpers(t *testing.T) {
 }
 
 func TestTenancyHandlersAndSession(t *testing.T) {
+	tenants := []TenantOption{{ID: "t1", Name: "Team One"}, {ID: "t2", Name: "Team Two"}}
 	p := New("TenantApp", "/admin").WithTenancy("tenant_id", TenantConfig{
 		Label: "Team",
 		ListTenants: func(context.Context) ([]TenantOption, error) {
-			return []TenantOption{{ID: "t1", Name: "Team One"}, {ID: "t2", Name: "Team Two"}}, nil
+			return tenants, nil
 		},
 		CreateTenant: func(_ context.Context, name string) (*TenantOption, error) {
 			if name == "fail" {
 				return nil, errors.New("db error")
 			}
-			return &TenantOption{ID: "t3", Name: name}, nil
+			tenant := TenantOption{ID: "t3", Name: name}
+			tenants = append(tenants, tenant)
+			return &tenant, nil
 		},
 	})
 	if id, ok := p.SelectedTenantID(nil); ok || id != "" {

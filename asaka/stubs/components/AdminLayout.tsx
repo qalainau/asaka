@@ -29,6 +29,8 @@ import {
 } from 'lucide-react';
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
+import { useAccountSubmit } from '@/pages/Admin/Auth/AccountForm';
+
 import GlobalSearchModal from '@/components/GlobalSearchModal';
 import { type AsakaNotification, NotificationBell, ToastStack } from '@/components/NotificationCenter';
 import { isRTLLocale, registerPanelI18n, useI18n } from '@/lib/i18n';
@@ -60,10 +62,11 @@ export type PanelMeta = {
     top_navigation?: boolean;
     collapsible_nav_groups?: boolean;
     auth_enabled?: boolean;
+    logout_url?: string;
     profile_enabled?: boolean;
     clusters?: { slug: string; label: string; icon?: string; description?: string; group?: string }[];
     sibling_panels?: { id: string; title: string; prefix: string; color?: string }[];
-    user?: { id: number; name: string; email: string; role?: string } | null;
+    user?: { id: number | string; name: string; email: string; role?: string } | null;
     tenancy?: {
         label: string;
         current_id: string;
@@ -191,6 +194,8 @@ export default function AdminLayout({
     const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
     const [newTenantOpen, setNewTenantOpen] = useState(false);
     const [newTenantName, setNewTenantName] = useState('');
+    const tenantCreate = useAccountSubmit(`${panel.prefix}/tenant/create`);
+    const [tenantError, setTenantError] = useState('');
 
     const accent = PRIMARY_ACCENT[primaryColor] ?? PRIMARY_ACCENT.cyan;
 
@@ -377,25 +382,19 @@ export default function AdminLayout({
         item.kind === 'page' ? `${panel.prefix}/pages/${item.slug}` : `${panel.prefix}/${item.slug}`;
 
     const switchTenant = async (tenantId: string) => {
-        await fetch(`${panel.prefix}/tenant/switch`, {
-            method: 'POST',
-            headers: asakaHeaders(true),
-            body: JSON.stringify({ tenant_id: tenantId }),
-        });
-        router.reload();
+        setTenantError('');
+        try {
+            const res = await fetch(`${panel.prefix}/tenant/switch`, {
+                method: 'POST', headers: asakaHeaders(true), body: JSON.stringify({ tenant_id: tenantId }),
+            });
+            if (!res.ok) { setTenantError(t('accountRequestFailed')); return; }
+            router.visit(res.redirected ? res.url : panel.prefix);
+        } catch { setTenantError(t('accountRequestFailed')); }
     };
 
     const createTenant = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!newTenantName.trim()) return;
-        await fetch(`${panel.prefix}/tenant/create`, {
-            method: 'POST',
-            headers: asakaHeaders(true),
-            body: JSON.stringify({ name: newTenantName.trim() }),
-        });
-        setNewTenantName('');
-        setNewTenantOpen(false);
-        router.reload();
+        await tenantCreate.submit({ name: newTenantName.trim() }, panel.prefix, t('accountRequestFailed'));
     };
 
     const renderNavList = () => (
@@ -468,11 +467,12 @@ export default function AdminLayout({
     const renderTenancySwitcher = () =>
         panel.tenancy && panel.tenancy.tenants ? (
             <div className="border-b border-slate-200 px-3 py-2.5 dark:border-slate-800">
-                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                <label htmlFor="asaka-tenant-select" className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                     {tLabel(panel.tenancy.label)}
                 </label>
                 <div className="flex items-center gap-1.5">
                     <select
+                        id="asaka-tenant-select"
                         value={panel.tenancy.current_id}
                         onChange={(e) => switchTenant(e.target.value)}
                         className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-medium text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
@@ -529,14 +529,14 @@ export default function AdminLayout({
                             <p dir="ltr" className="truncate text-[10px] text-slate-500">{panel.user.email}</p>
                         </div>
                     </Link>
-                    <button
+                    {panel.logout_url && <button
                         type="button"
-                        onClick={() => router.post(`${panel.prefix}/logout`)}
+                        onClick={() => router.post(panel.logout_url!)}
                         className="rounded p-1.5 text-slate-400 hover:bg-slate-200 hover:text-rose-600 dark:hover:bg-slate-700"
                         title={t('signOut')}
                     >
                         <LogOut className="h-3.5 w-3.5" />
-                    </button>
+                    </button>}
                 </div>
             ) : (
                 !sidebarFooterExtra && (
@@ -556,6 +556,9 @@ export default function AdminLayout({
                     </div>
                 )
             )}
+            {!panel.user && panel.logout_url && <button type="button" onClick={() => router.post(panel.logout_url!)} className="mt-2 flex items-center gap-2 text-xs text-slate-500 hover:text-rose-600">
+                <LogOut className="h-3.5 w-3.5" />{t('signOut')}
+            </button>}
         </div>
     );
 
@@ -902,27 +905,34 @@ export default function AdminLayout({
                         </div>
                     )}
 
-                    <main className="mx-auto w-full max-w-7xl flex-1 p-5 sm:p-6">{children}</main>
+                    <main className="mx-auto w-full max-w-7xl flex-1 p-5 sm:p-6">{tenantError && <p role="alert">{tenantError}</p>}{children}</main>
                 </div>
             </div>
 
             {newTenantOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
                     <form
+                        ref={tenantCreate.formRef}
+                        role="dialog" aria-modal="true" aria-labelledby="tenant-create-title"
                         onSubmit={createTenant}
                         className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900"
                     >
-                        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                        <h3 id="tenant-create-title" className="text-sm font-semibold text-slate-900 dark:text-white">
                             {t('newRecord', { label: tLabel(panel.tenancy?.label || 'Workspace') })}
                         </h3>
+                        <label htmlFor="tenant-name" className="mt-3 block text-sm text-slate-600 dark:text-slate-300">{t('workspaceName')}</label>
                         <input
+                            id="tenant-name" name="name" autoComplete="organization" autoFocus
                             type="text"
                             required
+                            aria-invalid={!!tenantCreate.errors.name}
+                            aria-describedby={tenantCreate.errors.name ? 'tenant-name-error' : undefined}
                             value={newTenantName}
                             onChange={(e) => setNewTenantName(e.target.value)}
                             placeholder={t('workspaceName')}
                             className="mt-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                         />
+                        {Object.entries(tenantCreate.errors).map(([key, text]) => <p key={key} id={key === 'name' ? 'tenant-name-error' : undefined} role="alert" tabIndex={-1} className="mt-1 text-xs text-rose-600">{text}</p>)}
                         <div className="mt-4 flex justify-end gap-2">
                             <button
                                 type="button"
@@ -932,7 +942,7 @@ export default function AdminLayout({
                                 {t('cancel')}
                             </button>
                             <button
-                                type="submit"
+                                type="submit" disabled={tenantCreate.loading}
                                 className="rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-700"
                             >
                                 {t('create')}

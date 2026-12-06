@@ -45,14 +45,26 @@ func (a *asakaPackage) Register(app *laravel.Registrar) error {
 		return err
 	}
 	queued, bundled := false, false
+	deferPanels := false
 	for _, p := range a.panels {
+		deferPanels = deferPanels || p.accounts != nil
+	}
+	for _, p := range a.panels {
+		var webRoutes *routing.Router
 		app.Web(func(route *routing.Router, _ *config.Config) {
 			if p.bundledUI != nil {
 				// The application's inertia.Middleware has the one root view of the application.
 				route = route.Without(inertia.Middleware{}).Middleware(p.bundledUI.middleware(p)...)
 			}
-			p.mount(route)
+			if deferPanels {
+				webRoutes = route
+			} else {
+				p.mount(route)
+			}
 		})
+		if deferPanels {
+			app.Bare(func(_ *routing.Router, _ *config.Config) { p.mount(webRoutes) })
+		}
 		queued = queued || (p != nil && p.queuedCSV)
 		bundled = bundled || (p != nil && p.bundledUI != nil)
 	}
@@ -101,7 +113,7 @@ func (a *asakaPackage) validate() error {
 		prefixes[p.Prefix] = true
 		if err := p.accessControlError(); err != nil {
 			errs = append(errs, err)
-		} else if p.Guard == nil && !(p.Auth != nil && p.Auth.Enabled) {
+		} else if p.accounts == nil && p.Guard == nil && !(p.Auth != nil && p.Auth.Enabled) {
 			if public == "" {
 				public = p.Prefix
 			}

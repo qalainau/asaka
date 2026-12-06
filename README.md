@@ -111,6 +111,62 @@ func OrdersResource() *asaka.Resource {
 }
 ```
 
+## Accounts: sign in, reset, verify, profile
+
+`asaka.WithAccounts` wires panel authentication, password reset, email verification, and profile management onto Laravel for Go's `auth.Session[U]` web middleware. If matching `auth.Session[U]` middleware is not registered, startup stops immediately.
+
+```go
+// Register auth.Session[models.User] in your application's web middleware.
+asaka.WithAccounts[models.User](panel, asaka.Accounts[models.User]{
+	RequireVerifiedEmail: true,
+	// Optional: omit Register to disable self-registration routes.
+	Register: func(ctx context.Context, reg asaka.Registration) (*models.User, error) {
+		// reg.Password is validated plaintext; hash it before saving.
+		return createUser(ctx, reg)
+	},
+})
+
+// Recommended: pass asaka.Package(panel) to your app so account routes mount
+// after application web routes and preserve existing auth route names.
+pkg := asaka.Package(panel)
+```
+
+### User model and authorization
+
+- Your user model must follow the framework fields `ID`, `Name`, `Email`, `Password`, `RememberToken`, and `EmailVerifiedAt`, and implement `MailAddress() mail.Address`.
+- Works alongside `ModelPolicy` for resource authorization.
+- With `RequireVerifiedEmail: true`, unverified users are redirected to this panel's verification notice (JSON requests receive `403 Forbidden`). Unauthenticated guests are redirected to login with the intended URL preserved (JSON requests receive `401 Unauthorized`).
+
+### Mounting and routes
+
+Use `asaka.Package(panel)` so account routes mount after application web routes, preserving existing `login`, `password.reset`, `verification.notice`, and `verification.verify` route names. If calling `Mount` manually, call it after registering application authentication routes.
+
+Routes mounted under the panel prefix:
+
+- `GET/POST /login` (`POST` supports `remember`)
+- `POST /logout`
+- `GET/POST /forgot-password`
+- `GET /reset-password/{token}`, `POST /reset-password`
+- `GET /email/verify`, `POST /email/verification-notification`, `GET /email/verify/{id}/{hash}`
+- `GET/PUT /profile`
+
+Registration routes are mounted only when `Accounts.Register` (`func(context.Context, asaka.Registration) (*models.User, error)`) is provided. `asaka.Registration` passes validated `Name`, `Email`, and plaintext `Password`; the callback must hash `Password` before saving. Registration (as well as legacy registration) may disclose account existence through application validation errors.
+
+### Profile updates, security, and runtime requirements
+
+- **Profile and password changes:** Provide optional `Accounts.UpdateProfile` (`func(context.Context, *models.User, asaka.ProfileChange) error`) to persist `Name` and `Email`. By default, Asaka calls `model.Update` using configurable `NameColumn` and `EmailColumn` (defaulting to `name` and `email`). Both email and password changes require the current password. Changing the email address clears `email_verified_at` and queues a verification email. Password changes use framework `UpdatePassword`, which invalidates other sessions while retaining the current session.
+- **Rate limiting and enumeration:** Login is rate-limited to 5 failures per email + IP using token-bucket `rate.PerMinute(5)`, and a successful login clears the limiter. Forgot-password, reset-password, registration, and verification actions are throttled separately. Forgot-password always returns a neutral response.
+- **Queues, cache, and localization:** Framework default emails are queued—run a queue worker or configure the sync queue, and use a shared cache across servers in multi-instance deployments. Account UI and new server strings are localized in `en`, `ja`, and `ar`.
+- **Custom guards and legacy `WithAuth`:** Panels using a custom `WithAuthGuard` can call `panel.WithLogoutURL("/logout")` to render a `POST` logout button; otherwise no logout button is shown. Legacy `WithAuth` is deprecated as of v0.28 and remains functional, with session rotation on login, registration, and logout, login/registration throttling, and current-password checks for email and password changes.
+
+### Tenancy
+
+- `TenantConfig.CanCreate` (`func(*web.Request) bool`) is optional; leaving it `nil` preserves allowing creation whenever `CreateTenant` is supplied.
+- Tenant names must be 1–100 Unicode characters.
+- A newly created tenant must be returned by `ListTenants` before it can be selected; otherwise selection returns `403`.
+- When `ListTenants` returns an empty list, the panel displays a create/invitation page.
+- Switching tenants navigates to the current resource's list view and displays translated notifications.
+
 ## System pages
 
 Show what the framework keeps about workflow runs, failed jobs and feature flags (v0.17+). Off by default:
@@ -287,7 +343,7 @@ p := asaka.New("Asaka", "/admin").
 p.Mount(route)
 ```
 
-`Mount` panics unless the panel has `WithAuthGuard(...)` or an enabled `WithAuth(...)`. For demos and local development only, `WithoutAuth()` mounts the panel publicly (every route, including CRUD, import, bulk delete, uploads and backup, is open to anyone).
+`Mount` panics unless the panel has `WithAccounts(...)`, `WithAuthGuard(...)` or an enabled `WithAuth(...)`. For demos and local development only, `WithoutAuth()` mounts the panel publicly (every route, including CRUD, import, bulk delete, uploads and backup, is open to anyone).
 
 ## Using your app's policies
 
@@ -320,7 +376,7 @@ If your application already has `auth.Ability` policies for a model (the ones yo
 - **Everything but an allow denies.** A denial, an error from `auth.Can` that is not a denial (it is logged), a panic in an ability (logged), a row that cannot be turned into a model, and a guest (an `auth.Ability` never runs for a visitor who is not logged in, so a `WithoutAuth()` panel with no `auth.Session` denies all).
 - A bulk delete, a row or bulk Action, or a reorder that includes one row the policy refuses is refused as a whole (`403`), and nothing is changed. A relation manager follows its parent: `View` for reading, `Update` for writing; since v0.26 a write to a table that is also a Resource of the panel needs that Resource's policy too. An ability that denies with `auth.DenyAsNotFound()` answers `404` on the record's pages.
 - **`View` does not filter the list.** It guards the view page, the record's PDF and, since v0.26, the rows Cmd+K shows. To hide rows from the list, the counts and the exports, give the policy a `Scope` (v0.26, [below](#who-sees-which-rows-and-fields)).
-- **Use the framework's auth.** `ModelPolicy` runs `auth.Can`, which sees the users of `auth.Session` (or a request guard), not the ones of Asaka's own `WithAuth(...)`: such a panel is refused at startup (`Mount` panics, `asaka.Package` errors). Use `WithAuthGuard` with `auth.Session`.
+- **Use the framework's auth.** `ModelPolicy` runs `auth.Can`, which sees the users of `auth.Session` (or a request guard), not the ones of Asaka's own `WithAuth(...)`: such a panel is refused at startup (`Mount` panics, `asaka.Package` errors). Use `WithAccounts` or `WithAuthGuard` with `auth.Session`.
 - To decide for guests, as a public demo does, write the abilities as `auth.GuestAbility` and use `asaka.GuestAbilities[models.Order, models.User]` (the same fields). A Resource uses one of the two types; to put an `Ability` among them, wrap it in a function that returns `auth.Allow(false)` for a `nil` user and calls it otherwise.
 - The Resource must have `Model: asaka.Model[T]()` of the same `T`. `Mount` panics and `asaka.Package` stops the application for a `ModelPolicy` with no `Model` or with another one.
 - An ability that queries the database runs once per row of the list.

@@ -9,6 +9,7 @@ import (
 
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
+	"go.laravel.com/rate"
 	"go.laravel.com/web"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -145,6 +146,9 @@ func (p *Panel) handleLoginSubmit(r *web.Request) *web.Response {
 		return web.JSON(map[string]any{"errors": map[string]string{"email": p.tr(r).T("authRequired")}}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
+	if res := p.accountThrottle(r, "login", email, true); res != nil {
+		return res
+	}
 	var user *AuthUser
 	if p.Auth.Authenticate != nil {
 		user, err = p.Auth.Authenticate(r, email, password)
@@ -152,9 +156,16 @@ func (p *Panel) handleLoginSubmit(r *web.Request) *web.Response {
 		user, err = p.defaultAuthenticate(r, email, password)
 	}
 	if err != nil || user == nil {
+		if hitErr := rate.Hit(r, p.accountRateKey(r, "login", email), rate.PerMinute(5)); hitErr != nil {
+			return web.Fail(hitErr)
+		}
 		return web.JSON(map[string]any{"errors": map[string]string{"email": p.tr(r).T("authInvalid")}}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
+	if err := rate.Clear(r, p.accountRateKey(r, "login", email)); err != nil {
+		return web.Fail(err)
+	}
+	r.Session().Regenerate()
 	r.Session().Put(p.authSessionKey(), user.ID)
 	Notify(p.tr(r).T("authWelcome", "name", user.Name)).Success().Send(r)
 	return web.Redirect(p.Prefix)
@@ -179,7 +190,7 @@ func (p *Panel) defaultAuthenticate(r *web.Request, email, password string) (*Au
 
 func (p *Panel) handleLogout(r *web.Request) *web.Response {
 	if r.Session() != nil {
-		r.Session().Forget(p.authSessionKey())
+		r.Session().Invalidate()
 	}
 	return web.Redirect(p.Prefix + "/login")
 }
@@ -205,6 +216,9 @@ func (p *Panel) handleRegisterSubmit(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	if res := p.accountThrottle(r, "register", "", false); res != nil {
+		return res
+	}
 	name := strings.TrimSpace(fmt.Sprintf("%v", payload["name"]))
 	email := strings.TrimSpace(fmt.Sprintf("%v", payload["email"]))
 	password := fmt.Sprintf("%v", payload["password"])
@@ -218,6 +232,9 @@ func (p *Panel) handleRegisterSubmit(r *web.Request) *web.Response {
 	}
 	if len(password) < 8 || password == "<nil>" {
 		errs["password"] = p.tr(r).T("authPasswordShort")
+	}
+	if len(password) > 72 {
+		errs["password"] = p.tr(r).T("authPasswordLength")
 	}
 	if len(errs) > 0 {
 		return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
@@ -242,6 +259,7 @@ func (p *Panel) handleRegisterSubmit(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	r.Session().Regenerate()
 	r.Session().Put(p.authSessionKey(), uid)
 	Notify(p.tr(r).T("authCreated", "title", p.Title)).Success().Send(r)
 	return web.Redirect(p.Prefix)
@@ -283,6 +301,9 @@ func validateProfilePayloadIn(t translator, payload map[string]any) (name, email
 	if password != "" && len(password) < 8 {
 		errs["password"] = t.T("authNewPasswordShort")
 	}
+	if len(password) > 72 {
+		errs["password"] = t.T("authPasswordLength")
+	}
 	return name, email, password, errs
 }
 
@@ -296,6 +317,19 @@ func (p *Panel) handleProfileUpdate(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	name, email, password, errs := validateProfilePayloadIn(p.tr(r), payload)
+	if email != user.Email || password != "" {
+		current := payloadText(payload, "current_password")
+		verified, verifyErr := func() (*AuthUser, error) {
+			if p.Auth.Authenticate != nil {
+				return p.Auth.Authenticate(r, user.Email, current)
+			}
+			return p.defaultAuthenticate(r, user.Email, current)
+		}()
+		if verifyErr != nil || verified == nil || verified.ID != user.ID {
+			errs["current_password"] = p.tr(r).T("authCurrentPassword")
+		}
+	}
+
 	if len(errs) > 0 {
 		return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
 	}

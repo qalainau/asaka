@@ -50,6 +50,8 @@ type Panel struct {
 	anonymous             bool
 	queuedCSV             bool
 	uploadDisk            string
+	accounts              *accountRoutes
+	logoutURL             string
 	Auth                  *AuthConfig
 	Tenancy               *TenantConfig
 	TenantColumn          string
@@ -229,7 +231,9 @@ func (p *Panel) textDirection() string {
 	return "ltr"
 }
 
+// Deprecated: use WithAccounts with the framework auth.Session middleware.
 func (p *Panel) WithAuth(cfg AuthConfig) *Panel {
+	p.accounts = nil
 	cfg.Enabled = true
 	p.Auth = &cfg
 	return p
@@ -422,6 +426,11 @@ func (p *Panel) RegisterWidgets(widgets ...Widget) *Panel {
 func (p *Panel) withGuard(next func(*web.Request) *web.Response) func(*web.Request) *web.Response {
 	return func(r *web.Request) *web.Response {
 		r = p.localized(r)
+		if p.accounts != nil {
+			if res := p.accounts.guard(r, true); res != nil {
+				return res
+			}
+		}
 		if p.Auth != nil && p.Auth.Enabled {
 			if p.CurrentUser(r) == nil {
 				return web.Redirect(p.Prefix + "/login")
@@ -430,6 +439,15 @@ func (p *Panel) withGuard(next func(*web.Request) *web.Response) func(*web.Reque
 		if p.Guard != nil {
 			if resp := p.Guard(r); resp != nil {
 				return resp
+			}
+		}
+		if p.Tenancy != nil && p.Tenancy.ListTenants != nil && r.Method == http.MethodGet && r.URL.Path != p.Prefix+"/tenant" && r.URL.Path != p.Prefix+"/profile" {
+			c := p.requestTenants(r)
+			if c.listErr != nil {
+				return web.Fail(c.listErr)
+			}
+			if len(c.list) == 0 {
+				return web.Redirect(p.Prefix + "/tenant")
 			}
 		}
 		started := time.Now()
@@ -450,7 +468,7 @@ func (p *Panel) WithGuard(next func(*web.Request) *web.Response) func(*web.Reque
 // accessControlError reports a panel that has no Guard, no enabled Auth and no
 // WithoutAuth, which Mount refuses to serve.
 func (p *Panel) accessControlError() error {
-	if p.Guard == nil && !(p.Auth != nil && p.Auth.Enabled) && !p.anonymous {
+	if p.accounts == nil && p.Guard == nil && !(p.Auth != nil && p.Auth.Enabled) && !p.anonymous {
 		return fmt.Errorf("asaka: panel %q has no access control; call WithAuthGuard(...) or WithAuth(...), or WithoutAuth() to mount it publicly on purpose", p.Prefix)
 	}
 	return nil
@@ -488,6 +506,9 @@ func (p *Panel) mount(route *routing.Router) {
 	p.checkModelSearch()
 	if err := p.systemPagesError(); err != nil {
 		panic(err.Error())
+	}
+	if p.accounts != nil {
+		p.accounts.mount(route)
 	}
 	// Built-in Auth routes (unauthenticated login/register)
 	if p.Auth != nil && p.Auth.Enabled {
@@ -539,6 +560,7 @@ func (p *Panel) mount(route *routing.Router) {
 
 	// Multi-Tenancy switcher routes
 	if p.Tenancy != nil {
+		route.Get(p.Prefix+"/tenant", p.withGuard(p.handleTenantPage))
 		route.Post(p.Prefix+"/tenant/switch", p.withGuard(func(r *web.Request) *web.Response { return p.handleTenantSwitch(r) }))
 		route.Post(p.Prefix+"/tenant/create", p.withGuard(func(r *web.Request) *web.Response { return p.handleTenantCreate(r) }))
 	}
@@ -622,8 +644,9 @@ func (p *Panel) panelMeta(r *web.Request) map[string]any {
 		"brand_logo":             p.BrandLogo,
 		"top_navigation":         p.TopNavigation,
 		"collapsible_nav_groups": p.CollapsibleNavGroups,
-		"auth_enabled":           p.Auth != nil && p.Auth.Enabled,
-		"profile_enabled":        p.Auth != nil && p.Auth.Enabled && p.Auth.EnableProfile,
+		"auth_enabled":           p.accounts != nil || (p.Auth != nil && p.Auth.Enabled),
+		"logout_url":             p.logoutEndpoint(),
+		"profile_enabled":        p.accounts != nil || (p.Auth != nil && p.Auth.Enabled && p.Auth.EnableProfile),
 		"clusters":               p.Clusters,
 		"sibling_panels":         p.SiblingPanels,
 		"server_timing":          p.ServerTiming,
@@ -636,10 +659,15 @@ func (p *Panel) panelMeta(r *web.Request) map[string]any {
 	if len(p.LabelTranslations) > 0 {
 		meta["label_translations"] = p.LabelTranslations
 	}
+	if p.accounts != nil {
+		if u := p.accounts.user(r); u != nil {
+			meta["user"] = u
+		}
+	}
 	if u := p.CurrentUser(r); u != nil {
 		meta["user"] = u
 	}
-	if p.Tenancy != nil {
+	if p.Tenancy != nil && ((p.accounts == nil && !(p.Auth != nil && p.Auth.Enabled)) || meta["user"] != nil) {
 		label := p.Tenancy.Label
 		if label == "" {
 			label = "Workspace"
@@ -653,7 +681,7 @@ func (p *Panel) panelMeta(r *web.Request) map[string]any {
 			"label":      label,
 			"current_id": currentID,
 			"tenants":    tenants,
-			"can_create": p.Tenancy.CreateTenant != nil,
+			"can_create": p.canCreateTenant(r),
 		}
 	}
 	return meta
@@ -892,4 +920,11 @@ func (p *Panel) withoutTenantColumn(ctx context.Context, res *Resource, cols []s
 		}
 	}
 	return outCols, outVals
+}
+
+func (p *Panel) logoutEndpoint() string {
+	if p.accounts != nil || (p.Auth != nil && p.Auth.Enabled) {
+		return p.Prefix + "/logout"
+	}
+	return p.logoutURL
 }

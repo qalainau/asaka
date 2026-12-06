@@ -66,3 +66,14 @@ func TestMountedGuardBlocksRequest(t *testing.T) {
 		t.Fatalf("expected guard to block with 403, got %d", rec.Code)
 	}
 }
+
+func TestCustomGuardLogoutURL(t *testing.T) {
+	p := New("Admin", "/admin").WithAuthGuard(func(*web.Request) *web.Response { return nil })
+	if got := p.panelMeta(nil)["logout_url"]; got != "" {
+		t.Fatalf("custom guard invented a logout route: %v", got)
+	}
+	p.WithLogoutURL("/logout")
+	if got := p.panelMeta(nil)["logout_url"]; got != "/logout" {
+		t.Fatalf("logout URL = %v", got)
+	}
+}

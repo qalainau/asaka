@@ -2,6 +2,30 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.28.0] - Unreleased (2026-12-06)
+
+### Security
+
+- Added token-bucket login throttling (`rate.PerMinute(5)`, 5 failures per email + IP, cleared on successful login) and separate throttles for forgot-password, reset-password, registration, and verification actions in `WithAccounts`.
+- Returned neutral responses for forgot-password requests (registration and legacy registration may still disclose account existence via application validation).
+- Required the current password to change email or password in both `WithAccounts` and legacy `WithAuth`; with `WithAccounts`, email changes clear `email_verified_at` and queue verification, and password changes use framework `UpdatePassword` to invalidate other sessions while keeping the current session.
+- Hardened legacy `WithAuth` with session rotation on login, registration, and logout, plus login and registration throttling.
+- Enforced `ListTenants` membership verification before selecting a created tenant (returning `403` otherwise) and validated tenant names to 1–100 Unicode characters.
+
+### Added
+
+- Added `asaka.WithAccounts[U](panel, asaka.Accounts[U]{...})` backed by Laravel for Go `auth.Session[U]` web middleware (failing startup if matching middleware is missing), with panel-prefixed routes for login (`remember` supported), logout, password reset, email verification, optional registration (`Accounts.Register`), and profile updates (`Accounts.UpdateProfile` or `model.Update` with configurable `NameColumn`/`EmailColumn`).
+- Added `RequireVerifiedEmail` handling redirecting unverified users to the panel verification notice (`403` for JSON) and unauthenticated guests to login with intended URL (`401` for JSON), compatible with `ModelPolicy`.
+- Added `panel.WithLogoutURL(...)` for displaying a `POST` logout button on custom `WithAuthGuard` panels.
+- Added optional `TenantConfig.CanCreate func(*web.Request) bool`, an empty-tenant create/invitation page, and translated tenancy notifications.
+- Added `en`, `ja`, and `ar` translations for account UI and new server strings.
+
+### Changed
+
+- Deprecated legacy `WithAuth` in favor of `WithAccounts` (legacy `WithAuth` continues to work).
+- Mounted account routes after application web routes via `asaka.Package(panel)` so existing `login`, `password.reset`, `verification.notice`, and `verification.verify` route names are preserved.
+- Updated tenant switching to navigate to the current resource's list view.
+
 ## [v0.27.0] - 2026-12-06
 
 Copy a record, totals that say what they cover, saving one section of a form, and a panel that writes numbers, dates and its own messages in the language on screen. Nothing changes for a panel that uses none of the new API, except that the footer and the group headers of the bundled list say what their numbers cover, and the times listed under "Changed" are now RFC 3339.

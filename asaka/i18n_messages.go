@@ -10,6 +10,19 @@ package asaka
 // database.
 var serverMessages = map[string]map[string]string{
 	"en": {
+		"authThrottled":            "Too many attempts. Try again in {seconds} seconds.",
+		"authCurrentPassword":      "The current password is incorrect.",
+		"authResetSent":            "If that email has an account, we have sent a password reset link.",
+		"authResetInvalid":         "This password reset token is invalid or expired.",
+		"authPasswordLength":       "Use a password between 8 and 72 bytes.",
+		"authPasswordConfirmation": "The password confirmation does not match.",
+		"authVerificationSent":     "A verification link has been sent.",
+		"authVerificationRequired": "Please verify your email address.",
+		"tenantRequired":           "Select a workspace.",
+		"tenantNameLength":         "Use a workspace name between 1 and 100 characters.",
+		"tenantSwitched":           "Switched workspace.",
+		"tenantCreated":            "Created {name}.",
+
 		// 409 and 422 texts
 		"stale":                  "Someone else changed this record after you opened it.",
 		"notEditable":            "You may not change this field.",
@@ -154,6 +167,19 @@ var serverMessages = map[string]map[string]string{
 		"pdfDateTimeLayout": "2006-01-02 15:04",
 	},
 	"ja": {
+		"authThrottled":            "試行回数が多すぎます。{seconds} 秒後にお試しください。",
+		"authCurrentPassword":      "現在のパスワードが正しくありません。",
+		"authResetSent":            "該当するアカウントがある場合は、パスワード再設定のメールを送りました。",
+		"authResetInvalid":         "パスワード再設定のリンクが無効か、期限が切れています。",
+		"authPasswordLength":       "パスワードは 8〜72 バイトで入力してください。",
+		"authPasswordConfirmation": "確認用パスワードが一致しません。",
+		"authVerificationSent":     "メールアドレス確認のリンクを送りました。",
+		"authVerificationRequired": "メールアドレスを確認してください。",
+		"tenantRequired":           "ワークスペースを選んでください。",
+		"tenantNameLength":         "ワークスペース名は 1〜100 文字で入力してください。",
+		"tenantSwitched":           "ワークスペースを切り替えました。",
+		"tenantCreated":            "{name} を作成しました。",
+
 		"stale":                  "開いたあとに、ほかの人がこのレコードを変更しました。",
 		"notEditable":            "この項目は変えられません。",
 		"sectionRefused":         "このセクションは単独では保存できません。",
@@ -290,6 +316,19 @@ var serverMessages = map[string]map[string]string{
 		"pdfDateTimeLayout": "2006年1月2日 15:04",
 	},
 	"ar": {
+		"authThrottled":            "محاولات كثيرة. حاول مجددًا بعد {seconds} ثانية.",
+		"authCurrentPassword":      "كلمة المرور الحالية غير صحيحة.",
+		"authResetSent":            "إذا كان لهذا البريد حساب، فقد أرسلنا رابط إعادة تعيين كلمة المرور.",
+		"authResetInvalid":         "رابط إعادة تعيين كلمة المرور غير صالح أو منتهي الصلاحية.",
+		"authPasswordLength":       "استخدم كلمة مرور بين 8 و72 بايت.",
+		"authPasswordConfirmation": "تأكيد كلمة المرور غير مطابق.",
+		"authVerificationSent":     "تم إرسال رابط التحقق من البريد الإلكتروني.",
+		"authVerificationRequired": "يرجى التحقق من عنوان بريدك الإلكتروني.",
+		"tenantRequired":           "اختر مساحة عمل.",
+		"tenantNameLength":         "يجب أن يتراوح اسم مساحة العمل بين حرف واحد و100 حرف.",
+		"tenantSwitched":           "تم تبديل مساحة العمل.",
+		"tenantCreated":            "تم إنشاء {name}.",
+
 		"stale":                  "قام شخص آخر بتغيير هذا السجل بعد أن فتحته.",
 		"notEditable":            "لا يمكنك تغيير هذا الحقل.",
 		"sectionRefused":         "لا يمكن حفظ هذا القسم بمفرده.",

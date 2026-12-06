@@ -4,7 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"go.laravel.com/inertia"
 	"net/http"
+	"net/url"
+	"strings"
+	"unicode/utf8"
 
 	"go.laravel.com/web"
 )
@@ -18,6 +22,7 @@ type TenantOption struct {
 
 // TenantConfig configures Filament-style Multi-Tenancy UI (Tenant Switcher + optional Tenant creation).
 type TenantConfig struct {
+	CanCreate    func(*web.Request) bool
 	Label        string // e.g. "Workspace", "Team", "Organization"
 	ListTenants  func(ctx context.Context) ([]TenantOption, error)
 	CreateTenant func(ctx context.Context, name string) (*TenantOption, error)
@@ -106,7 +111,7 @@ func (p *Panel) handleTenantSwitch(r *web.Request) *web.Response {
 		TenantID string `json:"tenant_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.TenantID == "" {
-		return web.JSON(map[string]any{"error": "tenant_id required"}).WithStatus(http.StatusBadRequest)
+		return web.JSON(map[string]any{"error": p.tr(r).T("tenantRequired")}).WithStatus(http.StatusBadRequest)
 	}
 	if p.Tenancy.ListTenants != nil {
 		allowed := false
@@ -125,27 +130,78 @@ func (p *Panel) handleTenantSwitch(r *web.Request) *web.Response {
 	if r.Session() != nil {
 		r.Session().Put(p.tenantSessionKey(), body.TenantID)
 	}
-	Notify("Switched workspace.").Info().Send(r)
-	return web.Redirect(p.Prefix)
+	Notify(p.tr(r).T("tenantSwitched")).Info().Send(r)
+	return web.Redirect(p.tenantListURL(r))
 }
 
 func (p *Panel) handleTenantCreate(r *web.Request) *web.Response {
-	if p.Tenancy == nil || p.Tenancy.CreateTenant == nil {
+	if !p.canCreateTenant(r) {
 		return web.Abort(http.StatusForbidden)
 	}
 	var body struct {
 		Name string `json:"name"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" {
-		return web.JSON(map[string]any{"errors": map[string]string{"name": "Name is required."}}).WithStatus(http.StatusUnprocessableEntity)
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		return accountError("name", p.tr(r).T("tenantNameLength"), 422)
+	}
+	body.Name = strings.TrimSpace(body.Name)
+	if n := utf8.RuneCountInString(body.Name); n < 1 || n > 100 {
+		return accountError("name", p.tr(r).T("tenantNameLength"), 422)
 	}
 	tenant, err := p.Tenancy.CreateTenant(r, body.Name)
 	if err != nil {
 		return web.Fail(err)
 	}
+	if tenant == nil || tenant.ID == "" {
+		return web.Abort(http.StatusForbidden)
+	}
+	if p.Tenancy.ListTenants != nil {
+		list, err := p.Tenancy.ListTenants(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		allowed := false
+		for _, t := range list {
+			if t.ID == tenant.ID {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return web.Abort(http.StatusForbidden)
+		}
+	}
 	if tenant != nil && r.Session() != nil {
 		r.Session().Put(p.tenantSessionKey(), tenant.ID)
 	}
-	Notify("Created " + body.Name + ".").Success().Send(r)
+	Notify(p.tr(r).T("tenantCreated", "name", body.Name)).Success().Send(r)
 	return web.Redirect(p.Prefix)
+}
+
+func (p *Panel) canCreateTenant(r *web.Request) bool {
+	return p.Tenancy != nil && p.Tenancy.CreateTenant != nil && (p.Tenancy.CanCreate == nil || p.Tenancy.CanCreate(r))
+}
+func (p *Panel) handleTenantPage(r *web.Request) *web.Response {
+	c := p.requestTenants(r)
+	if c.listErr != nil {
+		return web.Fail(c.listErr)
+	}
+	if len(c.list) > 0 {
+		return web.Redirect(p.Prefix)
+	}
+	return inertia.Render("Admin/Auth/Tenant", inertia.Props{"panel": p.panelMeta(r)})
+}
+func (p *Panel) tenantListURL(r *web.Request) string {
+	// Only registered resource lists can be selected, never an arbitrary redirect.
+	referer, err := url.Parse(r.Header.Get("Referer"))
+	if err != nil {
+		return p.Prefix
+	}
+	for _, res := range p.Resources {
+		base := p.Prefix + "/" + res.Slug
+		if referer.Path == base || strings.HasPrefix(referer.Path, base+"/") {
+			return base
+		}
+	}
+	return p.Prefix
 }

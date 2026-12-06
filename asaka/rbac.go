@@ -248,6 +248,12 @@ func resolveRBACUserID(p *Panel, cfg *RBACConfig, r *web.Request) string {
 		return strings.TrimSpace(cfg.ResolveUserID(r))
 	}
 	if p != nil {
+		if p.accounts != nil {
+			if u := p.accounts.user(r); u != nil {
+				return fmt.Sprint(u["id"])
+			}
+			return ""
+		}
 		if u := p.CurrentUser(r); u != nil && u.ID > 0 {
 			return strconv.FormatInt(u.ID, 10)
 		}
