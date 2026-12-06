@@ -2,6 +2,51 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.26.0] - 2026-12-06
+
+Who may read which rows and fields is now decided once and followed by every way out of the panel, and every way the panel writes runs the application's rules. A panel that uses none of the new API behaves as before, except for the security fixes below.
+
+### Security
+- **A tenant that is not known no longer means every tenant.** With `WithTenancy` or `WithTenantScope`, a request whose tenant could not be resolved (a session that has not picked one yet, a resolver that returned `false`) read and wrote every tenant's rows. It now reads no rows and gets `403` on writes. `WithTenancy` picks the first tenant of `ListTenants` for a session with none, and checks once per request that the session's tenant is still listed. A resolver that really means every tenant returns `(asaka.AllTenants, true)` (its backup holds every tenant's rows). When Asaka leaves the request (an import's transaction, a background import) it carries the resolved tenant in the context, so the unique checks and hooks there see it.
+- **A relation tab's update and delete of a child that is also a Resource of the panel** went through raw SQL with only the parent's `Update`, skipping the child Resource's policy, its model hooks and events, its soft delete and its `Hooks`. They now go through the child Resource (its record policy, model, hooks, tenant and scope) as well as the tab's `CanUpdate`/`CanDelete`. Create goes through it too and needs the child Resource's `Create`. A tab whose own table is its owner's writes through its owner. A tab whose fields are not all columns of the child's model writes with SQL (a warning at startup and in `asaka doctor`), but only after the child row is read through the child Resource (tenant and scope: `404`; record policy: `403`), with the child's soft delete, tenant and `Hooks`. Name the child with `RelationTab.Resource` when several Resources share its table; an unknown slug stops the application at startup.
+- **Permanent delete** (`_api/force-delete/{id}`) deleted a row that was not in the trash; it now needs a trashed row (`404` otherwise), on the table and the Model paths, and is checked before any hook runs. Restore and permanent delete of a Resource without a Model now ask the record policy (`CanUpdateRecord`, `CanDeleteRecord`) as the Model path did.
+- **Creating an option from a select** needed either `Create` or `Update` of the current Resource and wrote raw SQL into the option's table. It now needs `Create` of the Resource that owns that table (and goes through its model, hooks and tenant), and the current Resource's `Create` on a create form or `Update` on an edit form (the stubs send `_screen`; a request without it is asked for either, as before).
+- **Attach** accepted any id; the attached row must now be one the user may see in the target Resource (tenant and scope), or it is a `404`. Attach and detach are written to the activity log.
+- **A `belongs_to` value** that a save sets or changes must be a row of the target Resource that the user may see (tenant and scope); another is a `422` (an unchanged value is not checked again, and a target in the trash still counts). The label of a row outside the user's tenant or scope is not shown, searched or sorted on (the join carries the target's tenant and scope); a target in the trash still shows its label, as before. A queued import checks the values with the scopes of the user who started it.
+- **Cmd+K** leaves out rows that `View` (`CanViewRecord`) refuses, `auth.DenyAsNotFound()` included.
+- **The `belongs_to_many` relation list** applies the target's tenant, scope and soft delete.
+- **The tenant column of a new row is the request's tenant.** A create (form, relation tab, create-option, CSV import of every kind) took a submitted value for the tenant column before the resolved tenant, so a form or file that carried it could create a row in another tenant. The resolved tenant now always wins (except for `asaka.AllTenants`), and an update ignores a submitted tenant column (an inline edit of it is a `422`).
+- **Create-option** follows the field rules of the Resource that owns the option's table (hidden fields dropped, not-editable ones a `422`). Reorder is a `403` when the reorder column is not editable for the user.
+
+### Added
+- **`Abilities.Scope` / `GuestAbilities.Scope`**: `func(ctx context.Context, user *U, q *model.Builder[T]) *model.Builder[T]`, a policy scope written as a scope of your model. It narrows the list and its counts, summaries and groups, tab and navigation counts, bulk selections, Cmd+K (columns and search engine), CSV (sync, background and queued) and PDF exports, the view, edit and PDF of a record, relation lists, the options of selects and relation pickers, attach and backup; and the writes: update, inline edit, delete, bulk delete, restore, permanent delete, reorder and relation writes. A record outside it is a `404`. Not applied to creating or to unique checks. A guest gets no rows with `Abilities`; a scope that panics or returns `nil` gives no rows (logged). The scope becomes `"id" IN (SELECT "id" FROM (<the scope's SQL>) AS __asaka_scope)` through the framework's `ToSQL`. A queued export carries the SQL and its values; a value it cannot carry refuses the export (`422`).
+- **`Column.VisibleFor`, `Field.VisibleFor`, `Field.EditableFor`, `InfolistNode.VisibleFor`**, and `asaka.Allows` / `asaka.AllowsGuest` to use an `auth.Ability` as the check. A hidden name is in no exit (list, view, forms, CSV, PDF, Cmd+K, bulk results, the stale `409`, `/live`, relation tabs, backup) and cannot be searched, sorted, filtered or grouped on; a name hidden on a column, field or infolist entry is hidden on all of them. A field that may not be edited is read only: a save that changes it is a `422` on the field ("You may not change this field."), an inline edit a `403`, and a CSV import that maps it is refused before any row. On create a value is a `422` (empty or the default counts as not sent); a not-editable field with `WithDefault` is filled from it.
+- **`RelationTab.CanDissociate`**: unlink a `has_many` child by setting its foreign key to `NULL`, separate from delete (the model's field must be nullable, or startup fails).
+- **`RelationTab.Resource`**: the slug of the Resource a relation tab writes through.
+- A table of every write path and what runs on it (README: "Who sees which rows and fields").
+
+### Changed
+- A soft delete of a Model Resource calls the model's `Deleting(ctx)` first; an error refuses it. (The framework has no soft delete: the write is an update, which runs `Updating`/`Updated`; `Deleted` is not dispatched.)
+- The sync CSV import runs `Hooks.BeforeCreate`/`AfterCreate` as the background import does; a row that `BeforeCreate` refuses is reported with its message. The background import writes an activity entry.
+- Reorder works on MySQL and SQLite (it was PostgreSQL only), with bound values.
+- The PDF list, tab counts, navigation counts, relation lists and relation pickers work on MySQL (their SQL was not rewritten for it).
+- A `has_many` relation list leaves out soft-deleted children when the child Resource has `SoftDeletes`. A relation tab's create and update check its type.
+- The options of selects, dependent selects and relation pickers sort by label and then by `id`, so equal labels no longer move across the limit between requests.
+- The stale version (v0.25) leaves out columns hidden from the user.
+- Cursor pages sorted by a relation column compare `COALESCE(label, '')`, so rows without a label are no longer skipped.
+- Cursor pages sorted by a column that can hold `NULL` put the `NULL`s last on every database and no longer skip rows across them (they did on every database). Whether a column can hold `NULL` comes from the model's field type, or once from the database's catalog for a table without a model; a `NOT NULL` column keeps its plain, index-friendly order.
+- On MySQL, a backslash inside a quoted string of your SQL (a tab's or a custom filter's `WhereSQL`) is read as MySQL reads it, so the placeholders after `'it\'s'` are kept.
+- The `belongs_to` check also covers the pivot fields of attach, the form of "create an option", action forms and custom page forms.
+- Stubs: `SchemaRenderer`, `ResourceCreate`, `ResourceEdit` and `ResourceIndex` changed (read-only fields, `_screen`); `asaka install` updates them.
+
+### Notes
+- Dashboard widgets, `Stats` and `NavigationBadge` are your own code and are not scoped.
+- A search engine for Cmd+K indexes what your model's search tags say; keep hidden fields out of the index. A tab whose `WhereSQL` reads a hidden column still shows its count.
+- The unique check of a field sees rows outside the user's scope (a `422` says the value is taken).
+- A queued job dispatched before v0.26 carries no scope and no label gates.
+- `AfterCreate` of a sync import runs inside the import's transaction, before it commits.
+- `activity_logs.changes` stores every changed column, hidden ones too. Asaka does not show it; if your app does, leave out the fields the viewer may not see.
+
 ## [v0.25.0] - 2026-12-06
 
 A save that was written for an older version of a record is refused, so that opening a record, waiting, and saving no longer overwrites what someone else saved in between. A client that sends no version (your own forms, scripts, the old API) works as before.

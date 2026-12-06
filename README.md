@@ -318,8 +318,8 @@ If your application already has `auth.Ability` policies for a model (the ones yo
 - A `nil` field allows the action. `ModelPolicy` returns a plain `Policy`, so you can still set the other fields of it, and the roles of `WithRBAC` and an Action's `Authorize` still have to allow too.
 - **The panel reads every column of the model** for the rows it asks about (list, view, edit, delete, bulk delete, restore), builds the `*models.Order` once per row from the values as the database returned them (JSON, bytes, times with their zone and `""` are exact; an encrypted column is decrypted), without another query, and removes those columns before it sends the row or gives it to an Action's callbacks. So `policies.UpdateOrder` can read `order.UserID` although the table does not show it.
 - **Everything but an allow denies.** A denial, an error from `auth.Can` that is not a denial (it is logged), a panic in an ability (logged), a row that cannot be turned into a model, and a guest (an `auth.Ability` never runs for a visitor who is not logged in, so a `WithoutAuth()` panel with no `auth.Session` denies all).
-- A bulk delete, a row or bulk Action, or a reorder that includes one row the policy refuses is refused as a whole (`403`), and nothing is changed. A relation manager follows its parent: `View` for reading, `Update` for writing. An ability that denies with `auth.DenyAsNotFound()` answers `404` on the record's pages.
-- **`View` does not filter rows.** The list, the CSV and PDF exports and the global search still show every row; use the tenant scope or a query scope to hide rows. `View` guards the view page and the record's PDF.
+- A bulk delete, a row or bulk Action, or a reorder that includes one row the policy refuses is refused as a whole (`403`), and nothing is changed. A relation manager follows its parent: `View` for reading, `Update` for writing; since v0.26 a write to a table that is also a Resource of the panel needs that Resource's policy too. An ability that denies with `auth.DenyAsNotFound()` answers `404` on the record's pages.
+- **`View` does not filter the list.** It guards the view page, the record's PDF and, since v0.26, the rows Cmd+K shows. To hide rows from the list, the counts and the exports, give the policy a `Scope` (v0.26, [below](#who-sees-which-rows-and-fields)).
 - **Use the framework's auth.** `ModelPolicy` runs `auth.Can`, which sees the users of `auth.Session` (or a request guard), not the ones of Asaka's own `WithAuth(...)`: such a panel is refused at startup (`Mount` panics, `asaka.Package` errors). Use `WithAuthGuard` with `auth.Session`.
 - To decide for guests, as a public demo does, write the abilities as `auth.GuestAbility` and use `asaka.GuestAbilities[models.Order, models.User]` (the same fields). A Resource uses one of the two types; to put an `Ability` among them, wrap it in a function that returns `auth.Allow(false)` for a `nil` user and calls it otherwise.
 - The Resource must have `Model: asaka.Model[T]()` of the same `T`. `Mount` panics and `asaka.Package` stops the application for a `ModelPolicy` with no `Model` or with another one.
@@ -395,6 +395,68 @@ Since v0.25 the edit page hands out the version of the record (`recordVersion`, 
 ```go
 &asaka.Resource{Slug: "notes", Table: "notes", LastWriteWins: true /* the last save wins, as before v0.25 */}
 ```
+
+## Who sees which rows and fields
+
+Since v0.26 the rows a user may read are decided once, in the query, and the fields a user may read or change are decided once, on the Resource, and every way out of the panel follows them.
+
+**Rows: a policy scope.** Give `Abilities` (or `GuestAbilities`) a `Scope`, written as a scope of your model:
+
+```go
+Policy: asaka.ModelPolicy(asaka.Abilities[models.Order, models.User]{
+	ViewAny: policies.ViewAnyOrder,
+	Update:  policies.UpdateOrder,
+	Scope: func(ctx context.Context, u *models.User, q *model.Builder[models.Order]) *model.Builder[models.Order] {
+		if u.IsManager {
+			return q
+		}
+		return q.WhereEq("owner_id", u.ID)
+	},
+}),
+```
+
+- It applies to the list and its counts, summaries and groups, tab and navigation counts, bulk selections (picked ids and "select all"), Cmd+K (columns and search engine), CSV (also queued) and PDF exports, the view, edit and PDF of one record, relation lists, the options of selects and relation pickers (the scope of the Resource that owns the options' table), attach, and backup.
+- It applies to writes too: update, inline edit, delete, bulk delete, restore, permanent delete, reorder and relation writes. A record outside the scope is a `404`, so it cannot be changed, and the answer does not say it exists.
+- It does not apply to creating (nothing is read) or to the unique check of a field (a value taken by a row outside the scope is still taken; leaving it out would make the database refuse the insert instead).
+- A visitor who is not logged in sees no rows with `Abilities`; `GuestAbilities` calls the scope with a `nil` user. A scope that panics or returns `nil` shows no rows (it is logged).
+- Asaka turns the scope into SQL with the framework's `ToSQL` and adds `"id" IN (SELECT "id" FROM (...))`, so `WhereHas`, joins and raw clauses work. A queued CSV export carries that SQL and its values in the job: a value of a type it cannot carry (other than numbers, text, booleans, times, bytes and `nil`) refuses the export with a message instead of exporting without the scope.
+- A `belongs_to` value that a save sets or changes must be a row the user may see in the target Resource (its tenant and scope), or the save is a `422`; the label of a row outside it is not shown, searched or sorted on. A target in the trash still counts and still shows its label.
+- When several Resources share a table, their scopes are all applied (options, attach, backup). Pick the one a relation tab writes through with `RelationTab.Resource`.
+
+**Fields: `VisibleFor` and `EditableFor`.**
+
+```go
+asaka.MoneyColumn("cost", "Cost").VisibleFor(asaka.Allows(policies.ViewOrderCost)),
+asaka.NumberInput("cost", "Cost").VisibleFor(asaka.Allows(policies.ViewOrderCost)).EditableFor(asaka.Allows(policies.EditOrderCost)),
+```
+
+- A field hidden from a user is in no exit: the list (column, values, summaries), the view page, the forms, CSV, PDF, Cmd+K, bulk results, the `409` of a stale save, `/live` updates, relation tabs and backup. Searching, sorting, filtering and grouping by it are ignored, so its value cannot be guessed from an order or a count. A name hidden on the column, the field or the infolist entry is hidden on all three. The version of a stale check leaves hidden columns out.
+- A field the user may not edit is shown read only. A save that changes it is a `422` on that field ("You may not change this field."); a save that leaves it out or sends the same value goes through. On create, any value is a `422` (an empty value or the field's default counts as not sent). An inline edit is a `403`. A CSV import that maps such a column is refused before any row is written; a hidden column is treated as a column that does not exist.
+- `asaka.Allows` turns an `auth.Ability` of your app into the check; any `func(*web.Request) bool` works too.
+
+**Tenants fail closed.** With `WithTenancy` or `WithTenantScope`, a request whose tenant is not known reads no rows and may not write (`403`), where before v0.26 it saw every tenant. `WithTenancy` picks the first of `ListTenants` for a session that has none, and checks once per request that the session's tenant is still in the list. A resolver that means "every tenant" returns `asaka.AllTenants`.
+
+**Writes and your application's rules.** Every way the panel writes, and what runs on it:
+
+| Write | Model hooks and events | Policy | Tenant and scope | Stale check | Activity |
+| --- | --- | --- | --- | --- | --- |
+| Create | `Creating`/`Created`, `BeforeCreate`/`AfterCreate` | `Create` | tenant set | — | yes |
+| Update, inline edit | `Updating`/`Updated`, `BeforeUpdate`/`AfterUpdate` | `Update` of the row | both | yes | yes |
+| Delete, bulk delete | `Deleting`/`Deleted` (soft delete: `Deleting`, then `Updating`/`Updated`) and `BeforeDelete`/`AfterDelete` | `Delete` of each row | both | — | yes |
+| Restore | `Updating`/`Updated` | `Update` of the row | both | — | yes |
+| Permanent delete (only a row in the trash) | `Deleting`/`Deleted`, `BeforeDelete`/`AfterDelete` | `Delete` of the row | both | — | yes |
+| Reorder | — | `Update` of each row | both | — | yes |
+| Relation tab: create, update, delete, dissociate | the child Resource's, when its table is a Resource | the tab's `Can*`, the parent's `Update` and the child Resource's policy | the child's | — | yes |
+| Attach, detach | — | the tab's `CanAttach`/`CanDetach` and the parent's `Update` | the attached row must be visible | — | yes |
+| Create an option from a select | the target Resource's | `Create` of the target, and `Create` or `Update` of the form's screen | the target's | — | yes |
+| CSV import (sync and queued) | `Creating`/`Created`; events muted unless `ImportDispatchesEvents` | `Create` | tenant set | — | yes |
+| Actions | your code | `Update` of each row and the action's `Authorize` | both | — | yes |
+
+- Without a `Model` the same paths write with SQL and run the Resource's `Hooks`; the framework's model hooks and events need a `Model`.
+- The framework has no soft delete: a soft delete is an update of `deleted_at`, so Asaka calls the model's `Deleting(ctx)` first (an error refuses it), and the framework then runs `Updating`/`Updated`. `Deleted` is not dispatched.
+- `activity_logs.changes` keeps every changed column, hidden ones too; Asaka does not show it, so filter it if your app does.
+- Asaka has no nested resources: a relation tab is a tab of the parent's page. If its child table is also a Resource, that Resource lists its rows without a parent, as any Resource does.
+- A relation tab of `has_many` can now unlink a child without deleting it: `CanDissociate` sets the foreign key to `NULL` (the model's field must be nullable, or startup fails). Delete and dissociate are separate permissions.
 
 ## Serving Asaka's own UI (no Node)
 
