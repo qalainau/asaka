@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -34,17 +35,38 @@ func (p *Panel) WithMCP(cfg MCPConfig) *Panel { p.mcp = &cfg; return p }
 
 var mcpToolName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 
-func (p *Panel) mcpError() error {
+func (p *Panel) mcpError(configs ...*config.Config) error {
 	if p.mcp == nil {
 		return nil
 	}
 	if p.api == nil {
 		return fmt.Errorf("asaka: WithMCP requires WithAPI")
 	}
+	// Register has the final cache configuration; structural validation also
+	// runs without it from apiError and Mount.
+	for _, cfg := range configs {
+		if !p.mcpNeedsConfirmation() {
+			continue
+		}
+		stores := []string{cfg.Cache.Store}
+		if cfg.Cache.Store == "failover" {
+			stores = cfg.Cache.FailoverStores
+		}
+		for _, store := range stores {
+			if store == "discard" {
+				return fmt.Errorf("asaka: MCP confirmation requires an atomic cache store; CACHE_STORE discard cannot retain single-use tokens")
+			}
+		}
+	}
 	names := map[string]bool{}
 	for _, res := range p.Resources {
 		if res == nil || !res.API {
 			continue
+		}
+		for operation, schema := range map[string]map[string]any{"list": mcpListSchema(apiResource(res)), "get": mcpGetSchema()} {
+			if _, err := resolveMCPSchema(schema); err != nil {
+				return fmt.Errorf("asaka: MCP %s_%s schema: %w", res.Slug, operation, err)
+			}
 		}
 		toolNames := []string{res.Slug + "_list", res.Slug + "_get"}
 		for i, group := range [][]Action{res.HeaderActions, res.RowActions, res.BulkActions} {
@@ -97,6 +119,7 @@ func (p *Panel) mountMCP(route *routing.Router) {
 		r := hr.Context().Value(mcpRequestKey{}).(*web.Request)
 		defer p.tenantChoice.Delete(r)
 		if hr.Method == http.MethodPost && hr.Body != nil {
+			hr.Body = http.MaxBytesReader(w, hr.Body, 1<<20)
 			reader := bufio.NewReader(hr.Body)
 			hr.Body = struct {
 				io.Reader
@@ -105,6 +128,11 @@ func (p *Panel) mountMCP(route *routing.Router) {
 			for {
 				b, err := reader.Peek(1)
 				if err != nil {
+					var tooLarge *http.MaxBytesError
+					if errors.As(err, &tooLarge) {
+						http.Error(w, "MCP request body exceeds 1 MiB.", http.StatusRequestEntityTooLarge)
+						return
+					}
 					break
 				}
 				if bytes.ContainsRune([]byte(" \t\r\n"), rune(b[0])) {
@@ -183,37 +211,9 @@ func (m *mcpRequest) server() *mcp.Server {
 				break
 			}
 		}
-		listProps := map[string]any{"search": scalarSchema("string"), "page": map[string]any{"type": "integer", "minimum": 1, "maximum": 1000000}, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 100}, "per_page": map[string]any{"type": "integer", "minimum": 1, "maximum": 100}, "cursor": scalarSchema("string"), "pagination": map[string]any{"type": "string", "enum": []string{"page", "cursor"}}, "dir": map[string]any{"type": "string", "enum": []string{"asc", "desc"}}}
-		sorts := []string{}
-		for _, f := range desc.Fields {
-			if f.Sortable {
-				sorts = append(sorts, f.Name)
-			}
-		}
-		listProps["sort"] = map[string]any{"type": "string", "enum": sorts}
 		visible := apiResource(m.p.requestResource(m.r, res))
-		for _, filter := range visible.EffectiveFilters() {
-			// These are exactly the filter parameters consumed by buildListFilter.
-			switch filter.Type {
-			case "date_range":
-				listProps["filter_"+filter.Name+"_from"] = scalarSchema("string")
-				listProps["filter_"+filter.Name+"_to"] = scalarSchema("string")
-			case "number_range":
-				listProps["filter_"+filter.Name+"_min"] = map[string]any{"type": []string{"number", "string"}}
-				listProps["filter_"+filter.Name+"_max"] = map[string]any{"type": []string{"number", "string"}}
-			default:
-				listProps["filter_"+filter.Name] = scalarSchema("string")
-			}
-		}
-		if len(visible.Tabs) > 0 {
-			tabs := []string{}
-			for _, tab := range visible.Tabs {
-				tabs = append(tabs, tab.Key)
-			}
-			listProps["tab"] = map[string]any{"type": "string", "enum": tabs}
-		}
-		m.add(server, res, "list", nil, objectSchema(listProps), true)
-		m.add(server, res, "get", nil, objectSchema(map[string]any{"id": map[string]any{"type": []string{"integer", "string"}}}, "id"), true)
+		m.add(server, res, "list", nil, mcpListSchema(visible), true)
+		m.add(server, res, "get", nil, mcpGetSchema(), true)
 		for _, ad := range desc.Actions {
 			action, _ := findAction(res, ad.Name)
 			if action == nil {
@@ -221,12 +221,67 @@ func (m *mcpRequest) server() *mcp.Server {
 			} // Startup validates every published action.
 			schema, err := mcpActionSchema(action, ad.Fields, ad.Header)
 			if err != nil {
-				continue
+				panic(fmt.Sprintf("asaka: MCP action %s schema: %v", action.Name, err))
 			}
 			m.add(server, res, ad.Name, action, schema, false)
 		}
 	}
 	return server
+}
+
+func (p *Panel) mcpNeedsConfirmation() bool {
+	for _, res := range p.Resources {
+		if res == nil {
+			continue
+		}
+		for _, group := range [][]Action{res.HeaderActions, res.RowActions, res.BulkActions} {
+			for _, action := range group {
+				if action.RequiresConfirmation {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func mcpGetSchema() map[string]any {
+	return objectSchema(map[string]any{"id": map[string]any{"type": []string{"integer", "string"}}}, "id")
+}
+
+func mcpListSchema(visible *Resource) map[string]any {
+	listProps := map[string]any{"search": scalarSchema("string"), "page": map[string]any{"type": "integer", "minimum": 1, "maximum": 1000000}, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 100}, "per_page": map[string]any{"type": "integer", "minimum": 1, "maximum": 100}, "cursor": scalarSchema("string"), "pagination": map[string]any{"type": "string", "enum": []string{"page", "cursor"}}, "dir": map[string]any{"type": "string", "enum": []string{"asc", "desc"}}}
+	sorts := []string{"id"}
+	seen := map[string]bool{"id": true}
+	for _, col := range visible.Columns {
+		if !seen[col.Name] && col.Sortable {
+			sorts = append(sorts, col.Name)
+		}
+		seen[col.Name] = true
+	}
+	listProps["sort"] = map[string]any{"type": "string", "enum": sorts}
+	for _, filter := range visible.EffectiveFilters() {
+		// These are exactly the filter parameters consumed by buildListFilter.
+		switch filter.Type {
+		case "date_range":
+			listProps["filter_"+filter.Name+"_from"] = scalarSchema("string")
+			listProps["filter_"+filter.Name+"_to"] = scalarSchema("string")
+		case "number_range":
+			listProps["filter_"+filter.Name+"_min"] = map[string]any{"type": []string{"number", "string"}}
+			listProps["filter_"+filter.Name+"_max"] = map[string]any{"type": []string{"number", "string"}}
+		default:
+			listProps["filter_"+filter.Name] = scalarSchema("string")
+		}
+	}
+	if len(visible.Tabs) > 0 {
+		tabs := []string{}
+		for _, tab := range visible.Tabs {
+			tabs = append(tabs, tab.Key)
+		}
+		listProps["tab"] = map[string]any{"type": "string", "enum": tabs}
+	}
+
+	return objectSchema(listProps)
 }
 
 type mcpFormField struct {
@@ -332,8 +387,8 @@ func (m *mcpRequest) add(s *mcp.Server, res *Resource, operation string, action 
 	}
 	resolved, err := resolveMCPSchema(schema)
 	if err != nil {
-		return
-	} // Action schemas are resolved during startup as well.
+		panic(fmt.Sprintf("asaka: MCP %s_%s schema: %v", res.Slug, operation, err))
+	} // Schemas are also resolved at startup.
 
 	s.AddTool(&mcp.Tool{Name: res.Slug + "_" + operation, InputSchema: schema, Annotations: annotations}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		args := map[string]any{}
@@ -523,6 +578,11 @@ func (m *mcpRequest) confirm(r *web.Request, res *Resource, a *Action, b bulkBod
 		}
 		if !added {
 			return nil, fmt.Errorf(reread)
+		}
+		// Fail closed for overridden/custom stores that claim every Add wins.
+		duplicate, err := cache.Add(r, "asaka:mcp-confirm:used:"+hex.EncodeToString(mac.Sum(nil)), true, time.Unix(expiry, 0).Sub(date.Now(r)))
+		if err != nil || duplicate {
+			return nil, fmt.Errorf("MCP confirmation requires an atomic cache store that retains single-use tokens.")
 		}
 		return nil, nil
 	}

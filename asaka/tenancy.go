@@ -42,7 +42,7 @@ func (p *Panel) SelectedTenantID(r *web.Request) (string, bool) {
 			return fmt.Sprint(t.value), !t.all && t.value != nil
 		}
 	}
-	if r == nil || r.Session() == nil {
+	if r == nil || !r.HasSession() || r.Session() == nil {
 		return "", false
 	}
 	raw := r.Session().Get(p.tenantSessionKey())

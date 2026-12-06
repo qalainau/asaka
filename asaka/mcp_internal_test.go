@@ -2,14 +2,17 @@ package asaka
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	laravel "go.laravel.com"
+	"go.laravel.com/config"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/web"
 )
@@ -98,4 +101,45 @@ func TestMCPStartupActionChecks(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMCPConfirmationCacheConfiguration(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		enabled, confirm bool
+		store            string
+		failover         []string
+		wantError        bool
+	}{
+		{"discard-confirm", true, true, "discard", nil, true},
+		{"discard-read", true, false, "discard", nil, false},
+		{"no-mcp", false, true, "discard", nil, false},
+		{"memory", true, true, "memory", nil, false},
+		{"database", true, true, "database", nil, false},
+		{"redis", true, true, "redis", nil, false},
+		{"unsafe-failover", true, true, "failover", []string{"redis", "discard"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := NewAction("run", "Run").WithAPI().WithRun(func(context.Context, []int64) (string, error) { return "", nil })
+			a.RequiresConfirmation = tc.confirm
+			p := New("Test", "/admin").WithAPI(APIConfig{}).Register(&Resource{Slug: "items", Table: "items", API: true, BulkActions: []Action{a}})
+			if tc.enabled {
+				p.WithMCP(MCPConfig{})
+			}
+			err := p.mcpError(&config.Config{Cache: config.Cache{Store: tc.store, FailoverStores: tc.failover}})
+			if (err != nil) != tc.wantError {
+				t.Fatalf("error=%v wantError=%v", err, tc.wantError)
+			}
+		})
+	}
+}
+
+func TestMCPInvalidSchemaIsNeverSilentlyDropped(t *testing.T) {
+	defer func() {
+		recovered := recover()
+		if !strings.Contains(fmt.Sprint(recovered), "asaka: MCP items_list schema:") {
+			t.Errorf("expected explicit schema failure, got %v", recovered)
+		}
+	}()
+	(&mcpRequest{}).add(nil, &Resource{Slug: "items"}, "list", nil, objectSchema(map[string]any{"id": map[string]any{"$ref": "#/$defs/Missing"}}), true)
 }

@@ -870,7 +870,7 @@ func (p *Panel) deleteRows(r *web.Request, res *Resource, keys []any) error {
 
 // runEach calls a WithEach function for one record and turns what it returns
 // into a status. A panic is a failure.
-func runEach(r *web.Request, res *Resource, action *Action, e *bulkEntry, data map[string]any) {
+func (p *Panel) runEach(r *web.Request, res *Resource, action *Action, e *bulkEntry, data map[string]any, body bulkBody) error {
 	var err error
 	func() {
 		defer func() {
@@ -878,8 +878,30 @@ func runEach(r *web.Request, res *Resource, action *Action, e *bulkEntry, data m
 				err = fmt.Errorf("panic: %v", v)
 			}
 		}()
-		err = action.Each(r, e.rec, data)
+		if isAPI(r) && body.Versions != nil {
+			err = db.Transaction(r, func(ctx context.Context) error {
+				tr := r.WithContext(ctx)
+				defer p.tenantChoice.Delete(tr)
+				// Recheck the version and policy inside the row's savepoint.
+				_, response := p.prepareBulkAction(tr, res, action, []*bulkEntry{e}, body)
+				if response != nil {
+					return response.Cause()
+				}
+				if !e.pending() {
+					return nil
+				}
+				return action.Each(tr, e.rec, data)
+			})
+		} else {
+			err = action.Each(r, e.rec, data)
+		}
 	}()
+	if isAPI(r) && body.Versions != nil && (db.FailureOf(err) == db.Deadlock || db.FailureOf(err) == db.LockTimeout) {
+		return err
+	}
+	if err == nil && !e.pending() {
+		return nil
+	}
 	var rej *RejectError
 	switch {
 	case err == nil:
@@ -894,6 +916,7 @@ func runEach(r *web.Request, res *Resource, action *Action, e *bulkEntry, data m
 		slog.ErrorContext(r, "asaka: a bulk action failed for a record", "resource", res.Slug, "action", action.Name, "id", e.id(), "error", err)
 		e.set(BulkFailed, "failed", reasonFailed)
 	}
+	return nil
 }
 
 // prepareBulkAction reads and authorizes rows and checks API versions before
@@ -977,6 +1000,10 @@ func (p *Panel) runBulkAction(r *web.Request, res *Resource, action *Action, ent
 		return response.Cause()
 	})
 	if err != nil {
+		if db.FailureOf(err) == db.Deadlock || db.FailureOf(err) == db.LockTimeout {
+			slog.ErrorContext(r, "asaka: versioned action transaction failed", "error", err)
+			return web.JSON(map[string]any{"message": "Action transaction failed due to a deadlock, serialization conflict, or lock timeout. Read the records again before retrying."}).WithStatus(500)
+		}
 		return web.Fail(err)
 	}
 	return response
@@ -1003,7 +1030,9 @@ func (p *Panel) runBulkActionNow(r *web.Request, res *Resource, action *Action, 
 				e.set(BulkSkipped, "stopped", reasonStopped)
 				continue
 			}
-			runEach(r, res, action, e, formData)
+			if err := p.runEach(r, res, action, e, formData, body); err != nil {
+				return web.Fail(err)
+			}
 			if e.status == BulkFailed && action.stopOnFailure {
 				stopped = true
 			}
@@ -1021,10 +1050,26 @@ func (p *Panel) runBulkActionNow(r *web.Request, res *Resource, action *Action, 
 			ids = append(ids, n)
 		}
 		var err error
-		if action.RunWithForm != nil {
+		invoke := func(ctx context.Context) error {
+			tr := r.WithContext(ctx)
+			defer p.tenantChoice.Delete(tr)
+			var callErr error
+			if action.RunWithForm != nil {
+				msg, callErr = action.RunWithForm(tr, ids, formData)
+			} else {
+				msg, callErr = action.Run(tr, ids)
+			}
+			return callErr
+		}
+		if isAPI(r) && body.Versions != nil {
+			err = db.Transaction(r, invoke)
+		} else if action.RunWithForm != nil {
 			msg, err = action.RunWithForm(r, ids, formData)
 		} else {
 			msg, err = action.Run(r, ids)
+		}
+		if isAPI(r) && body.Versions != nil && (db.FailureOf(err) == db.Deadlock || db.FailureOf(err) == db.LockTimeout) {
+			return web.Fail(err)
 		}
 		if err != nil {
 			if response := actionInputResponse(err); response != nil {

@@ -13,11 +13,14 @@ All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in
 
 ### Security
 
+- MCP request bodies are limited to 1 MiB before leading whitespace is skipped. MCP panels with confirmation actions reject discard cache configuration at startup; non-retaining custom stores fail closed when consuming tokens. Memory cache is single-process only; multiple instances require a shared atomic store.
 - MCP endpoints share the panel REST API guard, panel gate, stateless session refusal, `X-Asaka-Tenant` tenant membership verification, and rate limits. JSON-RPC batches are refused before the SDK; each tool call has its own API request state.
 - Two-step confirmation for `RequiresConfirmation` actions over MCP: the initial call performs no mutation and returns target row labels and `version` values, submitted `data`, and a single-use, 10-minute HMAC-SHA256 confirmation token signed with a purpose key derived from the app key and bound to action, user, tenant, and expiry; replaying with altered `ids`/`versions`/`data` or an expired, tampered, or consumed token is refused. This is an agent-safety step, not a security boundary: the same bearer token can invoke the REST action directly. Consumed MACs are retained in the framework cache until expiry.
 
 ### Fixed
 
+- Versioned `Each` callbacks and their version rechecks use per-row savepoints, preserving successful rows when another row fails. Whole-batch handler failures roll back their savepoint; deadlocks and serialization conflicts abort the whole call. Rows remain locked during callbacks; avoid slow external services and separate-connection writes to the same rows, and note that dispatched jobs can run before commit.
+- MCP list/get schemas use the same builders at startup and at request time; resolution failures never silently omit tools.
 - Loopback reverse proxies can forward public Host headers to the bearer-only, session-free MCP endpoint.
 - Versioned API/MCP record actions lock and reread rows, check versions, and run synchronous callbacks on the supplied context in one transaction. Independent database connections and external effects are outside this transaction.
 - MCP list parameters preserve JSON number spelling; startup validates action handlers and resolves input schemas, and published schemas omit unreachable type definitions.

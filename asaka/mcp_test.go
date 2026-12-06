@@ -493,3 +493,22 @@ func TestMCPLargeRecordIDs(t *testing.T) {
 		t.Fatalf("calls %d: %+v", calls, result)
 	}
 }
+
+func TestMCPConfirmationWithoutTenancy(t *testing.T) {
+	calls := 0
+	c := mcpClient(t, func(p *asaka.Panel) {
+		p.TenantColumn = ""
+		p.Resources[0].BulkActions[0] = p.Resources[0].BulkActions[0].WithConfirm("Review?").WithEach(func(context.Context, map[string]any, map[string]any) error { calls++; return nil })
+	})
+	apiSeed(t, c, 1, "Alpha")
+	c = c.WithToken("test")
+	args := map[string]any{"ids": []int{1}, "versions": map[string]string{"1": mcpGetVersion(t, c, 1)}, "data": map[string]any{"note": "OK"}}
+	first := mcpCall(t, c, "docs_touch", args)
+	if first["isError"] == true || calls != 0 {
+		t.Fatalf("first: %+v calls %d", first, calls)
+	}
+	args["confirmation"] = first["structuredContent"].(map[string]any)["confirmation"]
+	if second := mcpCall(t, c, "docs_touch", args); second["isError"] == true || calls != 1 {
+		t.Fatalf("second: %+v calls %d", second, calls)
+	}
+}

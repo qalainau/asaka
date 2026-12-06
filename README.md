@@ -967,7 +967,7 @@ Every record returned by `list` and `get` includes a `_version` field. The versi
 - **MCP record actions**: `versions` is **required** for all target `ids`.
 - **MCP header actions** (actions with no `ids`): `versions` is not required.
 
-For versioned REST API and MCP record actions, the server locks and rereads the target rows, checks versions, and runs the synchronous action in the same database transaction (`FOR UPDATE` on PostgreSQL/MySQL; a plain transaction on SQLite). Action callbacks must use the supplied context for database work to join this transaction; writes on independent connections and external side effects are outside it.
+For versioned REST API and MCP record actions, the server locks and rereads the target rows, checks versions, and runs the synchronous action in the same database transaction (`FOR UPDATE` on PostgreSQL/MySQL; a plain transaction on SQLite). Action callbacks must use the supplied context for database work to join this transaction; writes on independent connections and external side effects are outside it. Each row’s version recheck and `Each` callback run in a savepoint: a failed row rolls back while successful rows commit. A failed whole-batch `Run` rolls back its savepoint; deadlock or serialization failures abort the whole call. Rows stay locked while `Each` runs: avoid slow external services and writes to the same rows from another connection. Jobs dispatched inside the callback can run before commit.
 
 If any target row has changed since it was read, the affected row is rejected with error code `stale`. Callers should reread the affected record(s) and reconsider before retrying.
 
@@ -978,7 +978,7 @@ Actions marked with `RequiresConfirmation` use a two-step flow over MCP:
 1. **First call**: executes nothing and returns the target rows (`label` and `version`), the submitted `data`, and a confirmation token.
 2. **Second call**: repeat the call with the exact same `ids`, `versions`, `data`, and confirmation token within **10 minutes**.
 
-Confirmation tokens are single-use and signed with HMAC-SHA256 using a purpose key derived as `HMAC(APP_KEY, "asaka:mcp-confirm")`. They bind the action, user, tenant, and expiry. Changed inputs, expired or tampered tokens, and reused tokens are refused. The framework cache stores each consumed MAC until expiry; use a shared, atomic cache store across server processes.
+Confirmation tokens are single-use and signed with HMAC-SHA256 using a purpose key derived as `HMAC(APP_KEY, "asaka:mcp-confirm")`. They bind the action, user, tenant, and expiry. Changed inputs, expired or tampered tokens, and reused tokens are refused. The framework cache stores each consumed MAC until expiry. Startup rejects `CACHE_STORE=discard` (including discard in failover stores) when the MCP panel has confirmation actions. The memory store is single-process only; multiple instances need a shared atomic store such as database or Redis. Custom stores that always accept `Add` are refused when consuming a token.
 
 Confirmation is an agent-safety step, not a security boundary: the same bearer token can call the REST action directly without MCP confirmation.
 

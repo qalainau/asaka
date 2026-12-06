@@ -44,6 +44,11 @@ func (a *asakaPackage) Register(app *laravel.Registrar) error {
 	if err := errors.Join(a.validate(), a.uploadDiskError(app.Config()), a.extensionsError(app.Config())); err != nil {
 		return err
 	}
+	for _, p := range a.panels {
+		if err := p.mcpError(app.Config()); err != nil {
+			return err
+		}
+	}
 	queued, bundled := false, false
 	deferPanels := false
 	for _, p := range a.panels {
