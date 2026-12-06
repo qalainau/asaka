@@ -26,6 +26,10 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	replica, resp := p.takeReplicaOf(r, res, payload)
+	if resp != nil {
+		return resp
+	}
 	if resp := refuseNotEditableCreate(res, payload); resp != nil {
 		return resp
 	}
@@ -61,7 +65,27 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 		`INSERT INTO "%s" (%s) VALUES (%s)`,
 		res.Table, strings.Join(cols, ", "), strings.Join(placeholders, ", "),
 	)
-	insertedID, err := insertReturningID(r, conn, p.Dialect, sqlStr, vals...)
+	var insertedID int64
+	if replica != nil && res.Replicate.Relations != nil {
+		// The lines are copied in the transaction of the row: an error saves neither.
+		err = db.Transaction(r, func(ctx context.Context) error {
+			id, err := insertReturningID(ctx, db.From(ctx), p.Dialect, sqlStr, vals...)
+			if err != nil {
+				return err
+			}
+			insertedID = id
+			if err := res.Replicate.Relations(ctx, replica.key, id); err != nil {
+				return &relationsError{err}
+			}
+			return nil
+		})
+		var relErr *relationsError
+		if errors.As(err, &relErr) {
+			return modelFailure(relErr.err, false)
+		}
+	} else {
+		insertedID, err = insertReturningID(r, conn, p.Dialect, sqlStr, vals...)
+	}
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -72,7 +96,7 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 
 	if insertedID > 0 {
 		idCopy := insertedID
-		p.recordActivity(r, res.Slug, &idCopy, "created", fmt.Sprintf("Created %s #%d", res.SingularLabel, insertedID))
+		p.recordActivity(r, res.Slug, &idCopy, "created", replica.summary(fmt.Sprintf("Created %s #%d", res.SingularLabel, insertedID)))
 	} else {
 		p.recordActivity(r, res.Slug, nil, "created", fmt.Sprintf("Created %s", res.SingularLabel))
 	}
@@ -114,11 +138,20 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 		return web.Fail(err)
 	}
 	meta := takeSaveMeta(payload)
+	// A save of one section validates and writes that section's fields; the
+	// version still covers the whole record, so it is checked against full.
+	full := res
+	if meta.sectionSent {
+		var resp *web.Response
+		if res, resp = res.sectionResource(meta.section, payload); resp != nil {
+			return resp
+		}
+	}
 	if resp := p.refuseNotEditable(r, res, id, payload); resp != nil {
 		return resp
 	}
 	tc := p.tenantCondOf(r, res)
-	if resp := p.precheckVersion(r, res, id, meta); resp != nil {
+	if resp := p.precheckVersion(r, full, id, meta); resp != nil {
 		return resp
 	}
 
@@ -169,7 +202,7 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 				return errRecordGone
 			}
 			if version := hashRow(ctx, row, res.hiddenFields); version != meta.version {
-				return p.newStale(res, version, row, meta.original)
+				return p.newStale(full, version, row, meta.original)
 			}
 			_, err = db.From(ctx).ExecContext(ctx, sqlStr, vals...)
 			return err
@@ -187,7 +220,11 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 
 	p.recordActivity(r, res.Slug, &id, "updated", fmt.Sprintf("Updated %s #%d", res.SingularLabel, id))
 
-	p.publishSaved(r, res, id, meta.client)
+	p.publishSaved(r, full, id, meta.client)
+
+	if meta.sectionSent {
+		return p.sectionSaved(r, full, res, id)
+	}
 
 	msg := fmt.Sprintf("Updated %s #%d.", res.SingularLabel, id)
 	Notify(msg).Success().Send(r)

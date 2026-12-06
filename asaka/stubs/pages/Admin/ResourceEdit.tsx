@@ -7,7 +7,9 @@ import AdminLayout, { type NavItemDef, type PanelMeta } from '@/components/Admin
 import { type AsakaNotification, RECORD_SAVED_EVENT, type RecordSaved, watchRecord } from '@/components/NotificationCenter';
 import RelationManagerPanel, { type RelationTabDef } from '@/components/RelationManagerPanel';
 import SchemaRenderer, {
+    collectFieldsFromSchema,
     ScreenContext,
+    SectionSaveContext,
     withoutReadOnly,
     type SchemaField,
     type SchemaNode,
@@ -22,7 +24,8 @@ type RecordActionMeta = Record<string, { visible?: boolean; disabled?: boolean; 
 
 type StaleChange = { field: string; label: string; current: unknown };
 
-type StaleState = { version: string; changed: StaleChange[] };
+// section is the section whose save was refused, so that "Save mine anyway" saves that section again.
+type StaleState = { version: string; changed: StaleChange[]; section?: SchemaNode };
 
 // A tab's own id, sent with a save so that the tab ignores the "someone saved" event of its own save.
 function newClientId(): string {
@@ -112,6 +115,9 @@ export default function ResourceEdit({
     const [dynamicOptions, setDynamicOptions] = useState<Record<string, SchemaOption[]>>(relation_options);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
+    // The key of the section that is being saved on its own, and the toast that tells it was.
+    const [savingSection, setSavingSection] = useState<string | null>(null);
+    const [sectionToast, setSectionToast] = useState<string | null>(null);
     const [activeAction, setActiveAction] = useState<ActionDef | null>(null);
     const [activeRelIdx, setActiveRelIdx] = useState(0);
 
@@ -199,6 +205,56 @@ export default function ResourceEdit({
         }
     };
 
+    // Save one section: only its fields go to the server (with the version of the whole
+    // record). Everything the user typed in the other sections stays as it is, unsaved.
+    const saveSection = async (node: SchemaNode, withVersion: string | undefined = version) => {
+        if (!node.key) return;
+        const editable = withoutReadOnly(formData, node.children);
+        const names = collectFieldsFromSchema(node.children).map((f) => f.name);
+        const values = Object.fromEntries(Object.entries(editable).filter(([name]) => names.includes(name)));
+        setSavingSection(node.key);
+        setSectionToast(null);
+        setStale(null);
+        setErrors({});
+        try {
+            const payload: Record<string, unknown> = { ...values, _section: node.key, _client: clientId };
+            if (withVersion) {
+                payload._version = withVersion;
+                payload._original = original;
+            }
+            const res = await fetch(`${panel.prefix}/${resource.slug}/${id}`, {
+                method: 'PUT',
+                headers: asakaHeaders(true),
+                body: JSON.stringify(payload),
+            });
+            if (res.status === 409) {
+                const body = await res.json().catch(() => null);
+                if (body?.code === 'stale') {
+                    setStale({ version: body.version, changed: body.changed ?? [], section: node });
+                    setRemoteSaved(false);
+                    return;
+                }
+            }
+            if (res.status === 422) {
+                const body = await res.json();
+                setErrors(body.errors ?? {});
+                return;
+            }
+            if (!res.ok) {
+                setErrors({ _form: t('bulkRequestFailed') });
+                return;
+            }
+            const body = (await res.json()) as { version?: string; values?: Record<string, unknown> };
+            const saved = body.values ?? {};
+            if (body.version) setVersion(body.version);
+            setOriginal((prev) => ({ ...prev, ...saved }));
+            setFormData((prev) => ({ ...prev, ...saved }));
+            setSectionToast(t('sectionSaved', { label: tLabel(node.label ?? node.key) }));
+        } finally {
+            setSavingSection(null);
+        }
+    };
+
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setStale(null);
@@ -213,7 +269,12 @@ export default function ResourceEdit({
 
     const saveMine = async () => {
         const version = stale?.version;
+        const section = stale?.section;
         setStale(null);
+        if (section) {
+            await saveSection(section, version);
+            return;
+        }
         await save(version);
     };
 
@@ -228,8 +289,8 @@ export default function ResourceEdit({
             nav={nav}
             activeSlug={resource.slug}
             activeCluster={resource.cluster}
-            flash={flash}
-            notifications={notifications}
+            flash={sectionToast ?? flash}
+            notifications={sectionToast ? undefined : notifications}
         >
             <Head title={`Edit ${resource.singular_label} #${id} — ${panel.title}`} />
 
@@ -397,15 +458,17 @@ export default function ResourceEdit({
                             </div>
                         )}
                         <ScreenContext.Provider value="edit">
-                            <SchemaRenderer
-                                nodes={nodes}
-                                formData={formData}
-                                formErrors={errors}
-                                relationOptions={dynamicOptions}
-                                resourceSlug={resource.slug}
-                                uploadEndpoint={`${panel.prefix}/upload`}
-                                onChange={handleFieldChange}
-                            />
+                            <SectionSaveContext.Provider value={{ saving: savingSection, save: (node) => void saveSection(node) }}>
+                                <SchemaRenderer
+                                    nodes={nodes}
+                                    formData={formData}
+                                    formErrors={errors}
+                                    relationOptions={dynamicOptions}
+                                    resourceSlug={resource.slug}
+                                    uploadEndpoint={`${panel.prefix}/upload`}
+                                    onChange={handleFieldChange}
+                                />
+                            </SectionSaveContext.Provider>
                         </ScreenContext.Provider>
                     </div>
 

@@ -20,6 +20,7 @@ import {
     Plus,
     Quote,
     RemoveFormatting,
+    Save,
     Search,
     Star,
     Strikethrough,
@@ -142,6 +143,9 @@ export type SchemaNode = {
     visible_when?: SchemaCondition;
     required_when?: SchemaCondition;
     disabled_when?: SchemaCondition;
+    // A section with a save button saves its own fields on the edit page; key names it to the server.
+    key?: string;
+    save_button?: boolean;
 };
 
 export type AsakaCustomFieldProps = {
@@ -2563,6 +2567,12 @@ function RepeaterField({
 // page (or modal) that edits one.
 export const ScreenContext = createContext<'create' | 'edit' | undefined>(undefined);
 
+// SectionSaveContext is given by the edit page: it saves the section whose
+// button was pressed (key of the section being saved while it runs). The create
+// page gives none, so a section's save button is not drawn there.
+export type SectionSave = { saving: string | null; save: (node: SchemaNode) => void };
+export const SectionSaveContext = createContext<SectionSave | undefined>(undefined);
+
 function CreateOptionModal({
     field,
     prefix,
@@ -3165,6 +3175,7 @@ function CollapsibleSectionNodeView({
     resourceSlug,
 }: Omit<InternalRendererProps, 'nodes'> & { node: SchemaNode }) {
     const [collapsed, setCollapsed] = useState(Boolean(node.collapsed));
+    const sectionSave = useContext(SectionSaveContext);
     return (
         <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-900/40">
             {(node.label || node.description) && (
@@ -3210,6 +3221,19 @@ function CollapsibleSectionNodeView({
                             resourceSlug={resourceSlug}
                         />
                     ))}
+                </div>
+            )}
+            {!collapsed && sectionSave && node.save_button && node.key && (
+                <div className="mt-4 flex justify-end border-t border-slate-200 pt-3 dark:border-slate-800">
+                    <button
+                        type="button"
+                        disabled={sectionSave.saving !== null}
+                        onClick={() => sectionSave.save(node)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-600 bg-white px-3.5 py-1.5 text-xs font-semibold text-cyan-700 hover:bg-cyan-50 disabled:opacity-50 dark:border-cyan-500 dark:bg-slate-900 dark:text-cyan-300 dark:hover:bg-slate-800"
+                    >
+                        {sectionSave.saving === node.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                        {t('saveSection')}
+                    </button>
                 </div>
             )}
         </div>

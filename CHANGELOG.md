@@ -2,6 +2,20 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.27.0] - Unreleased (2026-12-06)
+
+Copy a record, totals that say what they cover, and saving one section of a form. Nothing changes for a panel that uses none of the new API, except that the footer and the group headers of the bundled list say what their numbers cover.
+
+### Added
+- **`Resource.Replicate` (`*asaka.Replication` with `Exclude`, `Mutate`, `Relations`) and `asaka.ReplicateAction()`**: a "Replicate" row action (also on the View and Edit pages) that opens `GET {prefix}/{slug}/create?replicate={key}` filled with the row's values. It is shown to a user who may create and may read the row, and the create page asks again (`404` for a missing row or one outside the tenant or scope, `403` when `View` or create refuses). Only fields the user may see and edit are copied; the key, timestamps, tenant column, `Exclude`d fields, passwords and `SkipSave` fields never are. The create page gets the `initial_values` and `replicate_of` props, and shows "Copy of Order #12". The save is the ordinary create with `_replicate_of`; the source is read again (`403` and nothing created when the user may not read it), `Relations(ctx, from, to)` runs in the transaction of the create (an error saves nothing) and the activity entry names the source. A unique field still collides until the user changes it. Without `ReplicateAction()` in `RowActions` the action is added at the end; placing it without `Replicate` stops startup.
+- **Group summaries**: with `?group=`, the `group_summaries` prop has each group's `count` and the aggregates of the `Summarize` columns over **every matching row** (one `GROUP BY` query with the list's tenant, scope, label gates, search, filters, tab and trash; only for the groups on the page; SQLite, PostgreSQL and MySQL). The group header shows "12 on this page · 1,996 in all" and the aggregates.
+- **`summary_details`**: the range of a column as `{min, max}` numbers. `summaries` keeps the text (`"1 – 9"`).
+- **`SchemaNode.WithSaveButton()` and `WithKey(key)`** for a `Section`: a button that saves only the section's fields on the edit page (`_section` in the body of the ordinary update). The update validates and writes only those fields, with the same checks, hooks, events, activity and stale check (on the whole row) as a full save; the answer is JSON `{version, values}` and the page keeps the other sections' unsaved input. An unknown key or a section without the button is a `422`; duplicate keys stop startup.
+
+### Changed
+- The footer of the list says "Total of N matching" (it always was the total of every matching row, not of the page), and the numbers in group headers no longer pass the count of the page's rows off as the group's size.
+- The bundled page writes a range from `summary_details` with the number format of the page's language. Pages that copied Asaka's stubs keep working (all new props and fields are optional); copy the new `ResourceCreate`, `ResourceEdit`, `ResourceIndex`, `SchemaRenderer` and `i18n` to get the features.
+
 ## [v0.26.0] - 2026-12-06
 
 Who may read which rows and fields is now decided once and followed by every way out of the panel, and every way the panel writes runs the application's rules. A panel that uses none of the new API behaves as before, except for the security fixes below.

@@ -238,6 +238,8 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 
 	// Compute filtered column summaries (SUM / AVG / COUNT / RANGE) in PostgreSQL
 	summaries := make(map[string]any)
+	// summaryDetails gives a range as numbers, for a page that writes it in its language.
+	summaryDetails := make(map[string]map[string]float64)
 	var sumExprs []string
 	type sumTarget struct {
 		col  string
@@ -282,6 +284,7 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 				case "range_max":
 					colName := strings.TrimSuffix(t.col, "__max")
 					summaries[colName] = fmt.Sprintf("%.0f – %.0f", rangeMins[colName], vals[i])
+					summaryDetails[colName] = map[string]float64{"min": rangeMins[colName], "max": vals[i]}
 				default:
 					summaries[t.col] = vals[i]
 				}
@@ -451,11 +454,23 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		}
 	}
 
+	// The groups on this page are counted and summed over every row that matches.
+	groupSummaries := map[string]any{}
+	if validGroup != "" && pagMode != PaginationCursor && len(rows) > 0 {
+		gs, err := p.groupSummaries(qctx, conn, res, validGroup, rows, countJoinSQL, countWhereSQL, countBaseArgs)
+		if err != nil {
+			return web.Fail(err)
+		}
+		groupSummaries = gs
+	}
+
 	// Evaluate per-record policy and row action visibility/URLs
 	recordMeta := make(map[string]any, len(rows))
 	for _, row := range rows {
 		if idVal, ok := row["id"]; ok {
-			recordMeta[fmt.Sprint(idVal)] = res.evaluateRecordMeta(r, row)
+			meta := res.evaluateRecordMeta(r, row)
+			p.addReplicateURLs(res, meta, row)
+			recordMeta[fmt.Sprint(idVal)] = meta
 		}
 		res.stripPolicyColumns(row)
 	}
@@ -532,6 +547,8 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		"headerWidgets":   resolveWidgets(r, res.HeaderWidgets, activeFilters),
 		"footerWidgets":   resolveWidgets(r, res.FooterWidgets, activeFilters),
 		"summaries":       summaries,
+		"summary_details": summaryDetails,
+		"group_summaries": groupSummaries,
 		"records":         rows,
 		"recordMeta":      recordMeta,
 		"serverMs":        serverMs,

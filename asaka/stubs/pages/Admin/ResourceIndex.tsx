@@ -174,6 +174,17 @@ type Props = {
     headerWidgets?: WidgetPayload[];
     footerWidgets?: WidgetPayload[];
     summaries?: Record<string, number | string>;
+    // The range of a column as numbers, so that the page writes it in its language.
+    summary_details?: Record<string, { min: number; max: number }>;
+    // The count and the totals of each group on this page over every row that matches.
+    group_summaries?: Record<
+        string,
+        {
+            count: number;
+            values?: Record<string, number>;
+            ranges?: Record<string, { min: number; max: number }>;
+        }
+    >;
     records: Record<string, unknown>[];
     recordMeta?: Record<
         string,
@@ -422,6 +433,18 @@ function recordKey(value: unknown): RecordKey {
     return typeof value === 'number' ? value : String(value);
 }
 
+const AGG_LABEL_KEYS = { sum: 'aggSum', avg: 'aggAvg', count: 'aggCount', range: 'aggRange' } as const;
+
+// numberFormatter writes numbers in the language of the page; a language tag
+// that Intl does not know falls back to the browser's.
+function numberFormatter(lang: string): Intl.NumberFormat {
+    try {
+        return new Intl.NumberFormat(lang, { maximumFractionDigits: 2 });
+    } catch {
+        return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+    }
+}
+
 function formatMoney(value: unknown): string {
     const n = Number(value ?? 0);
     if (Number.isNaN(n)) return String(value ?? '');
@@ -483,6 +506,8 @@ export default function ResourceIndex({
     headerWidgets,
     footerWidgets,
     summaries = {},
+    summary_details = {},
+    group_summaries = {},
     records,
     recordMeta = {},
     serverMs = 0,
@@ -493,7 +518,8 @@ export default function ResourceIndex({
     notifications,
     gaId,
 }: Props) {
-    const { t, tLabel } = useI18n();
+    const { t, tLabel, lang } = useI18n();
+    const nf = useMemo(() => numberFormatter(lang), [lang]);
     const resolvedPanel: PanelMeta = panel ?? { title: panelTitle, prefix };
     const [activeActionModal, setActiveActionModal] = useState<{ action: Action; ids: RecordKey[]; selection: Record<string, unknown> } | null>(null);
     const [rows, setRows] = useState<Record<string, unknown>[]>(records);
@@ -1131,7 +1157,7 @@ export default function ResourceIndex({
     useEffect(() => {
         if (!schema.poll_interval_sec || schema.poll_interval_sec <= 0) return;
         const id = window.setInterval(() => {
-            router.reload({ only: ['records', 'meta', 'stats', 'summaries', 'serverMs'] });
+            router.reload({ only: ['records', 'meta', 'stats', 'summaries', 'summary_details', 'group_summaries', 'serverMs'] });
         }, schema.poll_interval_sec * 1000);
         return () => window.clearInterval(id);
     }, [schema.poll_interval_sec]);
@@ -2777,6 +2803,7 @@ export default function ResourceIndex({
                                             if (groupedRows) {
                                                 return groupedRows.map((grp) => {
                                                     const isCollapsed = Boolean(collapsedGroups[grp.key]);
+                                                    const groupSummary = group_summaries[grp.key];
                                                     return (
                                                         <Fragment key={`group-${grp.key}`}>
                                                             <tr
@@ -2800,8 +2827,40 @@ export default function ResourceIndex({
                                                                         )}
                                                                         <span>{grp.label}</span>
                                                                         <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
-                                                                            {grp.rows.length}
+                                                                            {groupSummary
+                                                                                ? t('groupCountOfAll', {
+                                                                                      page: nf.format(grp.rows.length),
+                                                                                      all: nf.format(groupSummary.count),
+                                                                                  })
+                                                                                : grp.rows.length}
                                                                         </span>
+                                                                        {groupSummary &&
+                                                                            visibleColumns
+                                                                                .filter((c) => c.summarize)
+                                                                                .map((c) => {
+                                                                                    const range = groupSummary.ranges?.[c.name];
+                                                                                    const value = groupSummary.values?.[c.name];
+                                                                                    if (c.summarize === 'range' ? !range : value === undefined) {
+                                                                                        return null;
+                                                                                    }
+                                                                                    const shown = range
+                                                                                        ? `${nf.format(range.min)} – ${nf.format(range.max)}`
+                                                                                        : c.type === 'money'
+                                                                                          ? formatMoney(Math.round(value ?? 0))
+                                                                                          : nf.format(value ?? 0);
+                                                                                    return (
+                                                                                        <span
+                                                                                            key={c.name}
+                                                                                            className="text-[10px] font-semibold text-slate-500 dark:text-slate-400"
+                                                                                        >
+                                                                                            {tLabel(c.label)}{' '}
+                                                                                            {t(AGG_LABEL_KEYS[c.summarize ?? 'sum'])}:{' '}
+                                                                                            <bdi className="font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
+                                                                                                {shown}
+                                                                                            </bdi>
+                                                                                        </span>
+                                                                                    );
+                                                                                })}
                                                                     </div>
                                                                 </td>
                                                             </tr>
@@ -2826,8 +2885,10 @@ export default function ResourceIndex({
                                                     );
                                                     if (hasVal) {
                                                         const rawSum = summaries[col.name] ?? 0;
-                                                        const formatted =
-                                                            typeof rawSum === 'string'
+                                                        const detail = summary_details[col.name];
+                                                        const formatted = detail
+                                                            ? `${nf.format(detail.min)} – ${nf.format(detail.max)}`
+                                                            : typeof rawSum === 'string'
                                                                 ? rawSum
                                                                 : col.type === 'money'
                                                                   ? formatMoney(Math.round(rawSum))
@@ -2856,7 +2917,9 @@ export default function ResourceIndex({
                                                         <td key={col.name} className="px-4 py-3">
                                                             {idx === 0 ? (
                                                                 <span className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
-                                                                    {t('summaryTotal')} ({meta.total.toLocaleString('en-US')})
+                                                                    {meta.pagination_mode && meta.pagination_mode !== 'offset'
+                                                                        ? t('summaryTotalAll')
+                                                                        : t('summaryTotalMatching', { count: nf.format(meta.total) })}
                                                                 </span>
                                                             ) : null}
                                                         </td>

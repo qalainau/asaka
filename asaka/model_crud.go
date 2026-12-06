@@ -54,7 +54,7 @@ func (res *Resource) modelBindingError() error {
 		"Hooks.AfterUpdate":  h.AfterUpdate != nil,
 		"Hooks.BeforeDelete": h.BeforeDelete != nil,
 		"Hooks.AfterDelete":  h.AfterDelete != nil,
-		"RowActions":         len(res.RowActions) > 0,
+		"RowActions":         res.hasOwnRowActions(),
 		"BulkActions":        len(res.BulkActions) > 0,
 		"Relations":          len(res.Relations) > 0,
 		"ReorderColumn":      res.ReorderColumn != "",
@@ -259,6 +259,10 @@ func (p *Panel) handleStoreModel(r *web.Request, res *Resource) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	replica, resp := p.takeReplicaOf(r, res, payload)
+	if resp != nil {
+		return resp
+	}
 	if resp := refuseNotEditableCreate(res, payload); resp != nil {
 		return resp
 	}
@@ -285,12 +289,24 @@ func (p *Panel) handleStoreModel(r *web.Request, res *Resource) *web.Response {
 	}
 
 	p.primeActivity(r)
-	summaryFor := func(key any) string { return fmt.Sprintf("Created %s #%v", res.SingularLabel, key) }
+	summaryFor := func(key any) string {
+		return replica.summary(fmt.Sprintf("Created %s #%v", res.SingularLabel, key))
+	}
 	key, fieldErrs, err := res.Model.create(r, values, func(ctx context.Context, key any) error {
 		p.recordActivityKey(ctx, res.Slug, key, "created", summaryFor(key), nil)
+		if replica != nil && res.Replicate.Relations != nil {
+			// In the transaction of the create: an error saves nothing.
+			if err := res.Replicate.Relations(ctx, replica.key, key); err != nil {
+				return &relationsError{err}
+			}
+		}
 		return nil
 	})
 	if err != nil {
+		var relErr *relationsError
+		if errors.As(err, &relErr) {
+			err = relErr.err
+		}
 		return modelFailure(err, false)
 	}
 	if len(fieldErrs) > 0 {
@@ -342,11 +358,20 @@ func (p *Panel) handleUpdateModel(r *web.Request, res *Resource) *web.Response {
 		return web.Fail(err)
 	}
 	meta := takeSaveMeta(payload)
+	// A save of one section validates and writes that section's fields; the
+	// version still covers the whole record, so it is checked against full.
+	full := res
+	if meta.sectionSent {
+		var resp *web.Response
+		if res, resp = res.sectionResource(meta.section, payload); resp != nil {
+			return resp
+		}
+	}
 	if resp := p.refuseNotEditable(r, res, key, payload); resp != nil {
 		return resp
 	}
 	tc := p.tenantCondOf(r, res)
-	if resp := p.precheckVersion(r, res, key, meta); resp != nil {
+	if resp := p.precheckVersion(r, full, key, meta); resp != nil {
 		return resp
 	}
 	if res.Hooks.BeforeUpdate != nil {
@@ -379,7 +404,7 @@ func (p *Panel) handleUpdateModel(r *web.Request, res *Resource) *web.Response {
 			if err != nil {
 				return err
 			}
-			return p.newStale(res, version, row, meta.original)
+			return p.newStale(full, version, row, meta.original)
 		}
 	}
 	fieldErrs, err = res.Model.update(r, key, valuesByColumn(cols, vals), p.modelScope(r, res), p.modelAudit(res, key, "updated", summary), guard)
@@ -394,7 +419,11 @@ func (p *Panel) handleUpdateModel(r *web.Request, res *Resource) *web.Response {
 		_ = res.Hooks.AfterUpdate(r, hookID(key), payload)
 	}
 
-	p.publishSaved(r, res, key, meta.client)
+	p.publishSaved(r, full, key, meta.client)
+
+	if meta.sectionSent {
+		return p.sectionSaved(r, full, res, key)
+	}
 
 	msg := fmt.Sprintf("Updated %s #%v.", res.SingularLabel, key)
 	Notify(msg).Success().Send(r)

@@ -442,7 +442,9 @@ asaka.NumberInput("cost", "Cost").VisibleFor(asaka.Allows(policies.ViewOrderCost
 | Write | Model hooks and events | Policy | Tenant and scope | Stale check | Activity |
 | --- | --- | --- | --- | --- | --- |
 | Create | `Creating`/`Created`, `BeforeCreate`/`AfterCreate` | `Create` | tenant set | — | yes |
+| Replicate (v0.27) | as a create | `Create`, and the source row must be readable | tenant set | — | yes, names the source |
 | Update, inline edit | `Updating`/`Updated`, `BeforeUpdate`/`AfterUpdate` | `Update` of the row | both | yes | yes |
+| Save one section (v0.27) | as an update, with the section's fields only | `Update` of the row | both | yes, on the whole row | yes |
 | Delete, bulk delete | `Deleting`/`Deleted` (soft delete: `Deleting`, then `Updating`/`Updated`) and `BeforeDelete`/`AfterDelete` | `Delete` of each row | both | — | yes |
 | Restore | `Updating`/`Updated` | `Update` of the row | both | — | yes |
 | Permanent delete (only a row in the trash) | `Deleting`/`Deleted`, `BeforeDelete`/`AfterDelete` | `Delete` of the row | both | — | yes |
@@ -458,6 +460,58 @@ asaka.NumberInput("cost", "Cost").VisibleFor(asaka.Allows(policies.ViewOrderCost
 - `activity_logs.changes` keeps every changed column, hidden ones too; Asaka does not show it, so filter it if your app does.
 - Asaka has no nested resources: a relation tab is a tab of the parent's page. If its child table is also a Resource, that Resource lists its rows without a parent, as any Resource does.
 - A relation tab of `has_many` can now unlink a child without deleting it: `CanDissociate` sets the foreign key to `NULL` (the model's field must be nullable, or startup fails). Delete and dissociate are separate permissions.
+
+## Replicate a record
+
+Give a Resource `Replicate` and its rows (and the View and Edit pages) get a "Replicate" action. It opens the create page filled with the values of the row; the user changes what they want and saves. The save is the ordinary create (the policy, hooks, events, `belongs_to` checks, tenant and unique checks), so nothing is written behind the user's back and a unique field such as an order number stops the save until it is changed.
+
+```go
+&asaka.Resource{
+	Slug: "orders", Model: asaka.Model[models.Order](),
+	Replicate: &asaka.Replication{
+		Exclude: []string{"paid_at"},                       // not copied
+		Mutate: func(ctx context.Context, v map[string]any) { // change what the form starts with
+			v["status"] = "draft"
+			v["number"] = ""
+		},
+		Relations: func(ctx context.Context, from, to any) error { // copy the lines
+			return copyLines(ctx, from.(int64), to.(int64))
+		},
+	},
+	RowActions: []asaka.Action{asaka.ReplicateAction()}, // optional: choose where it stands
+}
+```
+
+- The action is shown to a user who may create and may read the row (tenant, scope and `View`). The create page (`GET /orders/create?replicate=12`) asks again: a row that is missing or outside the tenant or scope is a `404`, one that `View` refuses is a `403` (or a `404` for `auth.DenyAsNotFound()`), and a user who may not create gets `403`.
+- Only fields the user may see **and** edit are copied. The key, the timestamps, the tenant column, `Exclude`, fields hidden by `VisibleFor`, not editable ones (`EditableFor`), password fields and `SkipSave` fields are not. `Mutate` runs after that, and sees only what was copied.
+- The form sends `_replicate_of`; the server reads the source again (a source the user may not read is a `403` and nothing is created), creates the row, and calls `Relations(ctx, fromKey, newKey)` **in the same transaction**: an error saves neither the row nor the lines (the message is shown on the form). The activity entry says "Created Order #5 (Replicated from #12)".
+- `Relations` gets the keys as the Resource has them (`int64` for a Resource without a `Model`, the model's key type otherwise).
+- A Resource that places `ReplicateAction()` without `Replicate` stops the application at startup.
+- An app that copied Asaka's pages (`asaka install`) needs the new `ResourceCreate.tsx` (it starts the form from the `initial_values` prop, shows "Copy of Order #12" and sends `_replicate_of`).
+
+## Totals and groups cover every matching row
+
+- The row under the table is the total of **every row that matches** the search, filters and tab, not of the page. It says so: "Total of 1,996 matching" (with cursor pagination, "Total of all matching").
+- With `?group=column`, each group's header shows "12 on this page · 1,996 in all" and the group's aggregates of the columns that have `SummarizeSum`/`Avg`/`Count`/`Range`. They come from one `GROUP BY` query over the same rows as the list (tenant, scope, search, filters, tab, trash), only for the groups that are on the page, and are sent as the `group_summaries` prop: `{"<group key>": {"count": 1996, "values": {"amount": 300}, "ranges": {"qty": {"min": 1, "max": 9}}}}`. A group with no value (`NULL` or `""`) has the key `__empty__`. A column the user may not see (`VisibleFor`) is in neither the footer nor a group, and cannot be grouped on. The cursor list has no grouping.
+- The range of a column is still the text in `summaries` (`"1 – 9"`); the new `summary_details` prop has the numbers (`{"qty": {"min": 1, "max": 9}}`) and the bundled page writes them in the language of the page. A page of your own can keep reading `summaries`.
+
+## Save one section
+
+A `Section` of a form can have its own save button, on the edit page (the create page ignores it):
+
+```go
+FormSchema: asaka.Schema(
+	asaka.Section("Details", asaka.TextInput("title", "Title").Node()),
+	asaka.Section("Pricing", asaka.NumberInput("price", "Price").Node()).WithSaveButton(), // key "pricing"
+	asaka.Section("Shipping", asaka.TextInput("carrier", "Carrier").Node()).WithSaveButton().WithKey("ship"),
+)
+```
+
+- The button sends only that section's fields with `_section: "<key>"` and the usual `_version`/`_original` to the ordinary update. The key is the label as a slug unless `WithKey` sets one; two sections with a save button in one form may not share a key (startup fails).
+- The server validates and writes **only** the fields of the section; other submitted fields are ignored and other columns are untouched. Everything else is as a full save: `Update` of the row, scope and tenant, not editable fields (`422`), `belongs_to` and unique checks (for those fields), `BeforeUpdate` (its payload has only the section's fields), model hooks and events, the activity entry, and the stale check on the **whole row**: a change anywhere since the form opened is a `409` with the usual body, even when it is in another section.
+- The answer is JSON, not a redirect: `{"version": "<new version>", "values": {"price": 120}}` (the section's fields as the edit page shows them; passwords and hidden-type fields are left out). The page adopts the new version and the saved values, keeps what was typed in the other sections (the unsaved-changes warning stays for them) and shows a toast. On `409` it shows the stale banner (its "Save mine anyway" saves the section again); on `422` it shows the field errors.
+- An unknown key, a section without the button, or a section that VisibleFor emptied is a `422`.
+- Conditions (`RequiredWhen`, `VisibleWhen`) are evaluated by the page; the server does not evaluate them, so a section save validates its fields exactly as a full save does.
 
 ## Serving Asaka's own UI (no Node)
 

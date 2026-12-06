@@ -25,6 +25,9 @@ type SchemaNode struct {
 	Visibility   *Condition   `json:"visible_when,omitempty"`
 	RequiredCond *Condition   `json:"required_when,omitempty"`
 	DisabledCond *Condition   `json:"disabled_when,omitempty"`
+	// Key names a Section whose save button saves it alone (WithSaveButton).
+	Key        string `json:"key,omitempty"`
+	SaveButton bool   `json:"save_button,omitempty"`
 }
 
 // Schema wraps top-level SchemaNodes into a slice for Resource.FormSchema.
@@ -233,4 +236,18 @@ func collectSchemaFields(nodes []SchemaNode, out *[]Field) {
 			collectSchemaFields(n.Children, out)
 		}
 	}
+}
+
+// WithSaveButton gives a Section a button that saves its fields alone, on the
+// edit page (the create page ignores it). The key of the Section is its label
+// as a slug unless WithKey sets one; two Sections of a form may not share a key.
+func (n SchemaNode) WithSaveButton() SchemaNode {
+	n.SaveButton = true
+	return n
+}
+
+// WithKey sets the key that names a Section in a save of that Section alone.
+func (n SchemaNode) WithKey(key string) SchemaNode {
+	n.Key = key
+	return n
 }

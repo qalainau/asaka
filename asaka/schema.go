@@ -327,6 +327,9 @@ type Action struct {
 	// it returns false (v0.26). Unset, it allows everyone.
 	Authorize func(r *web.Request, record map[string]any) bool `json:"-"`
 	resume    resumer
+	// replicate marks the action that ReplicateAction made: a link to the
+	// create page filled from the row, which the panel builds and checks.
+	replicate bool
 	// Each runs the action one record at a time (see WithEach).
 	Each          func(ctx context.Context, record map[string]any, data map[string]any) error `json:"-"`
 	stopOnFailure bool
@@ -411,6 +414,32 @@ func (a Action) WithURLFunc(fn func(map[string]any) string, openInNewTab ...bool
 		a.OpenInNewTab = openInNewTab[0]
 	}
 	return a
+}
+
+// ReplicateAction is the row action of a Resource with Replicate: a link to the
+// create page filled with the values of the row. Put it in RowActions to choose
+// where it stands; without it, a Resource with Replicate gets one at the end.
+// It is shown to a user who may create and may read the row.
+func ReplicateAction() Action {
+	return Action{Name: "replicate", Label: "Replicate", Icon: "copy", OnRecordPage: true, replicate: true}
+}
+
+// Replication says how a Resource is replicated (Resource.Replicate). The copy
+// is the create form filled with the values of a row, saved by the ordinary
+// create: the policy, the hooks, the unique checks and the tenant apply as for
+// any new record, and a unique value stays to be changed by the user.
+type Replication struct {
+	// Exclude names the fields that are not copied. The key, the timestamps,
+	// the tenant column and the fields that the user may not see or edit are
+	// never copied.
+	Exclude []string
+	// Mutate changes the values before the form shows them (add "(copy)" to a
+	// name, put a status back to "draft").
+	Mutate func(ctx context.Context, values map[string]any)
+	// Relations copies what belongs to the row (its lines). It runs in the
+	// transaction of the create, with the key of the source and of the new
+	// record; an error saves nothing.
+	Relations func(ctx context.Context, from, to any) error
 }
 
 // Filter defines a dropdown, date range, number range, ternary, custom, or query builder filter above the table.
@@ -1028,4 +1057,8 @@ type Resource struct {
 	// By default the edit page hands out a version, and a save that carries an
 	// older one is refused with a 409 (see stale.go).
 	LastWriteWins bool
+	// Replicate adds a "Replicate" action to rows and to the record pages: a
+	// link to the create form filled from the row (see Replication). Nil means
+	// the Resource cannot be replicated.
+	Replicate *Replication
 }

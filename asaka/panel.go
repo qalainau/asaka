@@ -477,6 +477,11 @@ func (p *Panel) mount(route *routing.Router) {
 	}
 	p.warnRelationGaps()
 	p.checkModelTenants()
+	for _, errs := range [][]error{p.sectionErrors(), p.replicateErrors()} {
+		if len(errs) > 0 {
+			panic(errs[0].Error())
+		}
+	}
 	p.checkModelPolicies()
 	p.checkModelSearch()
 	if err := p.systemPagesError(); err != nil {

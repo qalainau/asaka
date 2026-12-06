@@ -80,6 +80,10 @@ type saveMeta struct {
 	// changed fields in a 409; the decision never looks at them.
 	original map[string]any
 	client   string
+	// section names the Section of the form that a save of one section
+	// writes (v0.27); "" is a save of the whole form.
+	section     string
+	sectionSent bool
 }
 
 // takeSaveMeta removes the keys of the check from a form body, so that hooks
@@ -93,6 +97,11 @@ func takeSaveMeta(payload map[string]any) saveMeta {
 	if v, ok := payload["_client"].(string); ok {
 		m.client = v
 	}
+	if v, ok := payload["_section"].(string); ok {
+		m.section = v
+	}
+	_, m.sectionSent = payload["_section"]
+	delete(payload, "_section")
 	delete(payload, "_version")
 	delete(payload, "_original")
 	delete(payload, "_client")

@@ -30,6 +30,8 @@ export default function ResourceCreate({
     nav,
     resource,
     relation_options = {},
+    initial_values,
+    replicate_of,
     header_widgets,
     footer_widgets,
     flash,
@@ -39,6 +41,9 @@ export default function ResourceCreate({
     nav: NavItemDef[];
     resource: ResourceSchemaProp;
     relation_options?: Record<string, SchemaOption[]>;
+    // The values of the row that this form copies, and which row it is (Resource.Replicate).
+    initial_values?: Record<string, unknown>;
+    replicate_of?: { key: string | number; label?: string };
     header_widgets?: WidgetPayload[];
     footer_widgets?: WidgetPayload[];
     flash?: string | null;
@@ -49,10 +54,11 @@ export default function ResourceCreate({
         for (const f of resource.fields ?? []) {
             if (f.default !== undefined) init[f.name] = f.default;
         }
-        return init;
+        return { ...init, ...(initial_values ?? {}) };
     });
-    const { t } = useI18n();
-    // The baseline of the unsaved warning: the form as it opened.
+    const { t, tLabel } = useI18n();
+    // The baseline of the unsaved warning: the form as it opened. A copy starts
+    // from the row's values, so it is not "changed" until the user changes it.
     const [initial] = useState(() => JSON.stringify(formData));
     const dirty = useMemo(() => JSON.stringify(formData) !== initial, [formData, initial]);
     const leave = useUnsavedChanges(dirty, t('unsavedConfirm'));
@@ -99,7 +105,10 @@ export default function ResourceCreate({
             const res = await fetch(`${panel.prefix}/${resource.slug}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-                body: JSON.stringify(withoutReadOnly(formData, nodes)),
+                body: JSON.stringify({
+                    ...withoutReadOnly(formData, nodes),
+                    ...(replicate_of ? { _replicate_of: replicate_of.key } : {}),
+                }),
             });
             if (res.status === 422) {
                 const body = await res.json();
@@ -142,6 +151,15 @@ export default function ResourceCreate({
                 </div>
 
                 <WidgetRenderer widgets={header_widgets} />
+
+                {replicate_of && (
+                    <div
+                        role="status"
+                        className="rounded-xl border border-sky-300 bg-sky-50 px-4 py-3 text-sm text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200"
+                    >
+                        {t('replicateBanner', { singular: tLabel(resource.singular_label), key: replicate_of.key })}
+                    </div>
+                )}
 
                 <form onSubmit={handleSubmit} className="space-y-5">
                     <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">

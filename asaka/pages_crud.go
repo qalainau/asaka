@@ -87,10 +87,10 @@ func (res *Resource) toSchema() ResourceSchema {
 		Tabs:            res.Tabs,
 		Groups:          res.Groups,
 		Fields:          res.EffectiveFields(),
-		FormSchema:      res.FormSchema,
+		FormSchema:      withSectionKeys(res.FormSchema),
 		InfolistSchema:  res.EffectiveInfolist(),
 		HeaderActions:   res.HeaderActions,
-		RowActions:      res.RowActions,
+		RowActions:      res.rowActions(),
 		BulkActions:     res.BulkActions,
 		Relations:       res.Relations,
 	}
@@ -130,9 +130,9 @@ func (res *Resource) evaluateRecordMeta(r *web.Request, record map[string]any) m
 	}
 	// The callbacks below get the row as the Resource shows it.
 	record = res.withoutPolicyColumns(record)
-	if len(res.RowActions) > 0 {
-		actMeta := make(map[string]map[string]any, len(res.RowActions))
-		for _, a := range res.RowActions {
+	if rowActions := res.rowActions(); len(rowActions) > 0 {
+		actMeta := make(map[string]map[string]any, len(rowActions))
+		for _, a := range rowActions {
 			m := map[string]any{"visible": true, "disabled": false}
 			if a.Visible != nil {
 				m["visible"] = a.Visible(record)
@@ -142,6 +142,9 @@ func (res *Resource) evaluateRecordMeta(r *web.Request, record map[string]any) m
 				m["visible"] = false
 			}
 			if a.Authorize != nil && (r == nil || !a.Authorize(r, record)) {
+				m["visible"] = false
+			}
+			if canView, _ := meta["can_view"].(bool); a.replicate && !res.canReplicate(r, canView) {
 				m["visible"] = false
 			}
 			if a.Disabled != nil {
@@ -202,6 +205,24 @@ func (p *Panel) handleCreatePage(r *web.Request, res *Resource) *web.Response {
 	if !res.Policy.AllowsCreate(r) {
 		return web.Abort(http.StatusForbidden)
 	}
+	// ?replicate={key} fills the form from a row that the user may read.
+	var initial map[string]any
+	var replicaOf map[string]any
+	if raw := r.URL.Query().Get("replicate"); raw != "" {
+		if res.Replicate == nil {
+			return web.Abort(http.StatusNotFound)
+		}
+		key, record, status, err := p.replicaSource(r, res, raw)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if status != 0 {
+			return web.Abort(status)
+		}
+		initial = p.replicaValues(r, res, record)
+		replicaOf = map[string]any{"key": key, "label": res.SingularLabel}
+	}
+
 	conn := db.From(r)
 	relationOptions := p.loadRelationOptions(r, conn, res)
 
@@ -210,6 +231,10 @@ func (p *Panel) handleCreatePage(r *web.Request, res *Resource) *web.Response {
 	props["relation_options"] = relationOptions
 	props["header_widgets"] = resolveWidgets(r, res.HeaderWidgets, nil)
 	props["footer_widgets"] = resolveWidgets(r, res.FooterWidgets, nil)
+	if initial != nil {
+		props["initial_values"] = initial
+		props["replicate_of"] = replicaOf
+	}
 	return inertia.Render("Admin/ResourceCreate", inertia.Props(props))
 }
 
@@ -234,7 +259,9 @@ func (p *Panel) handleViewPage(r *web.Request, res *Resource) *web.Response {
 
 	props := p.sharedPageProps(r)
 	props["resource"] = res.toSchemaFor(r)
-	props["record_meta"] = res.evaluateRecordPageMeta(r, record, p.recordTrashed(r, res, record))
+	recordMeta := res.evaluateRecordPageMeta(r, record, p.recordTrashed(r, res, record))
+	p.addReplicateURLs(res, recordMeta, record)
+	props["record_meta"] = recordMeta
 	res.stripPolicyColumns(record)
 	props["record"] = record
 	props["header_widgets"] = resolveWidgets(r, res.HeaderWidgets, nil)
@@ -269,6 +296,7 @@ func (p *Panel) handleEditPage(r *web.Request, res *Resource) *web.Response {
 	// The meta says what the user may do with the record as stored, not with
 	// what BeforeFill made of it for the form.
 	meta := res.evaluateRecordPageMeta(r, record, p.recordTrashed(r, res, record))
+	p.addReplicateURLs(res, meta, record)
 	res.stripPolicyColumns(record)
 	if res.Hooks.BeforeFill != nil {
 		record = res.Hooks.BeforeFill(r, record)

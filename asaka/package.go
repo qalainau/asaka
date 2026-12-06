@@ -128,6 +128,8 @@ func (a *asakaPackage) validate() error {
 		}
 		errs = append(errs, p.modelTenantErrors()...)
 		errs = append(errs, p.dissociateErrors()...)
+		errs = append(errs, p.sectionErrors()...)
+		errs = append(errs, p.replicateErrors()...)
 		errs = append(errs, p.relationResourceErrors()...)
 		errs = append(errs, p.modelPolicyErrors()...)
 		errs = append(errs, p.modelSearchErrors()...)
