@@ -24,6 +24,10 @@ const (
 	// SearchEngine asks the application's search engine (the framework's
 	// go.laravel.com/search) for the keys, then reads the rows with Asaka's own
 	// SQL. It needs Model, and the Model listed in laravel.Options.Searchable.
+	// For a user who may not see a field (VisibleFor) that the engine indexes
+	// as text, Cmd+K does not ask the engine, because a search for the field's
+	// words would tell whether a row holds them; it searches the visible
+	// columns, as SearchColumns does.
 	SearchEngine
 )
 

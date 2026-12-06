@@ -51,6 +51,21 @@ type RecentOrderItem struct {
 	DueDate      string `json:"due_date"`
 }
 
+// engineIndexesHiddenText reports whether the engine of res indexes as text a
+// field that VisibleFor hides from the user of r: a search for its words would
+// find the row, which tells whether the hidden field holds them.
+func (p *Panel) engineIndexesHiddenText(r *web.Request, res *Resource) bool {
+	if res.Model == nil {
+		return false
+	}
+	for _, name := range p.hiddenNames(r, res.Slug) {
+		if res.Model.searchText(name) {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *Panel) handleGlobalSearch(r *web.Request) *web.Response {
 	started := time.Now()
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
@@ -74,7 +89,7 @@ func (p *Panel) handleGlobalSearch(r *web.Request) *web.Response {
 			selectCols := res.selectColumnsForPolicy(joins)
 			var rows []map[string]any
 			engineAnswered := false
-			if res.GlobalSearch == SearchEngine {
+			if res.GlobalSearch == SearchEngine && !p.engineIndexesHiddenText(r, res) {
 				found, err := p.searchWithEngine(qctx, r, conn, res, q, joinSQL, joinArgs, selectCols)
 				if err != nil {
 					p.logEngineFailure(r, res, err)

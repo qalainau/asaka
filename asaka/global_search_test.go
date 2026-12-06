@@ -98,6 +98,21 @@ func (s GsShadowLoose) SearchDocument(context.Context) (GsShadowLooseDocument, e
 	return GsShadowLooseDocument{ID: s.ID, TenantID: s.TenantID, Title: s.Title}, nil
 }
 
+// GsNoted is a searchable model whose notes the engine indexes as text.
+type GsNoted struct {
+	ID        int64
+	TenantID  int64  `search:"filterable"`
+	Title     string `search:"text"`
+	Body      string
+	Notes     string `search:"text"`
+	DeletedAt *time.Time
+}
+
+func (GsNoted) TableName() string { return "gs_docs" }
+
+// SearchIndex keeps the name apart from GsDoc, which has the same table.
+func (GsNoted) SearchIndex() string { return "gs_noted" }
+
 // GsUnlisted is a model that the application did not list in Searchable.
 type GsUnlisted struct {
 	ID        int64
@@ -136,11 +151,13 @@ type gsEngine struct {
 	hang    bool                 // blocks until the context is done
 	fail    error                // is returned by every search
 	calls   []search.Request
+	indexes []string // the index of every search
 }
 
 func (e *gsEngine) Search(ctx context.Context, index *search.Index, req search.Request) (search.Hits, error) {
 	e.mu.Lock()
 	e.calls = append(e.calls, req)
+	e.indexes = append(e.indexes, index.Name)
 	hang, fail := e.hang, e.fail
 	entries := slices.Clone(e.entries[index.Name])
 	e.mu.Unlock()
@@ -201,6 +218,12 @@ func (e *gsEngine) requests() []search.Request {
 	return slices.Clone(e.calls)
 }
 
+func (e *gsEngine) searchedIndexes() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Clone(e.indexes)
+}
+
 func (e *gsEngine) hold(index string, entries ...gsEntry) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -253,7 +276,7 @@ func gsSetup(t *testing.T, eng *gsEngine, extra ...*asaka.Resource) *gsEnv {
 	env := map[string]string{"DATABASE_URL": dsn, "APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}
 	opts := laravel.Options{
 		Drivers:    []db.Driver{postgres.Driver, mysql.Driver, sqlite.Driver},
-		Searchable: []any{GsDoc{}, GsUID{}, GsShadow{}},
+		Searchable: []any{GsDoc{}, GsUID{}, GsShadow{}, GsNoted{}},
 		Routes:     laravel.Routes{Web: func(route *routing.Router, _ *config.Config) { p.Mount(route) }},
 		Middleware: func(m *laravel.Middleware, _ *config.Config) {
 			m.Web.Append(inertia.Middleware{Version: func(*web.Request) string { return "test" }})
@@ -293,7 +316,7 @@ func gsSchema(t *testing.T, driver, dsn string) {
 	for _, s := range []string{
 		drop, dropUIDs,
 		fmt.Sprintf(`CREATE TABLE gs_uids (id %s PRIMARY KEY, tenant_id BIGINT NOT NULL DEFAULT 0, title VARCHAR(190) NOT NULL DEFAULT '', body TEXT NOT NULL, deleted_at %s NULL)`, uuidCol, ts),
-		fmt.Sprintf(`CREATE TABLE gs_docs (id %s, tenant_id BIGINT NOT NULL DEFAULT 0, title VARCHAR(190) NOT NULL DEFAULT '', body TEXT NOT NULL, deleted_at %s NULL)`, idCol, ts),
+		fmt.Sprintf(`CREATE TABLE gs_docs (id %s, tenant_id BIGINT NOT NULL DEFAULT 0, title VARCHAR(190) NOT NULL DEFAULT '', body TEXT NOT NULL, notes VARCHAR(190) NOT NULL DEFAULT '', deleted_at %s NULL)`, idCol, ts),
 	} {
 		if _, err := conn.ExecContext(ctx, s); err != nil {
 			t.Fatalf("schema %q: %v", s, err)
@@ -681,5 +704,58 @@ func TestGlobalSearchEngineFallsBackForAModelThatIsNotSearchable(t *testing.T) {
 	gsEqual(t, "gs-unlisted", e.search(t, 0, "carbonara")["gs-unlisted"], []string{"Carbonara new", "Carbonara old"})
 	if !strings.Contains(logs.String(), "gs-unlisted") || !strings.Contains(logs.String(), "Searchable") {
 		t.Errorf("the error was not logged: %q", logs.String())
+	}
+}
+
+// 5: when the user may not see a field that the engine indexes as text, Cmd+K
+// does not ask the engine (a search for the field's words would tell whether a
+// row holds them); it searches the visible columns.
+func TestGlobalSearchEngineIsSkippedForAHiddenTextField(t *testing.T) {
+	seeNotes := func(r *web.Request) bool { return r.Header.Get("X-Notes") != "" }
+	noted := &asaka.Resource{
+		Slug: "gs-noted", Label: "gs-noted", Model: asaka.Model[GsNoted](), SoftDeletes: true, GlobalSearch: asaka.SearchEngine,
+		Columns: []asaka.Column{
+			asaka.TextColumn("title", "Title").MakeSearchable(),
+			asaka.TextColumn("notes", "Notes").MakeSearchable().VisibleFor(seeNotes),
+		},
+	}
+	e := gsSetup(t, &gsEngine{}, noted)
+	row := GsNoted{Title: "Plain", Notes: "carbonara secret"}
+	if err := model.Create(event.Muted(e.ctx), &row); err != nil {
+		t.Fatal(err)
+	}
+	e.eng.hold("gs_noted", gsEntry{key: strconv.FormatInt(row.ID, 10), title: row.Title, body: row.Notes})
+
+	titles := func(c *laraveltest.Client) []string {
+		var page struct {
+			Groups []struct {
+				Slug  string `json:"slug"`
+				Items []struct {
+					Title string `json:"title"`
+				} `json:"items"`
+			} `json:"groups"`
+		}
+		if err := json.Unmarshal([]byte(c.Get("/admin/search?q=carbonara").AssertOK().Body), &page); err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, g := range page.Groups {
+			if g.Slug == "gs-noted" {
+				for _, it := range g.Items {
+					out = append(out, it.Title)
+				}
+			}
+		}
+		return out
+	}
+
+	gsEqual(t, "a user who may not see notes", titles(e.client), nil)
+	if slices.Contains(e.eng.searchedIndexes(), "gs_noted") {
+		t.Errorf("the engine was asked for a Resource with a hidden text field: %v", e.eng.searchedIndexes())
+	}
+
+	gsEqual(t, "a user who may see notes", titles(e.client.WithHeader("X-Notes", "1")), []string{"Plain"})
+	if !slices.Contains(e.eng.searchedIndexes(), "gs_noted") {
+		t.Errorf("the engine was not asked for a user who may see every field: %v", e.eng.searchedIndexes())
 	}
 }

@@ -14,6 +14,7 @@ Who may read which rows and fields is now decided once and followed by every way
 - **Attach** accepted any id; the attached row must now be one the user may see in the target Resource (tenant and scope), or it is a `404`. Attach and detach are written to the activity log.
 - **A `belongs_to` value** that a save sets or changes must be a row of the target Resource that the user may see (tenant and scope); another is a `422` (an unchanged value is not checked again, and a target in the trash still counts). The label of a row outside the user's tenant or scope is not shown, searched or sorted on (the join carries the target's tenant and scope); a target in the trash still shows its label, as before. A queued import checks the values with the scopes of the user who started it.
 - **Cmd+K** leaves out rows that `View` (`CanViewRecord`) refuses, `auth.DenyAsNotFound()` included.
+- **Cmd+K does not ask the search engine** for a Resource when the user may not see a field that the engine indexes as text (it searches the visible columns instead), so the engine cannot tell whether a hidden field holds a word.
 - **The `belongs_to_many` relation list** applies the target's tenant, scope and soft delete.
 - **A header action that its `Authorize` refuses** is left off the page, as a refused row or bulk action already was (it was shown and then refused with `403`).
 - **The tenant column of a new row is the request's tenant.** A create (form, relation tab, create-option, CSV import of every kind) took a submitted value for the tenant column before the resolved tenant, so a form or file that carried it could create a row in another tenant. The resolved tenant now always wins (except for `asaka.AllTenants`), and an update ignores a submitted tenant column (an inline edit of it is a `422`).
@@ -42,7 +43,7 @@ Who may read which rows and fields is now decided once and followed by every way
 
 ### Notes
 - Dashboard widgets, `Stats` and `NavigationBadge` are your own code and are not scoped.
-- A search engine for Cmd+K indexes what your model's search tags say; keep hidden fields out of the index. A tab whose `WhereSQL` reads a hidden column still shows its count.
+- A tab whose `WhereSQL` reads a hidden column still shows its count.
 - The unique check of a field sees rows outside the user's scope (a `422` says the value is taken).
 - A queued job dispatched before v0.26 carries no scope and no label gates.
 - `AfterCreate` of a sync import runs inside the import's transaction, before it commits.

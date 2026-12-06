@@ -38,6 +38,7 @@ type ModelBinding interface {
 	parseKey(raw string) (any, bool)
 	searchKeys(ctx context.Context, terms, tenantColumn string, tenantValue any, tenantScoped bool, limit int) ([]any, error)
 	searchFilterable(column string) bool
+	searchText(column string) bool
 	create(ctx context.Context, values map[string]any, audit createAuditFunc) (key any, fieldErrs map[string]string, err error)
 	update(ctx context.Context, key any, values map[string]any, scope recordScope, audit auditFunc, guard versionGuard) (fieldErrs map[string]string, err error)
 	version(ctx context.Context, key any, scope recordScope) (string, error)
@@ -277,6 +278,28 @@ func (b *binding[T]) searchFilterable(column string) bool {
 	}
 	for opt := range strings.SplitSeq(sf.Tag.Get("search"), ",") {
 		if strings.TrimSpace(opt) == "filterable" {
+			return true
+		}
+	}
+	return false
+}
+
+// searchText reports whether the field of column, in the struct with the search
+// tags, is indexed for its words: it has a search tag with something besides
+// filterable and sortable (text, prefix, fulltext, a weight), and the tag is not "-".
+func (b *binding[T]) searchText(column string) bool {
+	sf, ok := b.searchField(column)
+	if !ok {
+		return false
+	}
+	tag := strings.TrimSpace(sf.Tag.Get("search"))
+	if tag == "" || tag == "-" {
+		return false
+	}
+	for opt := range strings.SplitSeq(tag, ",") {
+		switch strings.TrimSpace(opt) {
+		case "filterable", "sortable", "":
+		default:
 			return true
 		}
 	}
