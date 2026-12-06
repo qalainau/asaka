@@ -25,7 +25,7 @@ import (
 // The caller can also run this against PostgreSQL/MySQL with ASAKA_TEST_DRIVER
 // and ASAKA_TEST_DSN. No database credentials are embedded in the test.
 func TestMCPVersionedActionSavepoints(t *testing.T) {
-	for _, mode := range []string{"fail-first", "fail-last", "run", "deadlock", "serialization", "deadlock-last"} {
+	for _, mode := range []string{"fail-first", "fail-last", "run", "deadlock", "serialization", "deadlock-last", "hidden-abort"} {
 		t.Run(mode, func(t *testing.T) {
 			dialect, dsn := asaka.DialectSQLite, "sqlite::memory:"
 			switch os.Getenv("ASAKA_TEST_DRIVER") {
@@ -35,13 +35,18 @@ func TestMCPVersionedActionSavepoints(t *testing.T) {
 				dialect, dsn = asaka.DialectMySQL, os.Getenv("ASAKA_TEST_DSN")
 			}
 			failID := int64(1)
-			if mode == "fail-last" || mode == "deadlock-last" {
+			if mode == "fail-last" || mode == "deadlock-last" || mode == "hidden-abort" {
 				failID = 2
 			}
 			action := asaka.NewAction("touch", "Touch").WithAPI().WithEach(func(ctx context.Context, rec map[string]any, _ map[string]any) error {
 				id := asaka.RecordInt(rec, "id")
 				if _, err := db.From(ctx).ExecContext(ctx, fmt.Sprintf("UPDATE mcp_savepoint_items SET title='Done' WHERE id=%d", id)); err != nil {
 					return err
+				}
+				if id == failID && mode == "hidden-abort" {
+					// The database aborted the transaction (as MySQL does on a deadlock) and the action hid why.
+					_, _ = db.From(ctx).ExecContext(ctx, "ROLLBACK")
+					return errors.New("wrapped: something went wrong")
 				}
 				if id == failID {
 					if mode == "deadlock" || mode == "serialization" || mode == "deadlock-last" {
@@ -77,11 +82,11 @@ func TestMCPVersionedActionSavepoints(t *testing.T) {
 				versions[fmt.Sprint(id)] = r["structuredContent"].(map[string]any)["data"].(map[string]any)["_version"].(string)
 			}
 			r := mcpCall(t, c, "items_touch", map[string]any{"ids": []int{1, 2}, "versions": versions})
-			if mode == "deadlock" || mode == "serialization" || mode == "deadlock-last" {
+			if mode == "deadlock" || mode == "serialization" || mode == "deadlock-last" || mode == "hidden-abort" {
 				if r["isError"] != true {
 					t.Fatalf("expected whole-call failure: %+v", r)
 				}
-				if !strings.Contains(fmt.Sprint(r["content"]), "serialization conflict") {
+				if mode != "hidden-abort" && !strings.Contains(fmt.Sprint(r["content"]), "serialization conflict") {
 					t.Fatalf("unclear transaction failure: %+v", r)
 				}
 			} else {

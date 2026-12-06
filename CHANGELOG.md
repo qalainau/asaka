@@ -2,7 +2,7 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
-## [v0.31.0] - Unreleased (2026-12-06)
+## [v0.31.0] - 2026-12-06
 
 ### Added
 

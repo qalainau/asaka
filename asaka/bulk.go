@@ -896,7 +896,7 @@ func (p *Panel) runEach(r *web.Request, res *Resource, action *Action, e *bulkEn
 			err = action.Each(r, e.rec, data)
 		}
 	}()
-	if isAPI(r) && body.Versions != nil && (db.FailureOf(err) == db.Deadlock || db.FailureOf(err) == db.LockTimeout) {
+	if isAPI(r) && body.Versions != nil && bulkTxBroken(err) {
 		return err
 	}
 	if err == nil && !e.pending() {
@@ -1000,7 +1000,7 @@ func (p *Panel) runBulkAction(r *web.Request, res *Resource, action *Action, ent
 		return response.Cause()
 	})
 	if err != nil {
-		if db.FailureOf(err) == db.Deadlock || db.FailureOf(err) == db.LockTimeout {
+		if bulkTxBroken(err) {
 			slog.ErrorContext(r, "asaka: versioned action transaction failed", "error", err)
 			return web.JSON(map[string]any{"message": "Action transaction failed due to a deadlock, serialization conflict, or lock timeout. Read the records again before retrying."}).WithStatus(500)
 		}
@@ -1068,7 +1068,7 @@ func (p *Panel) runBulkActionNow(r *web.Request, res *Resource, action *Action, 
 		} else {
 			msg, err = action.Run(r, ids)
 		}
-		if isAPI(r) && body.Versions != nil && (db.FailureOf(err) == db.Deadlock || db.FailureOf(err) == db.LockTimeout) {
+		if isAPI(r) && body.Versions != nil && bulkTxBroken(err) {
 			return web.Fail(err)
 		}
 		if err != nil {
@@ -1111,4 +1111,15 @@ func (p *Panel) runBulkActionNow(r *web.Request, res *Resource, action *Action, 
 		msg = ""
 	}
 	return run.finish(msg)
+}
+
+// bulkTxBroken reports an error after which the surrounding transaction cannot be trusted:
+// a deadlock or lock timeout, or a savepoint that could not be rolled back (MySQL drops
+// every savepoint when it aborts a transaction, even if the action hid the deadlock).
+func bulkTxBroken(err error) bool {
+	if f := db.FailureOf(err); f == db.Deadlock || f == db.LockTimeout {
+		return true
+	}
+	var joined interface{ Unwrap() []error }
+	return errors.As(err, &joined) && len(joined.Unwrap()) > 1
 }
