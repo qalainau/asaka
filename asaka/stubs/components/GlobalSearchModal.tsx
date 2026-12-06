@@ -121,6 +121,8 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
         }
         return list;
     }, [groups]);
+    // The listbox exists only while it has results; aria-controls must point at a rendered element.
+    const listboxShown = query.trim() !== '' && groups.length > 0;
 
     useEffect(() => {
         if (open && keyboardMove.current) document.getElementById(`${resultsId}-${activeIdx}`)?.scrollIntoView({ block: 'nearest' });
@@ -175,9 +177,9 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                     <Search className="h-4 w-4 shrink-0 text-slate-400" />
                     <input
                         ref={inputRef}
-                        role="combobox" aria-expanded={true} aria-autocomplete="list"
+                        role="combobox" aria-expanded={listboxShown} aria-autocomplete="list"
                         aria-activedescendant={flatItems[activeIdx] ? `${resultsId}-${activeIdx}` : undefined}
-                        aria-controls={resultsId} aria-label={t('globalSearch')}
+                        aria-controls={listboxShown ? resultsId : undefined} aria-label={t('globalSearch')}
                         type="text"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}

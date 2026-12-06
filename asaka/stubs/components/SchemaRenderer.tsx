@@ -1495,7 +1495,7 @@ function FileUploadField({
                     setDragActive(false);
                     void handleFiles(e.dataTransfer.files);
                 }}
-                role="button" tabIndex={0} aria-labelledby={`${labelId} ${id}-drop`} aria-describedby={`${id}-drop-description`}
+                role="button" tabIndex={0} aria-labelledby={`${labelId} ${id}-drop ${id}-drop-description`}
                 onKeyDown={(e) => {
                     if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
                         e.preventDefault(); fileInputRef.current?.click();
