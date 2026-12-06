@@ -4,7 +4,13 @@ import { useMemo, useState } from 'react';
 
 import AdminLayout, { type NavItemDef, type PanelMeta } from '@/components/AdminLayout';
 import type { AsakaNotification } from '@/components/NotificationCenter';
-import SchemaRenderer, { type SchemaField, type SchemaNode, type SchemaOption } from '@/components/SchemaRenderer';
+import SchemaRenderer, {
+    ScreenContext,
+    withoutReadOnly,
+    type SchemaField,
+    type SchemaNode,
+    type SchemaOption,
+} from '@/components/SchemaRenderer';
 import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer';
 import { asakaHeaders } from '@/lib/csrf';
 import { useI18n } from '@/lib/i18n';
@@ -93,7 +99,7 @@ export default function ResourceCreate({
             const res = await fetch(`${panel.prefix}/${resource.slug}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-                body: JSON.stringify(formData),
+                body: JSON.stringify(withoutReadOnly(formData, nodes)),
             });
             if (res.status === 422) {
                 const body = await res.json();
@@ -147,15 +153,17 @@ export default function ResourceCreate({
                                 {errors._form}
                             </div>
                         )}
-                        <SchemaRenderer
-                            nodes={nodes}
-                            formData={formData}
-                            formErrors={errors}
-                            relationOptions={dynamicOptions}
-                            resourceSlug={resource.slug}
-                            uploadEndpoint={`${panel.prefix}/upload`}
-                            onChange={handleFieldChange}
-                        />
+                        <ScreenContext.Provider value="create">
+                            <SchemaRenderer
+                                nodes={nodes}
+                                formData={formData}
+                                formErrors={errors}
+                                relationOptions={dynamicOptions}
+                                resourceSlug={resource.slug}
+                                uploadEndpoint={`${panel.prefix}/upload`}
+                                onChange={handleFieldChange}
+                            />
+                        </ScreenContext.Provider>
                     </div>
 
                     <div className="flex items-center justify-end gap-3">

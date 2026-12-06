@@ -28,7 +28,7 @@ import {
     UploadCloud,
     X,
 } from 'lucide-react';
-import { type ClipboardEvent, type ComponentType, useEffect, useMemo, useRef, useState } from 'react';
+import { type ClipboardEvent, type ComponentType, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { asakaHeaders } from '@/lib/csrf';
 import { useI18n } from '@/lib/i18n';
@@ -102,6 +102,7 @@ export type SchemaField = {
     suffix?: string;
     disabled?: boolean;
     read_only?: boolean;
+    not_editable?: boolean;
     live?: boolean;
     async_search?: boolean;
     create_option_form?: SchemaNode[];
@@ -238,6 +239,14 @@ export function evaluateCondition(
         default:
             return true;
     }
+}
+
+// withoutReadOnly is the values of a form without the fields that the user may
+// not edit: they are shown, never sent, so a save cannot change them.
+export function withoutReadOnly(values: Record<string, unknown>, nodes: SchemaNode[] | undefined): Record<string, unknown> {
+    const readOnly = new Set(collectFieldsFromSchema(nodes).filter((f) => f.not_editable).map((f) => f.name));
+    if (readOnly.size === 0) return values;
+    return Object.fromEntries(Object.entries(values).filter(([name]) => !readOnly.has(name)));
 }
 
 export function collectFieldsFromSchema(nodes: SchemaNode[] | undefined): SchemaField[] {
@@ -2549,6 +2558,11 @@ function RepeaterField({
     );
 }
 
+// ScreenContext says which screen a form is on, so that a new option made from
+// it is allowed by the right permission: the page that creates a record, or the
+// page (or modal) that edits one.
+export const ScreenContext = createContext<'create' | 'edit' | undefined>(undefined);
+
 function CreateOptionModal({
     field,
     prefix,
@@ -2579,6 +2593,9 @@ function CreateOptionModal({
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [submitting, setSubmitting] = useState(false);
 
+    // The server allows a new option from the screen that asks: the create page needs Create, the edit page Update.
+    const screen = useContext(ScreenContext);
+
     async function handleSubmit() {
         setSubmitting(true);
         setErrors({});
@@ -2586,7 +2603,7 @@ function CreateOptionModal({
             const resp = await fetch(`${prefix}/${resourceSlug}/_api/options/${field.name}/create`, {
                 method: 'POST',
                 headers: asakaHeaders(true),
-                body: JSON.stringify(values),
+                body: JSON.stringify({ ...values, ...(screen ? { _screen: screen } : {}) }),
             });
             if (resp.status === 422) {
                 const body = (await resp.json()) as { errors?: Record<string, string> };
@@ -2794,9 +2811,13 @@ function FieldNodeView({
                 <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     <bdi>{tLabel(field.label)}</bdi>
                     {field.required && <span className="ms-1 text-rose-500">*</span>}
+                    {field.not_editable && (
+                        <span className="ms-2 text-[10px] font-medium uppercase tracking-wide text-slate-400">{t('readOnlyField')}</span>
+                    )}
                 </label>
             )}
 
+            <fieldset disabled={field.not_editable} className={`m-0 min-w-0 border-0 p-0 ${field.not_editable ? 'opacity-70' : ''}`}>
             {field.type === 'checkbox' ? (
                 <CheckboxField
                     field={field}
@@ -3024,6 +3045,7 @@ function FieldNodeView({
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
                 />
             )}
+            </fieldset>
 
             {field.helper_text && !formErrors[field.name] && (
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -3033,7 +3055,7 @@ function FieldNodeView({
 
             {formErrors[field.name] && (
                 <p className="mt-1 text-xs text-rose-600">
-                    <bdi>{formErrors[field.name]}</bdi>
+                    <bdi>{tLabel(formErrors[field.name])}</bdi>
                 </p>
             )}
         </div>

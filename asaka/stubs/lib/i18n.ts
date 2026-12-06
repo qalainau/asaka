@@ -116,6 +116,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
         unsavedConfirm: 'You have unsaved changes. Leave this page and discard them?',
         inlineStale: 'Not saved: {label} was changed by someone else (now {value}).',
         emptyValue: '(empty)',
+        readOnlyField: 'Read only',
         inlineStaleNoValue: 'Not saved: {label} was changed by someone else.',
         bulkResultTitle: 'Result: {action}',
         bulkDone: 'Done',
@@ -271,6 +272,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
         unsavedConfirm: '保存していない変更があります。このページを離れると失われます。離れますか？',
         inlineStale: '保存しませんでした：{label} はほかの人が変更しました（現在：{value}）。',
         emptyValue: '（空）',
+        readOnlyField: '読み取り専用',
         inlineStaleNoValue: '保存しませんでした：{label} はほかの人が変更しました。',
         bulkResultTitle: '結果：{action}',
         bulkDone: '完了',
@@ -480,6 +482,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
         unsavedConfirm: 'لديك تغييرات غير محفوظة. هل تريد مغادرة هذه الصفحة وتجاهلها؟',
         inlineStale: 'لم يتم الحفظ: تم تغيير {label} بواسطة شخص آخر (الآن: {value}).',
         emptyValue: '(فارغ)',
+        readOnlyField: 'للقراءة فقط',
         inlineStaleNoValue: 'لم يتم الحفظ: تم تغيير {label} بواسطة شخص آخر.',
         bulkResultTitle: 'النتيجة: {action}',
         bulkDone: 'تم',
@@ -619,6 +622,7 @@ const MESSAGES: Record<string, Record<string, string>> = {
 };
 
 const AR_LABELS: Record<string, string> = {
+    'You may not change this field.': 'لا يمكنك تغيير هذا الحقل.',
     Orders: 'الطلبات',
     Order: 'طلب',
     Customers: 'العملاء',
@@ -642,6 +646,7 @@ const AR_LABELS: Record<string, string> = {
 };
 
 const JA_LABELS: Record<string, string> = {
+    'You may not change this field.': 'この項目は変えられません。',
     Orders: '受注一覧',
     Order: '受注',
     Customers: '顧客一覧',

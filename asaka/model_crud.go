@@ -94,6 +94,27 @@ func (p *Panel) modelTenantErrors() []error {
 	return errs
 }
 
+// dissociateErrors lists the relation tabs with CanDissociate whose foreign key
+// cannot be NULL, which the Model of the child Resource shows.
+func (p *Panel) dissociateErrors() []error {
+	var errs []error
+	for _, res := range p.Resources {
+		if res == nil {
+			continue
+		}
+		for i := range res.Relations {
+			rel := &res.Relations[i]
+			if !rel.CanDissociate || !rel.isHasMany() {
+				continue
+			}
+			if child := p.resourceForTable(rel.Table, res.Slug); child != nil && child.Model != nil && !child.Model.nullable(rel.ForeignKey) {
+				errs = append(errs, fmt.Errorf("asaka: resource %q: the relation %q has CanDissociate, but the foreign key %q of %s cannot be NULL; make it a pointer or a null type, or drop CanDissociate", res.Slug, rel.Slug, rel.ForeignKey, child.Model.modelType()))
+			}
+		}
+	}
+	return errs
+}
+
 // routeKey parses the {id} of a URL: a model's key type for a Resource with a
 // Model, an int64 otherwise.
 func (res *Resource) routeKey(raw string) (any, bool) {
@@ -112,8 +133,16 @@ func hookID(key any) int64 {
 
 func (p *Panel) modelScope(ctx context.Context, res *Resource) recordScope {
 	var scope recordScope
-	if col, val, ok := p.tenantScope(ctx, res); ok {
+	scope.versionSkip = res.hiddenFields
+	col, val, mode := p.tenantState(ctx, res)
+	switch mode {
+	case tenantOn:
 		scope.tenantColumn, scope.tenantValue = col, val
+	case tenantUnresolved:
+		scope.deny = true
+	}
+	if rs := p.readScopeOf(ctx, res); rs != nil {
+		scope.read = rs.query
 	}
 	return scope
 }
@@ -230,6 +259,9 @@ func (p *Panel) handleStoreModel(r *web.Request, res *Resource) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	if resp := refuseNotEditableCreate(res, payload); resp != nil {
+		return resp
+	}
 	if res.Hooks.BeforeCreate != nil {
 		payload, err = res.Hooks.BeforeCreate(r, payload)
 		if err != nil {
@@ -249,9 +281,7 @@ func (p *Panel) handleStoreModel(r *web.Request, res *Resource) *web.Response {
 
 	values := valuesByColumn(cols, vals)
 	if tCol, tVal, ok := p.tenantScope(r, res); ok {
-		if _, has := values[tCol]; !has {
-			values[tCol] = tVal
-		}
+		values[tCol] = tVal
 	}
 
 	p.primeActivity(r)
@@ -312,6 +342,9 @@ func (p *Panel) handleUpdateModel(r *web.Request, res *Resource) *web.Response {
 		return web.Fail(err)
 	}
 	meta := takeSaveMeta(payload)
+	if resp := p.refuseNotEditable(r, res, key, payload); resp != nil {
+		return resp
+	}
 	tc := p.tenantCondOf(r, res)
 	if resp := p.precheckVersion(r, res, key, meta); resp != nil {
 		return resp
@@ -327,6 +360,7 @@ func (p *Panel) handleUpdateModel(r *web.Request, res *Resource) *web.Response {
 	if len(fieldErrs) > 0 {
 		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
 	}
+	cols, vals = p.withoutTenantColumn(r, res, cols, vals)
 	if uniqueErrs, err := p.checkUniqueFields(r, db.From(r), res, cols, vals, key); err != nil {
 		return web.Fail(err)
 	} else if len(uniqueErrs) > 0 {
@@ -397,8 +431,14 @@ func (p *Panel) handleInlineUpdateModel(r *web.Request, res *Resource) *web.Resp
 			break
 		}
 	}
+	if tCol, _, ok := p.tenantScope(r, res); ok && body.Field == tCol {
+		targetField = nil // no user moves a row to another tenant: the column is an unknown field here
+	}
 	if targetField == nil {
 		return web.Abort(http.StatusUnprocessableEntity)
+	}
+	if targetField.NotEditable {
+		return web.Abort(http.StatusForbidden)
 	}
 
 	tc := p.tenantCondOf(r, res)
@@ -432,6 +472,11 @@ func (p *Panel) handleInlineUpdateModel(r *web.Request, res *Resource) *web.Resp
 	dbVal, errMsg := validateFieldValue(*targetField, payload[body.Field])
 	if errMsg != "" {
 		return web.JSON(map[string]any{"error": errMsg}).WithStatus(http.StatusUnprocessableEntity)
+	}
+	if belongs, err := p.belongsToErrors(r, db.From(r), []Field{*targetField}, []string{fmt.Sprintf(`"%s"`, targetField.Name)}, []any{dbVal}, res.Table, key, nil); err != nil {
+		return web.Fail(err)
+	} else if msg := belongs[targetField.Name]; msg != "" {
+		return web.JSON(map[string]any{"error": msg}).WithStatus(http.StatusUnprocessableEntity)
 	}
 	if targetField.Unique {
 		dup, err := p.checkUnique(r, db.From(r), res, targetField.Name, dbVal, key)
@@ -579,19 +624,17 @@ func (e *importRowError) Error() string { return e.message }
 
 // importModelRow creates one imported row through the model, in a savepoint of
 // the import's transaction so that a refused row leaves the others alone.
-func (p *Panel) importModelRow(ctx context.Context, res *Resource, cols []string, vals []any, tenantCol string, tenantVal any, hasTenant bool) (any, error) {
+func (p *Panel) importModelRow(ctx context.Context, res *Resource, cols []string, vals []any, tenantCol string, tenantVal any, hasTenant bool, fkKeys *fkCache) (any, error) {
 	var key any
 	err := db.Transaction(ctx, func(ctx context.Context) error {
-		if uniqueErrs, err := p.checkUniqueFields(ctx, db.From(ctx), res, cols, vals, nil); err != nil {
+		if uniqueErrs, err := p.checkUniqueFieldsCached(ctx, db.From(ctx), res, cols, vals, nil, fkKeys); err != nil {
 			return err
 		} else if len(uniqueErrs) > 0 {
 			return &importRowError{formatFieldErrorsSummary(uniqueErrs)}
 		}
 		values := valuesByColumn(cols, vals)
 		if hasTenant && tenantCol != "" {
-			if _, has := values[tenantCol]; !has {
-				values[tenantCol] = tenantVal
-			}
+			values[tenantCol] = tenantVal
 		}
 		created, fieldErrs, err := res.Model.create(ctx, values, nil)
 		if err != nil {
@@ -618,16 +661,30 @@ func importContext(ctx context.Context, res *Resource) context.Context {
 func (p *Panel) importCSVModel(r *web.Request, res *Resource, rows []map[string]any, skipped int) *web.Response {
 	tCol, tVal, hasTenant := p.tenantScope(r, res)
 	imported := 0
-	err := db.Transaction(importContext(r, res), func(ctx context.Context) error {
-		for _, payload := range rows {
+	var refused []string
+	fkKeys := newFKCache()
+	err := db.Transaction(importContext(p.withRequestTenant(r, r), res), func(ctx context.Context) error {
+		for n, payload := range rows {
+			if res.Hooks.BeforeCreate != nil {
+				var hookErr error
+				if payload, hookErr = res.Hooks.BeforeCreate(r, payload); hookErr != nil {
+					skipped++
+					refused = append(refused, fmt.Sprintf("row %d: %s", n+1, hookErr.Error()))
+					continue
+				}
+			}
 			cols, _, vals, fieldErrs := extractFieldValues(res, payload)
 			if len(fieldErrs) > 0 {
 				skipped++
 				continue
 			}
-			if _, err := p.importModelRow(ctx, res, cols, vals, tCol, tVal, hasTenant); err != nil {
+			key, err := p.importModelRow(ctx, res, cols, vals, tCol, tVal, hasTenant, fkKeys)
+			if err != nil {
 				skipped++
 				continue
+			}
+			if res.Hooks.AfterCreate != nil {
+				_ = res.Hooks.AfterCreate(r, hookID(key), payload)
 			}
 			imported++
 		}
@@ -637,7 +694,7 @@ func (p *Panel) importCSVModel(r *web.Request, res *Resource, rows []map[string]
 		return web.Fail(err)
 	}
 
-	msg := fmt.Sprintf("Imported %d rows (%d skipped)", imported, skipped)
+	msg := importSummary(imported, skipped, refused)
 	p.recordActivity(r, res.Slug, nil, "import_csv", msg)
 	r.Session().Flash("flash", msg)
 	return p.redirectToIndex(res)
@@ -670,6 +727,7 @@ func (p *Panel) importModelAsync(bgCtx context.Context, job asyncImportJob, rows
 
 	imported := 0
 	var failed []failedImportRow
+	fkKeys := newJobFKCache(job.fkGates)
 	err := db.Transaction(ctx, func(ctx context.Context) error {
 		imported, failed = 0, nil
 		for _, row := range rows {
@@ -694,7 +752,7 @@ func (p *Panel) importModelAsync(bgCtx context.Context, job asyncImportJob, rows
 				fail(formatFieldErrorsSummary(fieldErrs))
 				continue
 			}
-			key, err := p.importModelRow(ctx, job.res, cols, vals, job.tenantCol, job.tenantVal, job.hasTenant)
+			key, err := p.importModelRow(ctx, job.res, cols, vals, job.tenantCol, job.tenantVal, job.hasTenant, fkKeys)
 			if err != nil {
 				fail(err.Error())
 				continue

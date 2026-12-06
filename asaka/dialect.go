@@ -135,9 +135,9 @@ func (d Dialect) RewriteSQL(pgSQL string) string {
 	switch d.Normalized() {
 	case DialectSQLite:
 		// Pass 1: rewrite ::jsonb, ::text, and ::float8 casts outside quoted literals.
-		out := rewriteCasts(pgSQL, "TEXT", "REAL")
+		out := rewriteCasts(pgSQL, "TEXT", "REAL", false)
 		// Pass 2: rewrite PostgreSQL keywords/functions outside single- and double-quoted segments.
-		return rewriteUnquotedSegments(out, func(seg string) string {
+		return rewriteUnquotedSegments(out, false, func(seg string) string {
 			seg = reBigSerialPK.ReplaceAllString(seg, "INTEGER PRIMARY KEY AUTOINCREMENT")
 			seg = reNowCall.ReplaceAllString(seg, "CURRENT_TIMESTAMP")
 			seg = reTimestamptz.ReplaceAllString(seg, "DATETIME")
@@ -167,9 +167,9 @@ func (d Dialect) RewriteSQLWithArgs(pgSQL string, args ...any) (string, []any) {
 
 	// DialectMySQL:
 	// Pass 1: rewrite ::jsonb, ::text, and ::float8 casts.
-	out := rewriteCasts(pgSQL, "CHAR", "DOUBLE")
+	out := rewriteCasts(pgSQL, "CHAR", "DOUBLE", true)
 	// Pass 2: rewrite PostgreSQL keywords/types/NULLS LAST outside quoted literals.
-	out = rewriteUnquotedSegments(out, func(seg string) string {
+	out = rewriteUnquotedSegments(out, true, func(seg string) string {
 		seg = reBigSerialPK.ReplaceAllString(seg, "BIGINT AUTO_INCREMENT PRIMARY KEY")
 		seg = reTimestamptz.ReplaceAllString(seg, "DATETIME(6)")
 		seg = reJSONB.ReplaceAllString(seg, "JSON")
@@ -197,6 +197,12 @@ func rewriteMySQLQuotesAndParams(sql string, args []any) (string, []any) {
 		if inSingle {
 			b.WriteByte(ch)
 			i++
+			if ch == '\\' && i < len(sql) {
+				// MySQL takes a backslash as the escape of the next character.
+				b.WriteByte(sql[i])
+				i++
+				continue
+			}
 			if ch == '\'' {
 				if i < len(sql) && sql[i] == '\'' {
 					b.WriteByte(sql[i])
@@ -268,7 +274,7 @@ func rewriteMySQLQuotesAndParams(sql string, args []any) (string, []any) {
 
 // rewriteCasts rewrites PostgreSQL ::jsonb, ::text, and ::float8 casts
 // that appear outside single-quoted string literals and double-quoted identifiers.
-func rewriteCasts(sql, textType, floatType string) string {
+func rewriteCasts(sql, textType, floatType string, backslash bool) string {
 	var b strings.Builder
 	b.Grow(len(sql))
 
@@ -281,6 +287,11 @@ func rewriteCasts(sql, textType, floatType string) string {
 		if inSingle {
 			b.WriteByte(ch)
 			i++
+			if backslash && ch == '\\' && i < len(sql) {
+				b.WriteByte(sql[i])
+				i++
+				continue
+			}
 			if ch == '\'' {
 				if i < len(sql) && sql[i] == '\'' {
 					b.WriteByte(sql[i])
@@ -520,7 +531,7 @@ func isIdentChar(c byte) bool {
 
 // rewriteUnquotedSegments applies fn only to SQL text outside single-quoted
 // string literals and double-quoted identifiers.
-func rewriteUnquotedSegments(sql string, fn func(string) string) string {
+func rewriteUnquotedSegments(sql string, backslash bool, fn func(string) string) string {
 	var b strings.Builder
 	b.Grow(len(sql))
 
@@ -533,6 +544,10 @@ func rewriteUnquotedSegments(sql string, fn func(string) string) string {
 
 		if inSingle {
 			i++
+			if backslash && ch == '\\' && i < len(sql) {
+				i++
+				continue
+			}
 			if ch == '\'' {
 				if i < len(sql) && sql[i] == '\'' {
 					i++

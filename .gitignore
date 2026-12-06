@@ -10,3 +10,4 @@ node_modules/
 /storage/framework/air-queue
 /test-results
 /playwright-report
+/asaka/storage/

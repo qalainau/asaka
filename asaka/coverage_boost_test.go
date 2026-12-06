@@ -1282,3 +1282,44 @@ func TestNotificationsRBACUploadAndAsyncHelpers(t *testing.T) {
 		t.Fatalf("expected error CSV to exist: %v", err)
 	}
 }
+
+func TestRebaseSQLPlaceholdersLeavesQuotedTextAlone(t *testing.T) {
+	for _, c := range []struct {
+		name, in, want string
+		d              Dialect
+	}{
+		{"a string", `"a" = $1 AND "b" = '$1'`, `"a" = $3 AND "b" = '$1'`, DialectPostgres},
+		{"a doubled quote", `"a" = 'it''s $1' AND "b" = $2`, `"a" = 'it''s $1' AND "b" = $4`, DialectPostgres},
+		{"an identifier", `"we$1ird" = $1`, `"we$1ird" = $3`, DialectPostgres},
+		{"a backslash on MySQL", `a = 'x\' $1' AND b = $1`, `a = 'x\' $1' AND b = $3`, DialectMySQL},
+		{"a backslash elsewhere is a letter", `a = 'x\' AND b = $1`, `a = 'x\' AND b = $3`, DialectPostgres},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := rebaseSQLFor(c.d, c.in, 3); got != c.want {
+				t.Errorf("rebase(%q) = %q, want %q", c.in, got, c.want)
+			}
+		})
+	}
+}
+
+// G2: for a column that cannot be NULL the keyset predicate has a plain bound in front, which a B-tree index can use.
+func TestCursorConditionOfANotNullColumnHasAnIndexBound(t *testing.T) {
+	clause, args, next := buildCursorConditionFor(false, "amount", `base."amount"`, `base."id"`, "asc", false, 500, 12, 2)
+	want := `(base."amount" >= $2 AND (base."amount" > $2 OR (base."amount" = $3 AND base."id" < $4)))`
+	if clause != want || len(args) != 3 || next != 5 {
+		t.Errorf("asc forward = %q, %v, %d, want %q", clause, args, next, want)
+	}
+	clause, _, _ = buildCursorConditionFor(false, "amount", `base."amount"`, `base."id"`, "desc", false, 500, 12, 1)
+	if want := `(base."amount" <= $1 AND (base."amount" < $1 OR (base."amount" = $2 AND base."id" < $3)))`; clause != want {
+		t.Errorf("desc forward = %q, want %q", clause, want)
+	}
+	clause, _, _ = buildCursorConditionFor(false, "amount", `base."amount"`, `base."id"`, "asc", true, 500, 12, 1)
+	if want := `(base."amount" <= $1 AND (base."amount" < $1 OR (base."amount" = $2 AND base."id" > $3)))`; clause != want {
+		t.Errorf("asc back = %q, want %q", clause, want)
+	}
+	// A column that can be NULL keeps the clause that crosses the NULLs.
+	clause, _, _ = buildCursorConditionFor(true, "amount", `base."amount"`, `base."id"`, "asc", false, 500, 12, 2)
+	if want := `(base."amount" > $2 OR (base."amount" = $3 AND base."id" < $4) OR base."amount" IS NULL)`; clause != want {
+		t.Errorf("nullable = %q, want %q", clause, want)
+	}
+}

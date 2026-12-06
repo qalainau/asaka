@@ -1,10 +1,13 @@
 package asaka
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"go.laravel.com/db"
 )
 
 // PaginationMode controls how resource index tables paginate records.
@@ -69,6 +72,13 @@ func decodeCursor(raw string) (cursorToken, bool) {
 // buildCursorCondition constructs a portable keyset WHERE clause for (sortExpr, idExpr)
 // that works identically on PostgreSQL, SQLite, and MySQL.
 func buildCursorCondition(sortCol, sortExpr, idExpr, dir string, back bool, val, id any, argIdx int) (string, []any, int) {
+	return buildCursorConditionFor(true, sortCol, sortExpr, idExpr, dir, back, val, id, argIdx)
+}
+
+// buildCursorConditionFor is buildCursorCondition for a sort expression that
+// may be NULL (nullable) or never is: the second has no IS NULL in it, so an
+// index on the column can serve the page.
+func buildCursorConditionFor(nullable bool, sortCol, sortExpr, idExpr, dir string, back bool, val, id any, argIdx int) (string, []any, int) {
 	isDesc := strings.EqualFold(dir, "desc")
 	// Going backwards inverts the comparison direction for both sort and tie-breaker.
 	cmpOp := ">"
@@ -89,17 +99,34 @@ func buildCursorCondition(sortCol, sortExpr, idExpr, dir string, back bool, val,
 		return fmt.Sprintf(`%s %s $%d`, idExpr, cmpOp, argIdx), []any{id}, argIdx + 1
 	}
 
+	// The pages put the NULLs last on every dialect (see nullsLast), so a NULL key
+	// is after every value going forward and before them going back.
 	if val == nil {
+		if back {
+			return fmt.Sprintf(`(%s IS NOT NULL OR (%s IS NULL AND %s %s $%d))`, sortExpr, sortExpr, idExpr, tieOp, argIdx), []any{id}, argIdx + 1
+		}
 		return fmt.Sprintf(`(%s IS NULL AND %s %s $%d)`, sortExpr, idExpr, tieOp, argIdx), []any{id}, argIdx + 1
 	}
 
-	clause := fmt.Sprintf(`(%s %s $%d OR (%s = $%d AND %s %s $%d))`,
+	clause := fmt.Sprintf(`(%s %s $%d OR (%s = $%d AND %s %s $%d)`,
 		sortExpr, cmpOp, argIdx,
 		sortExpr, argIdx+1,
 		idExpr, tieOp, argIdx+2,
 	)
+	if !back && nullable {
+		clause += fmt.Sprintf(` OR %s IS NULL`, sortExpr)
+	}
+	clause += ")"
+	if !nullable {
+		// The same bound, without the OR: the planner can start an index scan at the value.
+		clause = fmt.Sprintf(`(%s %s= $%d AND %s)`, sortExpr, cmpOp, argIdx, clause)
+	}
 	return clause, []any{val, val, id}, argIdx + 3
 }
+
+// nullsLast is the ORDER BY term that puts the NULLs of expr last, whatever
+// the dialect's own order is (MySQL puts them first).
+func nullsLast(expr string) string { return "(" + expr + " IS NULL), " }
 
 func invertSortDir(dir string) string {
 	if strings.EqualFold(dir, "asc") {
@@ -112,4 +139,37 @@ func reverseRows(rows []map[string]any) {
 	for i, j := 0, len(rows)-1; i < j; i, j = i+1, j-1 {
 		rows[i], rows[j] = rows[j], rows[i]
 	}
+}
+
+// sortColumnNullable says whether the column of a cursor sort can hold NULL. A
+// Model says it by the type of the Go field; otherwise the database catalog is
+// read once and kept for the life of the panel. A catalog that cannot be read
+// (or has no such column) says nullable, which only costs the index, and that
+// answer is kept too.
+func (p *Panel) sortColumnNullable(ctx context.Context, conn *db.DB, res *Resource, col string) bool {
+	if res.Model != nil && res.Model.hasColumn(col) {
+		return res.Model.nullable(col)
+	}
+	key := res.Table + "\x00" + col
+	if v, ok := p.nullableColumns.Load(key); ok {
+		return v.(bool)
+	}
+	var q string
+	switch p.Dialect.Normalized() {
+	case DialectSQLite:
+		q = `SELECT CASE WHEN "notnull" = 0 THEN 1 ELSE 0 END FROM pragma_table_info($1) WHERE name = $2`
+	case DialectMySQL:
+		q = `SELECT CASE WHEN is_nullable = 'YES' THEN 1 ELSE 0 END FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = $1 AND column_name = $2`
+	default:
+		q = `SELECT CASE WHEN is_nullable = 'YES' THEN 1 ELSE 0 END FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2`
+	}
+	q, args := p.Dialect.RewriteSQLWithArgs(q, res.Table, col)
+	var nullable int
+	if err := conn.QueryRowContext(ctx, q, args...).Scan(&nullable); err != nil {
+		// No row, or no catalog to read: nullable, and kept, so the catalog is not asked again.
+		p.nullableColumns.Store(key, true)
+		return true
+	}
+	p.nullableColumns.Store(key, nullable != 0)
+	return nullable != 0
 }

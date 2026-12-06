@@ -54,6 +54,14 @@ type ImportCSV struct {
 	Recipient      string
 	Owner          string
 	DispatchEvents bool
+	// Hidden and NotEditable are the fields that VisibleFor hides from, and
+	// EditableFor does not let, the user who started the import: a job has no
+	// user, so the request says them.
+	Hidden      []string
+	NotEditable []string
+	// FKGates say which rows of the targets of its belongs_to fields the user
+	// who started the import may point to: a job has no user to ask.
+	FKGates []queuedGate
 }
 
 // JobName keeps the name of the job stable when the type moves.
@@ -83,7 +91,13 @@ func (j ImportCSV) Handle(ctx context.Context) error {
 	if tenant != nil {
 		ctx = withQueuedTenant(ctx, j.TenantColumn, tenant)
 	}
+	res = res.withFieldNames(j.Hidden, j.NotEditable)
 
+	fkGates, err := decodeGates(j.FKGates)
+	if err != nil {
+		_ = notifyQueuedFailure(ctx, "CSV Import Failed", err.Error(), j.Recipient)
+		return handleFailed(queue.Fail(err))
+	}
 	conn := db.From(ctx)
 	data, err := storage.Get(ctx, j.Path)
 	if err != nil {
@@ -107,6 +121,7 @@ func (j ImportCSV) Handle(ctx context.Context) error {
 		dispatchEvents: j.DispatchEvents,
 		stored:         true,
 		values:         ctx,
+		fkGates:        fkGates,
 	})
 	if err != nil {
 		return handleFailed(err)
@@ -132,6 +147,50 @@ type ExportCSV struct {
 	TenantKind   string
 	Recipient    string
 	Filename     string
+	// HasScope says that the Resource has a Scope. A job has no user, so the
+	// SQL of the Scope and its arguments are made when the export is asked
+	// for. ScopeDeny says that no row may be read.
+	HasScope  bool
+	ScopeDeny bool
+	ScopeSQL  string
+	ScopeArgs []taggedArg
+	// Hidden names the columns that VisibleFor hid from the user who asked.
+	Hidden []string
+	// Gates say which rows of the target tables of its relation columns the
+	// user who asked may read: the job shows no other label.
+	Gates []queuedGate
+}
+
+// queuedGate is a labelGate in a queue payload.
+type queuedGate struct {
+	Table string
+	FKCol string
+	SQL   string
+	Args  []taggedArg
+}
+
+func encodeGates(gates []labelGate) ([]queuedGate, error) {
+	out := make([]queuedGate, len(gates))
+	for i, g := range gates {
+		args, err := encodeScopeArgs(g.Args)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = queuedGate{Table: g.Table, FKCol: g.FKCol, SQL: g.SQL, Args: args}
+	}
+	return out, nil
+}
+
+func decodeGates(in []queuedGate) ([]labelGate, error) {
+	out := make([]labelGate, len(in))
+	for i, g := range in {
+		args, err := decodeScopeArgs(g.Args)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = labelGate{Table: g.Table, FKCol: g.FKCol, SQL: g.SQL, Args: args}
+	}
+	return out, nil
 }
 
 // JobName keeps the name of the job stable when the type moves.
@@ -159,8 +218,23 @@ func (j ExportCSV) Handle(ctx context.Context) error {
 	if tenant != nil {
 		ctx = withQueuedTenant(ctx, j.TenantColumn, tenant)
 	}
+	var scope *exportScope
+	if j.HasScope {
+		scope = &exportScope{deny: j.ScopeDeny, sql: j.ScopeSQL, dialect: p.Dialect}
+		if scope.args, err = decodeScopeArgs(j.ScopeArgs); err != nil {
+			_ = notifyQueuedFailure(ctx, "CSV Export Failed", err.Error(), j.Recipient)
+			return handleFailed(queue.Fail(err))
+		}
+	}
+	gates, err := decodeGates(j.Gates)
+	if err != nil {
+		_ = notifyQueuedFailure(ctx, "CSV Export Failed", err.Error(), j.Recipient)
+		return handleFailed(queue.Fail(err))
+	}
 	err = p.runAsyncExport(ctx, asyncExportJob{
-		res:       res,
+		scope:     scope,
+		gates:     gates,
+		res:       res.withoutNames(j.Hidden),
 		query:     j.Query,
 		search:    j.Search,
 		tenantCol: j.TenantColumn,
@@ -313,6 +387,13 @@ func (p *Panel) queueImportCSV(r *web.Request, res *Resource, csvText string, ma
 		Recipient:      p.notificationRecipient(r),
 		Owner:          p.requestOwner(r),
 		DispatchEvents: res.ImportDispatchesEvents,
+		Hidden:         p.hiddenNames(r, res.Slug),
+		NotEditable:    p.notEditableNames(r, res.Slug),
+	}
+	var err error
+	if job.FKGates, err = encodeGates(p.importGatesOf(r, res)); err != nil {
+		_ = storage.Delete(r, path)
+		return err
 	}
 	if hasTenant {
 		job.TenantColumn, job.TenantValue, job.TenantKind = tenantCol, tenantText, tenantKind
@@ -326,7 +407,18 @@ func (p *Panel) queueImportCSV(r *web.Request, res *Resource, csvText string, ma
 
 // queueExportCSV writes the sidecar that says who may download the file, then
 // queues the job. The sidecar comes first, so a file is never served unowned.
-func (p *Panel) queueExportCSV(r *web.Request, res *Resource, query url.Values, tenantCol string, tenantVal any, owner exportOwnerRecord, filename string) error {
+func (p *Panel) queueExportCSV(r *web.Request, res *Resource, query url.Values, tenantCol string, tenantVal any, scope *exportScope, gates []labelGate, owner exportOwnerRecord, filename string) error {
+	var scopeArgs []taggedArg
+	if scope != nil {
+		var err error
+		if scopeArgs, err = encodeScopeArgs(scope.args); err != nil {
+			return err
+		}
+	}
+	queuedGates, err := encodeGates(gates)
+	if err != nil {
+		return err
+	}
 	var tenantText, tenantKind string
 	if owner.HasTenant {
 		var err error
@@ -344,6 +436,11 @@ func (p *Panel) queueExportCSV(r *web.Request, res *Resource, query url.Values, 
 		Search:    strings.TrimSpace(query.Get("search")),
 		Recipient: p.notificationRecipient(r),
 		Filename:  filename,
+		Hidden:    p.hiddenNames(r, res.Slug),
+		Gates:     queuedGates,
+	}
+	if scope != nil {
+		job.HasScope, job.ScopeDeny, job.ScopeSQL, job.ScopeArgs = true, scope.deny, scope.sql, scopeArgs
 	}
 	if owner.HasTenant {
 		job.TenantColumn, job.TenantValue, job.TenantKind = tenantCol, tenantText, tenantKind
@@ -474,10 +571,27 @@ type queuedTenantKey struct{}
 type queuedTenant struct {
 	column string
 	value  any
+	// all says that the request could read every tenant (AllTenants).
+	all bool
 }
 
 // withQueuedTenant is the tenant of a job as a request would have it: the
 // checks that read the tenant from the context (unique fields, for one) see it.
 func withQueuedTenant(ctx context.Context, column string, value any) context.Context {
-	return context.WithValue(ctx, queuedTenantKey{}, queuedTenant{column, value})
+	return context.WithValue(ctx, queuedTenantKey{}, queuedTenant{column: column, value: value})
+}
+
+// withRequestTenant is ctx with the tenant that the request resolved, for work
+// that leaves the request (a transaction, a background run): a context that is
+// not the request cannot ask the resolver, so the answer travels in it.
+func (p *Panel) withRequestTenant(ctx context.Context, r *web.Request) context.Context {
+	switch col, val, mode := p.tenantState(r, nil); mode {
+	case tenantOn:
+		return context.WithValue(ctx, queuedTenantKey{}, queuedTenant{column: col, value: val})
+	case tenantOff:
+		if p.TenantColumn != "" {
+			return context.WithValue(ctx, queuedTenantKey{}, queuedTenant{column: p.TenantColumn, all: true})
+		}
+	}
+	return ctx
 }

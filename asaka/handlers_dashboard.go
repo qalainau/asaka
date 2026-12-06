@@ -66,15 +66,16 @@ func (p *Panel) handleGlobalSearch(r *web.Request) *web.Response {
 			if !res.Policy.AllowsView(r) {
 				continue
 			}
+			res = p.requestResource(r, res)
 
 			joins, joinMap := res.relationJoins()
-			joinSQL := buildJoinSQL(joins)
+			joinSQL, joinArgs := p.joinSQLFor(r, res, joins)
 
-			selectCols := res.selectColumnsAliased(joins)
+			selectCols := res.selectColumnsForPolicy(joins)
 			var rows []map[string]any
 			engineAnswered := false
 			if res.GlobalSearch == SearchEngine {
-				found, err := p.searchWithEngine(qctx, r, conn, res, q, joinSQL, selectCols)
+				found, err := p.searchWithEngine(qctx, r, conn, res, q, joinSQL, joinArgs, selectCols)
 				if err != nil {
 					p.logEngineFailure(r, res, err)
 				} else {
@@ -83,12 +84,13 @@ func (p *Panel) handleGlobalSearch(r *web.Request) *web.Response {
 			}
 			if !engineAnswered {
 				var searchCols []string
+				patternIdx := len(joinArgs) + 1
 				for _, c := range res.Columns {
 					if c.Searchable {
 						if rj, ok := joinMap[c.Name]; ok {
-							searchCols = append(searchCols, fmt.Sprintf(`CAST(%s."%s" AS TEXT) ILIKE $1`, rj.alias, rj.labelCol))
+							searchCols = append(searchCols, fmt.Sprintf(`CAST(%s."%s" AS TEXT) ILIKE $%d`, rj.alias, rj.labelCol, patternIdx))
 						} else {
-							searchCols = append(searchCols, fmt.Sprintf(`CAST(base."%s" AS TEXT) ILIKE $1`, c.Name))
+							searchCols = append(searchCols, fmt.Sprintf(`CAST(base."%s" AS TEXT) ILIKE $%d`, c.Name, patternIdx))
 						}
 					}
 				}
@@ -97,11 +99,11 @@ func (p *Panel) handleGlobalSearch(r *web.Request) *web.Response {
 				}
 
 				whereParts := []string{"(" + strings.Join(searchCols, " OR ") + ")"}
-				args := []any{pattern}
+				args := append(append([]any{}, joinArgs...), pattern)
 				if res.SoftDeletes {
 					whereParts = append(whereParts, `base."deleted_at" IS NULL`)
 				}
-				whereParts, args, _ = p.appendTenantWhere(r, res, "base", whereParts, args, 2)
+				whereParts, args, _ = p.appendReadWhere(r, res, "base", whereParts, args, len(args)+1)
 
 				querySQL, args := p.Dialect.RewriteSQLWithArgs(fmt.Sprintf(
 					`SELECT %s FROM "%s" AS base%s WHERE %s ORDER BY base."id" DESC LIMIT 5`,
@@ -112,6 +114,15 @@ func (p *Panel) handleGlobalSearch(r *web.Request) *web.Response {
 				if err != nil {
 					continue
 				}
+			}
+			if res.Policy.CanViewRecord != nil {
+				visible := rows[:0]
+				for _, row := range rows {
+					if res.Policy.AllowsViewRecord(r, row) {
+						visible = append(visible, row)
+					}
+				}
+				rows = visible
 			}
 			if len(rows) == 0 {
 				continue

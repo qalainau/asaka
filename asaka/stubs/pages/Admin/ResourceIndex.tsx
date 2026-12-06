@@ -37,6 +37,7 @@ import QueryBuilderBar, { QueryBuilderTrigger, type QueryConstraint } from '@/co
 import SchemaRenderer, {
     collectFieldsFromSchema,
     parseRepeaterItems,
+    ScreenContext,
     type SchemaField,
     type SchemaNode,
 } from '@/components/SchemaRenderer';
@@ -952,7 +953,15 @@ export default function ResourceIndex({
         const url = editingId ? `${baseUrl}/${editingId}` : baseUrl;
         const method = editingId ? 'put' : 'post';
 
-        router[method](url, formValues as Record<string, never>, {
+        // The fields that the user may not edit are shown, never sent: a save cannot change them.
+        const readOnly = new Set(
+            [...collectFieldsFromSchema(schema.form_schema), ...(schema.fields ?? [])]
+                .filter((f) => f.not_editable)
+                .map((f) => f.name),
+        );
+        const payload = Object.fromEntries(Object.entries(formValues).filter(([name]) => !readOnly.has(name)));
+
+        router[method](url, payload as Record<string, never>, {
             preserveScroll: true,
             onSuccess: () => {
                 setDrawerOpen(false);
@@ -3045,6 +3054,7 @@ export default function ResourceIndex({
                         )}
 
                         {activeTab === 'details' ? (
+                            <ScreenContext.Provider value={editingId ? 'edit' : 'create'}>
                             <form onSubmit={handleSave} className="flex flex-1 flex-col overflow-y-auto p-6">
                                 {formErrors._form && (
                                     <div
@@ -3178,6 +3188,7 @@ export default function ResourceIndex({
                                     </button>
                                 </div>
                             </form>
+                            </ScreenContext.Provider>
                         ) : (
                             (() => {
                                 const rel = (schema.relations ?? []).find((r) => r.slug === activeTab);

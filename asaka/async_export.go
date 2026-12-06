@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -114,6 +115,10 @@ type asyncExportJob struct {
 	// stored keeps the CSV in the application's storage disk, for a Panel
 	// with WithQueuedCSV, instead of storageDir.
 	stored bool
+	// scope is the Scope of the Resource for the user who asked; nil when it has none.
+	scope *exportScope
+	// gates say which rows of the target tables the user who asked may read, so the job shows no other label.
+	gates []labelGate
 }
 
 func (p *Panel) handleAsyncExportCSV(r *web.Request, res *Resource) *web.Response {
@@ -122,6 +127,10 @@ func (p *Panel) handleAsyncExportCSV(r *web.Request, res *Resource) *web.Respons
 	}
 
 	filename, err := p.queueAsyncExport(r, res, db.From(r))
+	if errors.Is(err, errScopeArgType) {
+		slog.ErrorContext(r, "asaka: the export was refused", "resource", res.Slug, "error", err)
+		return web.JSON(map[string]any{"error": "This export cannot be queued: the Scope of this Resource has an argument that a queue cannot carry. See the log."}).WithStatus(http.StatusUnprocessableEntity)
+	}
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -143,7 +152,12 @@ func (p *Panel) queueAsyncExport(r *web.Request, res *Resource, conn *db.DB) (st
 	}
 
 	tenantCol, tenantVal, hasTenant := p.tenantScope(r, res)
+	scope, err := p.exportScopeOf(r, res)
+	if err != nil {
+		return "", err
+	}
 	filename := generateExportFilename(res.Slug, time.Now())
+	gates := p.labelGatesOf(r, res)
 
 	// The sidecar must exist before the CSV can, so a download is never served unowned.
 	owner := exportOwnerRecord{Owner: p.requestOwner(r), HasTenant: hasTenant}
@@ -151,7 +165,7 @@ func (p *Panel) queueAsyncExport(r *web.Request, res *Resource, conn *db.DB) (st
 		owner.Tenant = fmt.Sprintf("%v", tenantVal)
 	}
 	if p.queuedCSV {
-		return filename, p.queueExportCSV(r, res, queryCopy, tenantCol, tenantVal, owner, filename)
+		return filename, p.queueExportCSV(r, res, queryCopy, tenantCol, tenantVal, scope, gates, owner, filename)
 	}
 	if err := writeExportOwner(exportStorageDir(), filename, owner); err != nil {
 		return "", err
@@ -168,6 +182,8 @@ func (p *Panel) queueAsyncExport(r *web.Request, res *Resource, conn *db.DB) (st
 		conn:       conn,
 		filename:   filename,
 		storageDir: exportStorageDir(),
+		scope:      scope,
+		gates:      gates,
 	}
 
 	run := func(bgCtx context.Context) {
@@ -234,20 +250,29 @@ func (p *Panel) runAsyncExport(ctx context.Context, job asyncExportJob) error {
 
 func buildAsyncExportQuery(res *Resource, job asyncExportJob) (string, []any) {
 	joins, joinMap := res.relationJoins()
-	joinSQL := buildJoinSQL(joins)
+	var dialect Dialect
+	if job.conn != nil {
+		dialect = dialectOf(job.conn)
+	}
+	joinSQL, args := buildJoinSQL(dialect, joins, job.gates)
 	selectCols := res.selectColumnsAliased(joins)
 
 	whereParts := []string{"1=1"}
-	args := []any{}
-	argIdx := 1
+	argIdx := len(args) + 1
 
 	if job.hasTenant && job.tenantCol != "" {
 		whereParts = append(whereParts, fmt.Sprintf(`base.%s = $%d`, quoteIdent(job.tenantCol), argIdx))
 		args = append(args, job.tenantVal)
 		argIdx++
 	}
+	if job.scope != nil {
+		cond, scopeArgs := job.scope.condition("base", argIdx)
+		whereParts = append(whereParts, cond)
+		args = append(args, scopeArgs...)
+		argIdx += len(scopeArgs)
+	}
 
-	_, whereParts, args, argIdx = buildFilterWhere(res, job.query, whereParts, args, argIdx)
+	_, whereParts, args, argIdx = buildFilterWhereFor(dialect, res, job.query, whereParts, args, argIdx)
 
 	if job.search != "" {
 		var searchCols []string

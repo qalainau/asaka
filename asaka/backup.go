@@ -38,6 +38,12 @@ type backupTable struct {
 	table     string
 	tenantCol string
 	tenantVal any
+	// scopeCond is the Scope of the Resource of the table, as a condition in
+	// Asaka's $n form (after the tenant's $1), with its arguments.
+	scopeCond string
+	scopeArgs []any
+	// hidden are the columns that VisibleFor hides from the user of the request.
+	hidden map[string]bool
 }
 
 type backupPlan struct {
@@ -92,19 +98,52 @@ func (p *Panel) planBackup(r *web.Request) (*backupPlan, *web.Response) {
 		}
 		seen[res.Table] = true
 
-		if p.TenantColumn == "" {
-			plan.tables = append(plan.tables, backupTable{table: res.Table})
-			continue
+		// Every Resource on the table has a say: all must let the user view it,
+		// their Scopes are ANDed and the columns that any hides are left out.
+		all := p.resourcesForTable(res.Table, "")
+		allowed := true
+		for _, o := range all {
+			if !o.Policy.AllowsView(r) {
+				allowed = false
+			}
 		}
-		if res.SkipTenant {
+		if !allowed {
 			plan.excluded = append(plan.excluded, res.Table)
 			continue
 		}
-		col, val, ok := p.tenantScope(r, res)
-		if !ok {
-			return nil, web.Abort(http.StatusForbidden)
+
+		t := backupTable{table: res.Table, hidden: map[string]bool{}}
+		if p.TenantColumn != "" {
+			if res.SkipTenant {
+				plan.excluded = append(plan.excluded, res.Table)
+				continue
+			}
+			// A user of every tenant (AllTenants) is not scoped; one whose tenant cannot be told gets nothing.
+			col, val, mode := p.tenantState(r, res)
+			if mode == tenantUnresolved {
+				return nil, web.Abort(http.StatusForbidden)
+			}
+			if mode == tenantOn {
+				t.tenantCol, t.tenantVal = col, val
+			}
 		}
-		plan.tables = append(plan.tables, backupTable{table: res.Table, tenantCol: col, tenantVal: val})
+		next := 1
+		if t.tenantCol != "" {
+			next = 2
+		}
+		var conds []string
+		for _, o := range all {
+			for name := range collectRules(r, o.Columns, o.EffectiveFields(), o.InfolistSchema).hidden {
+				t.hidden[name] = true
+			}
+			if rs := p.readScopeOf(r, o); rs != nil {
+				var whereParts []string
+				whereParts, t.scopeArgs, next = appendScopeCond(r, rs, o, "", conds, t.scopeArgs, next)
+				conds = whereParts
+			}
+		}
+		t.scopeCond = strings.Join(conds, " AND ")
+		plan.tables = append(plan.tables, t)
 	}
 	return plan, nil
 }
@@ -180,7 +219,17 @@ func dumpBackupTable(ctx context.Context, tx *sql.Tx, d Dialect, put func(string
 	if t.tenantCol != "" {
 		args = append(args, t.tenantVal)
 	}
-	rows, err := tx.QueryContext(ctx, backupSelectSQL(d, t.table, t.tenantCol), args...)
+	query := backupSelectSQL(d, t.table, t.tenantCol)
+	if t.scopeCond != "" {
+		// Only the rows that the Scope lets the user read are dumped.
+		args = append(args, t.scopeArgs...)
+		pg := "SELECT * FROM " + quoteIdent(t.table) + " WHERE "
+		if t.tenantCol != "" {
+			pg += quoteIdent(t.tenantCol) + " = $1 AND "
+		}
+		query, args = d.RewriteSQLWithArgs(pg+t.scopeCond, args...)
+	}
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return 0, err
 	}
@@ -195,10 +244,15 @@ func dumpBackupTable(ctx context.Context, tx *sql.Tx, d Dialect, put func(string
 		return 0, err
 	}
 	binary := make([]bool, len(cols))
-	quoted := make([]string, len(cols))
+	var kept []int
+	var quoted []string
 	for i, c := range cols {
 		binary[i] = isBinaryColumnType(types[i].DatabaseTypeName())
-		quoted[i] = d.QuoteIdent(c)
+		if t.hidden[c] {
+			continue
+		}
+		kept = append(kept, i)
+		quoted = append(quoted, d.QuoteIdent(c))
 	}
 	prefix := fmt.Sprintf("INSERT INTO %s (%s) VALUES (", d.QuoteIdent(t.table), strings.Join(quoted, ", "))
 
@@ -207,15 +261,15 @@ func dumpBackupTable(ctx context.Context, tx *sql.Tx, d Dialect, put func(string
 	for i := range vals {
 		ptrs[i] = &vals[i]
 	}
-	lit := make([]string, len(cols))
+	lit := make([]string, len(kept))
 
 	var n int64
 	for rows.Next() {
 		if err := rows.Scan(ptrs...); err != nil {
 			return n, err
 		}
-		for i, v := range vals {
-			lit[i] = formatSQLLiteral(d, v, binary[i])
+		for j, i := range kept {
+			lit[j] = formatSQLLiteral(d, vals[i], binary[i])
 		}
 		if err := put(prefix + strings.Join(lit, ", ") + ");\n"); err != nil {
 			return n, err

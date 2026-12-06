@@ -305,11 +305,12 @@ func (p *Panel) bulkEntries(r *web.Request, res *Resource, action *Action, b bul
 // filters, the tab and the search. Whatever else q holds is not read.
 func (p *Panel) matchingKeys(r *web.Request, res *Resource, q url.Values, max int) ([]any, error) {
 	joins, joinMap := res.relationJoins()
-	lf := p.buildListFilter(r, res, q, joinMap)
-	joinSQL := ""
-	if lf.search != "" {
-		joinSQL = buildJoinSQL(joins)
+	var joinSQL string
+	var joinArgs []any
+	if strings.TrimSpace(q.Get("search")) != "" {
+		joinSQL, joinArgs = p.joinSQLFor(r, res, joins)
 	}
+	lf := p.buildListFilter(r, res, q, joinMap, joinArgs)
 	args := append(append([]any{}, lf.args...), max)
 	sqlStr, args := p.Dialect.RewriteSQLWithArgs(
 		fmt.Sprintf(`SELECT base."id" FROM "%s" AS base%s WHERE %s ORDER BY base."id" LIMIT $%d`, res.Table, joinSQL, strings.Join(lf.whereParts, " AND "), lf.argIdx),
@@ -345,9 +346,11 @@ func (p *Panel) matchingKeys(r *web.Request, res *Resource, q url.Values, max in
 // tenant, deleted, never existed), so the answer says nothing about it.
 func (p *Panel) loadBulkRecords(r *web.Request, res *Resource, entries []*bulkEntry, includeTrashed, full bool) error {
 	cols, joinSQL := []string{`base."id"`}, ""
+	var joinArgs []any
 	if full {
 		joins, _ := res.relationJoins()
-		cols, joinSQL = res.selectColumnsForPolicy(joins), buildJoinSQL(joins)
+		cols = res.selectColumnsForPolicy(joins)
+		joinSQL, joinArgs = p.joinSQLFor(r, res, joins)
 	}
 	reads := res.SoftDeletes && includeTrashed
 	if reads {
@@ -364,16 +367,16 @@ func (p *Panel) loadBulkRecords(r *web.Request, res *Resource, entries []*bulkEn
 	for start := 0; start < len(live); start += bulkChunk {
 		chunk := live[start:min(start+bulkChunk, len(live))]
 		ph := make([]string, len(chunk))
-		args := make([]any, len(chunk))
+		args := append([]any{}, joinArgs...)
 		for i, e := range chunk {
-			ph[i] = fmt.Sprintf("$%d", i+1)
-			args[i] = sqlKey(e.key)
+			ph[i] = fmt.Sprintf("$%d", len(joinArgs)+i+1)
+			args = append(args, sqlKey(e.key))
 		}
 		whereParts := []string{fmt.Sprintf(`base."id" IN (%s)`, strings.Join(ph, ", "))}
 		if res.SoftDeletes && !includeTrashed {
 			whereParts = append(whereParts, `base."deleted_at" IS NULL`)
 		}
-		whereParts, args, _ = p.appendTenantWhere(r, res, "base", whereParts, args, len(args)+1)
+		whereParts, args, _ = p.appendReadWhere(r, res, "base", whereParts, args, len(args)+1)
 		q, qArgs := p.Dialect.RewriteSQLWithArgs(
 			fmt.Sprintf(`SELECT %s FROM "%s" AS base%s WHERE %s`, strings.Join(cols, ", "), res.Table, joinSQL, strings.Join(whereParts, " AND ")),
 			args...,
@@ -784,7 +787,7 @@ func (p *Panel) deleteRows(r *web.Request, res *Resource, keys []any) error {
 				args[i] = sqlKey(key)
 			}
 			whereParts := []string{fmt.Sprintf(`"id" IN (%s)`, strings.Join(ph, ", "))}
-			whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, len(args)+1)
+			whereParts, args, _ = p.appendReadWhere(r, res, "", whereParts, args, len(args)+1)
 			var sqlStr string
 			if res.SoftDeletes {
 				args = append(args, now)
@@ -834,7 +837,7 @@ func (p *Panel) runBulkAction(r *web.Request, res *Resource, action *Action, ent
 	run := &bulkRun{p: p, r: r, res: res, label: action.Label, kind: "action", entries: entries, allOrNothing: action.Each == nil, requestID: body.RequestID}
 	_, _, scoped := p.tenantScope(r, res)
 	perRecord := res.Policy.CanUpdateRecord != nil || action.Authorize != nil || action.Each != nil
-	if perRecord || scoped {
+	if perRecord || scoped || p.readScopeOf(r, res) != nil {
 		if err := p.loadBulkRecords(r, res, entries, false, perRecord); err != nil {
 			return web.Fail(err)
 		}

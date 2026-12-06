@@ -59,6 +59,8 @@ type asyncImportJob struct {
 	// values carries the application and other values of the request that
 	// queued the import, for the model events of a Resource with a Model.
 	values context.Context
+	// fkGates are the conditions of the targets of the belongs_to fields, made by the request.
+	fkGates []labelGate
 }
 
 func generateImportErrorFilename(slug string, now time.Time) string {
@@ -125,6 +127,9 @@ func parseMappedCSVWithHeaders(res *Resource, reader io.Reader, mapping map[stri
 
 	if len(colIndexToField) == 0 {
 		return cleanHeaders, nil, fmt.Errorf("no CSV headers matched resource fields")
+	}
+	if err := notEditableMapped(fields, colIndexToField); err != nil {
+		return cleanHeaders, nil, err
 	}
 
 	var rows []mappedCSVRow
@@ -310,7 +315,8 @@ func (p *Panel) handleAsyncImportCSV(r *web.Request, res *Resource) *web.Respons
 		conn:           db.From(r),
 		storageDir:     exportStorageDir(),
 		dispatchEvents: res.ImportDispatchesEvents,
-		values:         context.WithoutCancel(r.Context()),
+		values:         p.withRequestTenant(context.WithoutCancel(r.Context()), r),
+		fkGates:        p.importGatesOf(r, res),
 	}
 
 	run := func(bgCtx context.Context) {
@@ -343,6 +349,9 @@ func importQueuedResponse() *web.Response {
 func (p *Panel) runAsyncImport(bgCtx context.Context, job asyncImportJob) error {
 	if bgCtx == nil {
 		bgCtx = context.Background()
+	}
+	if job.hasTenant && job.tenantCol != "" {
+		bgCtx = withQueuedTenant(bgCtx, job.tenantCol, job.tenantVal)
 	}
 
 	notify := func(n *Notification) {
@@ -398,6 +407,7 @@ func (p *Panel) runAsyncImport(bgCtx context.Context, job asyncImportJob) error 
 				_ = tx.Rollback(bgCtx)
 			}
 		}()
+		fkKeys := newJobFKCache(job.fkGates)
 
 		for _, row := range rows {
 			if bgCtx.Err() != nil {
@@ -443,7 +453,7 @@ func (p *Panel) runAsyncImport(bgCtx context.Context, job asyncImportJob) error 
 				continue
 			}
 
-			if uniqueErrs, err := p.checkUniqueFields(bgCtx, sp, job.res, cols, vals, 0); err != nil {
+			if uniqueErrs, err := p.checkUniqueFieldsCached(bgCtx, sp, job.res, cols, vals, 0, fkKeys); err != nil {
 				_ = sp.Rollback(bgCtx)
 				failedRows = append(failedRows, failedImportRow{
 					Line:  row.Line,
@@ -462,19 +472,7 @@ func (p *Panel) runAsyncImport(bgCtx context.Context, job asyncImportJob) error 
 			}
 
 			if job.hasTenant && job.tenantCol != "" {
-				quotedTenant := quoteIdent(job.tenantCol)
-				hasTenantCol := false
-				for _, c := range cols {
-					if c == quotedTenant {
-						hasTenantCol = true
-						break
-					}
-				}
-				if !hasTenantCol {
-					cols = append(cols, quotedTenant)
-					vals = append(vals, job.tenantVal)
-					placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)))
-				}
+				cols, placeholders, vals = pinColumn(quoteIdent(job.tenantCol), job.tenantVal, cols, placeholders, vals)
 			}
 
 			now := time.Now()
@@ -520,6 +518,8 @@ func (p *Panel) runAsyncImport(bgCtx context.Context, job asyncImportJob) error 
 		}
 		committed = true
 	}
+
+	p.recordActivity(job.conn.Context(bgCtx), job.res.Slug, nil, "import_csv", fmt.Sprintf("Imported %d rows (%d skipped)", imported, len(failedRows)))
 
 	errorFile := ""
 	if len(failedRows) > 0 {

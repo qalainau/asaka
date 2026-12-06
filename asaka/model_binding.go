@@ -6,6 +6,7 @@ import (
 	"encoding"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"runtime/debug"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/crypt"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -23,13 +25,15 @@ import (
 // made in the panel run the model's hooks and dispatch its events. Create one
 // with Model and set it as Resource.Model.
 //
-// This file is the only place in the package that imports go.laravel.com/model.
+// This file and model_policy.go (for the Scope of Abilities) are the only
+// places in the package that import go.laravel.com/model.
 type ModelBinding interface {
 	table() string
 	keyColumn() string
 	integerKey() bool
 	hasTimestamps() bool
 	hasColumn(column string) bool
+	nullable(column string) bool
 	modelType() reflect.Type
 	parseKey(raw string) (any, bool)
 	searchKeys(ctx context.Context, terms, tenantColumn string, tenantValue any, tenantScoped bool, limit int) ([]any, error)
@@ -51,6 +55,16 @@ type recordScope struct {
 	tenantValue  any
 	// liveOnly skips soft-deleted rows.
 	liveOnly bool
+	// trashedOnly takes only soft-deleted rows.
+	trashedOnly bool
+	// deny reads no row: the panel scopes by tenant and cannot tell which.
+	deny bool
+	// versionSkip are the columns that the version of a record leaves out: the
+	// ones hidden from the user.
+	versionSkip map[string]bool
+	// read is the Scope of the Resource's ModelPolicy for the request, as a
+	// func(*model.Builder[T]) *model.Builder[T]; nil when there is none.
+	read any
 }
 
 // fieldChange is one column that a write changed, with its value before and after.
@@ -129,6 +143,39 @@ func (b *binding[T]) keyColumn() string       { return b.keyCol }
 func (b *binding[T]) integerKey() bool        { return b.integer }
 func (b *binding[T]) hasTimestamps() bool     { return b.timestamps }
 func (b *binding[T]) hasColumn(c string) bool { _, ok := b.columns[c]; return ok }
+
+// nullable reports whether the field of the column can hold NULL. Only a plain
+// scalar without a Scanner, and time.Time, cannot; anything else may (a pointer,
+// an interface, a slice or map, a Null type, a type that implements sql.Scanner
+// or embeds one, any other struct), and so does a type that is not known.
+func (b *binding[T]) nullable(c string) bool {
+	idx, ok := b.columns[c]
+	if !ok {
+		return false
+	}
+	return typeNullable(reflect.TypeFor[T]().FieldByIndex(idx).Type)
+}
+
+func typeNullable(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Slice, reflect.Map:
+		return true
+	}
+	if strings.HasPrefix(t.Name(), "Null") || t.Implements(scannerType) || reflect.PointerTo(t).Implements(scannerType) {
+		return true
+	}
+	if t == reflect.TypeFor[time.Time]() {
+		return false
+	}
+	switch t.Kind() {
+	case reflect.Bool, reflect.String,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+		return false
+	}
+	return true
+}
 func (b *binding[T]) modelType() reflect.Type { return reflect.TypeFor[T]() }
 
 // parseKey converts the {id} of a URL into the type of the model's key. An
@@ -257,8 +304,17 @@ func (b *binding[T]) query(scope recordScope) *model.Builder[T] {
 	if scope.tenantColumn != "" {
 		q = q.WhereEq(scope.tenantColumn, scope.tenantValue)
 	}
+	if narrow, ok := scope.read.(func(*model.Builder[T]) *model.Builder[T]); ok {
+		q = q.Scope(narrow)
+	}
+	if scope.deny {
+		q = q.WhereRaw("1 = 0")
+	}
 	if scope.liveOnly {
 		q = q.WhereNull("deleted_at")
+	}
+	if scope.trashedOnly {
+		q = q.WhereNotNull("deleted_at")
 	}
 	return q
 }
@@ -467,7 +523,7 @@ func (b *binding[T]) update(ctx context.Context, key any, values map[string]any,
 		if err != nil {
 			return err
 		}
-		if err := guard(ctx, b.versionOf(ctx, &m)); err != nil {
+		if err := guard(ctx, b.versionOf(ctx, &m, scope.versionSkip)); err != nil {
 			return err
 		}
 		return b.write(ctx, &m, vals, audit)
@@ -481,14 +537,16 @@ func (b *binding[T]) findLocked(ctx context.Context, key any, scope recordScope)
 }
 
 // versionOf is the version of a record: a hash of every column of the model.
-func (b *binding[T]) versionOf(ctx context.Context, m *T) string { return hashRow(ctx, b.snapshot(m)) }
+func (b *binding[T]) versionOf(ctx context.Context, m *T, skip map[string]bool) string {
+	return hashRow(ctx, b.snapshot(m), skip)
+}
 
 func (b *binding[T]) version(ctx context.Context, key any, scope recordScope) (string, error) {
 	m, err := b.find(ctx, key, scope)
 	if err != nil {
 		return "", err
 	}
-	return b.versionOf(ctx, &m), nil
+	return b.versionOf(ctx, &m, scope.versionSkip), nil
 }
 
 // write runs model.Update and hands the columns that really changed to audit.
@@ -525,6 +583,9 @@ func (b *binding[T]) delete(ctx context.Context, key any, scope recordScope, sof
 			return err
 		}
 		if soft {
+			if err := callDeleting(ctx, &m); err != nil {
+				return err
+			}
 			vals, err := b.softDeleteValues(true)
 			if err != nil {
 				return err
@@ -555,8 +616,19 @@ func (b *binding[T]) restore(ctx context.Context, key any, scope recordScope, au
 	})
 }
 
+// callDeleting runs the Deleting hook of m before a soft delete, which
+// model.Delete would have run for a hard one. A soft delete is an update, so
+// no Deleted event follows.
+func callDeleting[T any](ctx context.Context, m *T) error {
+	if h, ok := any(m).(model.DeletingHook); ok {
+		return h.Deleting(ctx)
+	}
+	return nil
+}
+
 func (b *binding[T]) forceDelete(ctx context.Context, key any, scope recordScope, audit auditFunc) error {
 	return db.Transaction(ctx, func(ctx context.Context) error {
+		scope.trashedOnly = true
 		m, err := b.find(ctx, key, scope)
 		if err != nil {
 			return err
@@ -591,6 +663,9 @@ func (b *binding[T]) bulkDelete(ctx context.Context, keys []any, scope recordSco
 		}
 		for i := range models {
 			if soft {
+				if err := callDeleting(ctx, &models[i]); err != nil {
+					return err
+				}
 				vals, err := b.softDeleteValues(true)
 				if err != nil {
 					return err
@@ -799,4 +874,71 @@ func fillString(field reflect.Value, s string) error {
 		return fmt.Errorf("%s can't be filled from a string", t)
 	}
 	return nil
+}
+
+// readScope is the Scope of a ModelPolicy for one request: what the panel adds
+// to every query of the Resource's rows.
+type readScope struct {
+	// deny says that no row may be read (a visitor under Abilities, whose
+	// Scope is not called).
+	deny bool
+	// query narrows a model query: a func(*model.Builder[T]) *model.Builder[T]
+	// of the Resource's model, for recordScope.
+	query any
+	// sql is the Scope as a query of the keys, for the paths that run SQL.
+	sql func(ctx context.Context) (string, []any, error)
+}
+
+// newReadScope turns the Scope of Abilities (guests false) or GuestAbilities
+// (guests true) into the function that makes a readScope for a request. A Scope
+// that returns nil or panics narrows to no rows, and is logged.
+func newReadScope[T, U any](guests bool, scope func(context.Context, *U, *model.Builder[T]) *model.Builder[T]) func(context.Context) *readScope {
+	if scope == nil {
+		return nil
+	}
+	none := func(q *model.Builder[T]) *model.Builder[T] { return q.WhereRaw("1 = 0") }
+	return func(ctx context.Context) *readScope {
+		user := scopeUser[U](ctx)
+		if user == nil && !guests {
+			return &readScope{deny: true, query: none}
+		}
+		narrow := func(q *model.Builder[T]) *model.Builder[T] {
+			if out, ok := runScope(ctx, user, scope, q); ok {
+				return out
+			}
+			return none(q)
+		}
+		return &readScope{
+			query: narrow,
+			sql: func(ctx context.Context) (string, []any, error) {
+				return model.Query[T]().Scope(narrow).Select("id").ToSQL(ctx)
+			},
+		}
+	}
+}
+
+// scopeUser is the logged-in user of ctx, or nil for a visitor, a context that
+// has no authentication and a user of another type (auth.User panics for the last two).
+func scopeUser[U any](ctx context.Context) (user *U) {
+	defer func() {
+		if recover() != nil {
+			user = nil
+		}
+	}()
+	return auth.User[U](ctx)
+}
+
+func runScope[T, U any](ctx context.Context, user *U, scope func(context.Context, *U, *model.Builder[T]) *model.Builder[T], q *model.Builder[T]) (out *model.Builder[T], ok bool) {
+	defer func() {
+		if v := recover(); v != nil {
+			slog.ErrorContext(ctx, "asaka: the Scope of a ModelPolicy panicked, so the Resource shows no rows", "model", reflect.TypeFor[T]().String(), "panic", fmt.Sprint(v))
+			out, ok = nil, false
+		}
+	}()
+	out = scope(ctx, user, q)
+	if out == nil {
+		slog.ErrorContext(ctx, "asaka: the Scope of a ModelPolicy returned nil, so the Resource shows no rows", "model", reflect.TypeFor[T]().String())
+		return nil, false
+	}
+	return out, true
 }

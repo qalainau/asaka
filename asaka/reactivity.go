@@ -1,6 +1,7 @@
 package asaka
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -53,6 +54,11 @@ func (p *Panel) handleLiveFormUpdate(r *web.Request, res *Resource) *web.Respons
 		}
 	}
 
+	// A field that the user may not see is no part of the answer, whoever set it.
+	for name := range res.hiddenFields {
+		delete(updates, name)
+		delete(dynamicOptions, name)
+	}
 	return web.JSON(map[string]any{
 		"updates": updates,
 		"options": dynamicOptions,
@@ -100,12 +106,14 @@ func (p *Panel) handleFieldOptions(r *web.Request, res *Resource) *web.Response 
 		args = append(args, "%"+q+"%")
 		argIdx++
 	}
-	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, argIdx)
+	whereParts, args, argIdx = p.appendTenantWhere(r, res, "", whereParts, args, argIdx)
+	whereParts, args, _ = p.appendOptionScope(r, target.RelationTable, "", whereParts, args, argIdx)
 
 	sqlStr := fmt.Sprintf(
-		`SELECT "id", "%s" FROM "%s" WHERE %s ORDER BY "%s" ASC LIMIT 50`,
+		`SELECT "id", "%s" FROM "%s" WHERE %s ORDER BY "%s" ASC, "id" LIMIT 50`,
 		target.RelationLabelCol, target.RelationTable, strings.Join(whereParts, " AND "), target.RelationLabelCol,
 	)
+	sqlStr, args = p.Dialect.RewriteSQLWithArgs(sqlStr, args...)
 	rows, err := conn.QueryContext(r, sqlStr, args...)
 	if err != nil {
 		return web.Fail(err)
@@ -123,12 +131,24 @@ func (p *Panel) handleFieldOptions(r *web.Request, res *Resource) *web.Response 
 	return web.JSON(map[string]any{"options": opts})
 }
 
-// handleCreateOption creates a related record inline from a BelongsToSelect's CreateOptionForm modal.
-func (p *Panel) handleCreateOption(r *web.Request, res *Resource) *web.Response {
-	if !res.Policy.AllowsCreate(r) && !res.Policy.AllowsUpdate(r) {
-		return web.Abort(http.StatusForbidden)
+// createOptionAllowed is whether the screen that asks for a new option may
+// write: the create page needs Create, the edit page Update. A request that
+// names no screen (an older page) needs one of them.
+func createOptionAllowed(r *web.Request, res *Resource, screen string) bool {
+	switch screen {
+	case "create":
+		return res.Policy.AllowsCreate(r)
+	case "edit":
+		return res.Policy.AllowsUpdate(r)
 	}
+	// An older page names no screen: the Create or the Update of the Resource.
+	return res.Policy.AllowsCreate(r) || res.Policy.AllowsUpdate(r)
+}
 
+// handleCreateOption creates a related record inline from a BelongsToSelect's CreateOptionForm modal.
+// The record is created through the Resource of the target table when the
+// panel has one: its policy, hooks, Model and tenant.
+func (p *Panel) handleCreateOption(r *web.Request, res *Resource) *web.Response {
 	fieldName := r.PathValue("field")
 	var target *Field
 	for _, f := range res.EffectiveFields() {
@@ -146,45 +166,112 @@ func (p *Panel) handleCreateOption(r *web.Request, res *Resource) *web.Response 
 	if err != nil {
 		return web.Fail(err)
 	}
+	screen, _ := payload["_screen"].(string)
+	delete(payload, "_screen")
+	if !createOptionAllowed(r, res, screen) {
+		return web.Abort(http.StatusForbidden)
+	}
+	owner := p.resourceForTable(target.RelationTable, "")
+	if owner != nil && !owner.Policy.AllowsCreate(r) {
+		return web.Abort(http.StatusForbidden)
+	}
+	tenantRes := res
+	if owner != nil {
+		tenantRes = owner
+	}
+	if p.tenantUnknown(r, tenantRes) {
+		return web.Abort(http.StatusForbidden)
+	}
 
 	var formFields []Field
 	collectSchemaFields(target.CreateOptionForm, &formFields)
+	if owner != nil {
+		// The rules of the Resource that owns the table: a field it hides from the user is unknown here, and one it does not let the user edit is refused.
+		ownerReq := owner.forRequest(r)
+		if len(ownerReq.hiddenFields) > 0 {
+			visible := formFields[:0]
+			for _, f := range formFields {
+				if !ownerReq.hiddenFields[f.Name] {
+					visible = append(visible, f)
+				}
+			}
+			formFields = visible
+			for name := range ownerReq.hiddenFields {
+				delete(payload, name)
+			}
+		}
+		if resp := refuseNotEditableCreate(ownerReq, payload); resp != nil {
+			return resp
+		}
+	}
+	if owner != nil && owner.Hooks.BeforeCreate != nil {
+		if payload, err = owner.Hooks.BeforeCreate(r, payload); err != nil {
+			return web.Fail(err)
+		}
+	}
 	cleaned, fieldErrs := extractFieldsFromList(formFields, payload)
 	if len(fieldErrs) > 0 {
 		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
 	}
-
-	cols := make([]string, 0, len(formFields)+3)
-	placeholders := make([]string, 0, len(formFields)+3)
-	vals := make([]any, 0, len(formFields)+3)
-	for _, f := range formFields {
-		if f.SkipSave {
-			continue
-		}
-		cols = append(cols, fmt.Sprintf(`"%s"`, f.Name))
-		vals = append(vals, cleaned[f.Name])
-		placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)))
-	}
-
-	if tCol, tVal, ok := p.tenantScope(r, res); ok {
-		cols = append(cols, fmt.Sprintf(`"%s"`, tCol))
-		vals = append(vals, tVal)
-		placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)))
-	}
-
-	now := time.Now()
-	cols = append(cols, `"created_at"`, `"updated_at"`)
-	vals = append(vals, now, now)
-	placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)-1), fmt.Sprintf("$%d", len(vals)))
-
-	conn := db.From(r)
-	sqlStr := fmt.Sprintf(
-		`INSERT INTO "%s" (%s) VALUES (%s) RETURNING "id"`,
-		target.RelationTable, strings.Join(cols, ", "), strings.Join(placeholders, ", "),
-	)
-	var newID int64
-	if err := conn.QueryRowContext(r, sqlStr, vals...).Scan(&newID); err != nil {
+	if errs, err := p.belongsToFieldErrors(r, formFields, cleaned); err != nil {
 		return web.Fail(err)
+	} else if len(errs) > 0 {
+		return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	var newID int64
+	if owner != nil && owner.Model != nil && fieldsAreColumns(owner, formFields) {
+		// The values are those that extractFieldsFromList made: a field that
+		// the form left out takes its default, as it always did.
+		values := make(map[string]any, len(formFields))
+		for _, f := range formFields {
+			if !f.SkipSave {
+				values[f.Name] = cleaned[f.Name]
+			}
+		}
+		if tCol, tVal, ok := p.tenantScope(r, owner); ok {
+			values[tCol] = tVal
+		}
+		p.primeActivity(r)
+		key, fieldErrs, err := owner.Model.create(r, values, func(ctx context.Context, key any) error {
+			p.recordActivityKey(ctx, owner.Slug, key, "created", fmt.Sprintf("Created %s #%v", owner.SingularLabel, key), nil)
+			return nil
+		})
+		if err != nil {
+			return modelFailure(err, true)
+		}
+		if len(fieldErrs) > 0 {
+			return fieldErrorsResponse(fieldErrs, true)
+		}
+		newID = hookID(key)
+	} else {
+		cols := make([]string, 0, len(formFields)+3)
+		placeholders := make([]string, 0, len(formFields)+3)
+		vals := make([]any, 0, len(formFields)+3)
+		for _, f := range formFields {
+			if f.SkipSave {
+				continue
+			}
+			cols = append(cols, fmt.Sprintf(`"%s"`, f.Name))
+			vals = append(vals, cleaned[f.Name])
+			placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)))
+		}
+
+		cols, placeholders, vals = p.pinTenantColumn(r, tenantRes, cols, placeholders, vals)
+
+		now := time.Now()
+		cols = append(cols, `"created_at"`, `"updated_at"`)
+		vals = append(vals, now, now)
+		placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)-1), fmt.Sprintf("$%d", len(vals)))
+
+		sqlStr := fmt.Sprintf(`INSERT INTO "%s" (%s) VALUES (%s)`, target.RelationTable, strings.Join(cols, ", "), strings.Join(placeholders, ", "))
+		var err error
+		if newID, err = insertReturningID(r, db.From(r), p.Dialect, sqlStr, vals...); err != nil {
+			return web.Fail(err)
+		}
+	}
+	if owner != nil && owner.Hooks.AfterCreate != nil {
+		_ = owner.Hooks.AfterCreate(r, newID, payload)
 	}
 
 	label := fmt.Sprintf("#%d", newID)
@@ -198,4 +285,15 @@ func (p *Panel) handleCreateOption(r *web.Request, res *Resource) *web.Response 
 			Label: label,
 		},
 	}).WithStatus(http.StatusCreated)
+}
+
+// fieldsAreColumns reports whether every field that is saved is a column of the
+// Model of res; a form with another field is written by SQL.
+func fieldsAreColumns(res *Resource, fields []Field) bool {
+	for _, f := range fields {
+		if !f.SkipSave && !res.Model.hasColumn(f.Name) {
+			return false
+		}
+	}
+	return true
 }

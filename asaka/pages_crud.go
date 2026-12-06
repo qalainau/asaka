@@ -15,15 +15,15 @@ import (
 func (p *Panel) fetchRecordByID(r *web.Request, res *Resource, id any, includeTrashed bool) (map[string]any, error) {
 	conn := db.From(r)
 	joins, _ := res.relationJoins()
-	joinSQL := buildJoinSQL(joins)
+	joinSQL, args := p.joinSQLFor(r, res, joins)
 	selectCols := res.selectColumnsForPolicy(joins)
 
-	whereParts := []string{`base."id" = $1`}
-	args := []any{sqlKey(id)}
+	whereParts := []string{fmt.Sprintf(`base."id" = $%d`, len(args)+1)}
+	args = append(args, sqlKey(id))
 	if res.SoftDeletes && !includeTrashed {
 		whereParts = append(whereParts, `base."deleted_at" IS NULL`)
 	}
-	whereParts, args, _ = p.appendTenantWhere(r, res, "base", whereParts, args, 2)
+	whereParts, args, _ = p.appendReadWhere(r, res, "base", whereParts, args, len(args)+1)
 
 	q := fmt.Sprintf(
 		`SELECT %s FROM "%s" AS base%s WHERE %s LIMIT 1`,

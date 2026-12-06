@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/model"
 	"go.laravel.com/web"
 )
 
@@ -25,17 +26,43 @@ import (
 //		Create:  policies.CreateOrder,
 //		Update:  policies.UpdateOrder,
 //		Delete:  policies.DeleteOrder,
+//		Scope: func(_ context.Context, user *models.User, q *model.Builder[models.Order]) *model.Builder[models.Order] {
+//			return q.Where("team_id", "=", user.TeamID)
+//		},
 //	}),
 //
 // T is the model of the Resource and U is the type of your user. A field that
 // is nil allows the action, as a nil function of Policy does. Use
 // GuestAbilities for abilities that return an auth.GuestAbility.
+//
+// Scope narrows which rows the user may read at all, the way a policy scope
+// does in Laravel: write it with the same model.Builder methods (Where,
+// WhereIn, ...) that you use in your handlers. The panel adds it to every
+// query that reads or writes the Resource's rows: the list, its counts and
+// summaries, the tabs and the navigation count, the bulk selection ("select
+// all" too), Cmd+K, the CSV and PDF exports (a queued export carries it in its
+// job), the View and Edit pages, the related lists and the parent check of a
+// relation, the options of a select or belongs_to field that points at this
+// Resource's table, the stale-data watch, the backup, and every update,
+// delete, restore, force delete and reorder. A record outside the scope is
+// not found (404) for the user, as a record of another tenant is.
+//
+// A visitor who is not logged in gets no rows from an Abilities Scope, which
+// the panel does not call. Scope returning nil, or panicking, gives no rows too
+// (the panel logs it). The panel does not apply Scope to what only adds rows
+// (creating, importing, "create option") or to the check that a unique value is
+// free: the database enforces that for every row, whoever may see it.
+//
+// A queued CSV export (WithQueuedCSV) carries the SQL of the Scope and its
+// arguments in the job. The arguments have to be integers, floats, strings,
+// bools, time.Time, []byte or nil; a Scope with any other value is not queued.
 type Abilities[T, U any] struct {
 	ViewAny func() auth.Ability[U]
 	View    func(*T) auth.Ability[U]
 	Create  func() auth.Ability[U]
 	Update  func(*T) auth.Ability[U]
 	Delete  func(*T) auth.Ability[U]
+	Scope   func(ctx context.Context, user *U, q *model.Builder[T]) *model.Builder[T]
 }
 
 // GuestAbilities is Abilities for abilities that return an auth.GuestAbility,
@@ -59,6 +86,9 @@ type GuestAbilities[T, U any] struct {
 	Create  func() auth.GuestAbility[U]
 	Update  func(*T) auth.GuestAbility[U]
 	Delete  func(*T) auth.GuestAbility[U]
+	// Scope is the read scope of Abilities (see there). The panel calls it for
+	// a visitor who is not logged in too, with a nil user.
+	Scope func(ctx context.Context, user *U, q *model.Builder[T]) *model.Builder[T]
 }
 
 // ModelAbilities is Abilities or GuestAbilities.
@@ -106,19 +136,22 @@ const (
 type modelPolicyInfo struct {
 	typ     reflect.Type
 	columns []string
+	// scope builds the read scope of the Scope function for the user of ctx;
+	// nil when the abilities have no Scope.
+	scope func(ctx context.Context) *readScope
 }
 
 func policyColumnAlias(i int) string { return fmt.Sprintf("%s%d", policyAlias, i) }
 
 func (a Abilities[T, U]) modelPolicy() Policy {
-	return buildModelPolicy[T, U](a.ViewAny, a.View, a.Create, a.Update, a.Delete)
+	return buildModelPolicy[T, U](a.ViewAny, a.View, a.Create, a.Update, a.Delete, newReadScope(false, a.Scope))
 }
 
 func (a GuestAbilities[T, U]) modelPolicy() Policy {
-	return buildModelPolicy[T, U](a.ViewAny, a.View, a.Create, a.Update, a.Delete)
+	return buildModelPolicy[T, U](a.ViewAny, a.View, a.Create, a.Update, a.Delete, newReadScope(true, a.Scope))
 }
 
-func buildModelPolicy[T, U any, A ~func(context.Context, *U) error](viewAny func() A, view func(*T) A, create func() A, update, del func(*T) A) Policy {
+func buildModelPolicy[T, U any, A ~func(context.Context, *U) error](viewAny func() A, view func(*T) A, create func() A, update, del func(*T) A, scope func(context.Context) *readScope) Policy {
 	b := Model[T]().(*binding[T])
 	cols := make([]string, 0, len(b.columns))
 	for col := range b.columns {
@@ -131,7 +164,7 @@ func buildModelPolicy[T, U any, A ~func(context.Context, *U) error](viewAny func
 		CanViewRecord:   recordCheck[T, U](b, cols, "View", view),
 		CanUpdateRecord: recordCheck[T, U](b, cols, "Update", update),
 		CanDeleteRecord: recordCheck[T, U](b, cols, "Delete", del),
-		model:           &modelPolicyInfo{typ: reflect.TypeFor[T](), columns: cols},
+		model:           &modelPolicyInfo{typ: reflect.TypeFor[T](), columns: cols, scope: scope},
 	}
 }
 
@@ -290,4 +323,28 @@ func (p *Panel) modelPolicyErrors() []error {
 		}
 	}
 	return errs
+}
+
+// Allows turns an auth.Ability of your application into the function that
+// VisibleFor and EditableFor take: the request is allowed when the ability of
+// the logged-in user allows it. Anything but a plain "yes" is a "no" (a denial,
+// an error, a panic, a visitor who is not logged in):
+//
+//	asaka.MoneyColumn("cost", "Cost").VisibleFor(asaka.Allows(policies.SeeCosts)),
+//
+// where SeeCosts is a func() auth.Ability[models.User].
+func Allows[U any](ability func() auth.Ability[U]) func(*web.Request) bool {
+	return func(r *web.Request) bool {
+		allowed, _, _ := abilityAllows[U, auth.Ability[U]](r, "VisibleFor", ability)
+		return allowed
+	}
+}
+
+// AllowsGuest is Allows for an auth.GuestAbility, which also runs for a visitor
+// who is not logged in (with a nil user).
+func AllowsGuest[U any](ability func() auth.GuestAbility[U]) func(*web.Request) bool {
+	return func(r *web.Request) bool {
+		allowed, _, _ := abilityAllows[U, auth.GuestAbility[U]](r, "VisibleFor", ability)
+		return allowed
+	}
 }

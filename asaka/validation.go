@@ -496,10 +496,18 @@ func extractFieldValuesForOp(res *Resource, payload map[string]any, op string) (
 	errs := make(map[string]string)
 
 	for _, f := range fields {
-		if f.SkipSave || (op != "" && f.HiddenOn == op) {
+		// A field that the user may not edit keeps the value it has; a save does not
+		// write it. A create has no value to keep, so it takes the field's default.
+		raw := payload[f.Name]
+		if f.NotEditable {
+			if op != "create" || f.Default == nil || f.SkipSave {
+				continue
+			}
+			raw = f.Default
+		} else if f.SkipSave || (op != "" && f.HiddenOn == op) {
 			continue
 		}
-		val, errMsg := validateFieldValue(f, payload[f.Name])
+		val, errMsg := validateFieldValue(f, raw)
 		if errMsg != "" {
 			errs[f.Name] = errMsg
 			continue
@@ -538,7 +546,12 @@ func (p *Panel) buildCheckUniqueQuery(ctx context.Context, res *Resource, col st
 	if res.SoftDeletes {
 		whereParts = append(whereParts, `"deleted_at" IS NULL`)
 	}
-	whereParts, args, _ = p.appendTenantWhere(ctx, res, "", whereParts, args, argIdx)
+	// A tenant that cannot be told means every row: for a uniqueness check
+	// that is the cautious answer, never 1 = 0.
+	if col, val, mode := p.tenantState(ctx, res); mode == tenantOn {
+		whereParts = append(whereParts, fmt.Sprintf(`%s = $%d`, quoteIdent(col), argIdx))
+		args = append(args, val)
+	}
 
 	q := fmt.Sprintf(`SELECT EXISTS(SELECT 1 FROM %s WHERE %s)`, quoteIdent(res.Table), strings.Join(whereParts, " AND "))
 	return q, args
@@ -558,18 +571,28 @@ func (p *Panel) checkUnique(ctx context.Context, conn *db.DB, res *Resource, col
 }
 
 func (p *Panel) checkUniqueFields(ctx context.Context, conn *db.DB, res *Resource, cols []string, vals []any, excludeID any) (map[string]string, error) {
+	return p.checkUniqueFieldsCached(ctx, conn, res, cols, vals, excludeID, nil)
+}
+
+// checkUniqueFieldsCached is checkUniqueFields with the cache of one import.
+func (p *Panel) checkUniqueFieldsCached(ctx context.Context, conn *db.DB, res *Resource, cols []string, vals []any, excludeID any, cache *fkCache) (map[string]string, error) {
 	fields := res.EffectiveFields()
+	errs, err := p.belongsToErrors(ctx, conn, fields, cols, vals, res.Table, excludeID, cache)
+	if err != nil {
+		return nil, err
+	}
 	fieldByQuotedCol := make(map[string]Field, len(fields))
 	for _, f := range fields {
 		if f.Unique {
 			fieldByQuotedCol[fmt.Sprintf(`"%s"`, f.Name)] = f
 		}
 	}
-	if len(fieldByQuotedCol) == 0 {
+	if len(fieldByQuotedCol) == 0 && len(errs) == 0 {
 		return nil, nil
 	}
-
-	errs := make(map[string]string)
+	if errs == nil {
+		errs = make(map[string]string)
+	}
 	for i, col := range cols {
 		f, ok := fieldByQuotedCol[col]
 		if !ok {
@@ -584,6 +607,130 @@ func (p *Panel) checkUniqueFields(ctx context.Context, conn *db.DB, res *Resourc
 		}
 	}
 	return errs, nil
+}
+
+// belongsToErrors answers the belongs_to fields whose value is not a row that
+// the user may read: one inside the tenant and the Scope of every Resource on the
+// target table. A table that no Resource owns is taken as it is. A key that the
+// save does not change (table and recordID name the record being updated) is
+// not looked at: the record may point to a row that is gone from the user's
+// view. The message is the one of a rule that a row has to exist.
+func (p *Panel) belongsToErrors(ctx context.Context, conn *db.DB, fields []Field, cols []string, vals []any, table string, recordID any, cache *fkCache) (map[string]string, error) {
+	var errs map[string]string
+	for i, col := range cols {
+		for _, f := range fields {
+			if f.RelationTable == "" || fmt.Sprintf(`"%s"`, f.Name) != col || vals[i] == nil || strings.TrimSpace(fmt.Sprint(vals[i])) == "" {
+				continue
+			}
+			all := p.resourcesForTable(f.RelationTable, "")
+			if len(all) == 0 {
+				continue
+			}
+			if table != "" && hasExcludedKey(recordID) {
+				var cur any
+				if err := conn.QueryRowContext(ctx, p.Dialect.RewriteSQL(fmt.Sprintf(`SELECT %s FROM %s WHERE "id" = $1`, quoteIdent(f.Name), quoteIdent(table))), sqlKey(recordID)).Scan(&cur); err == nil && sameKey(cur, vals[i]) {
+					continue
+				}
+			}
+			cacheKey := f.RelationTable + "\x00" + fmt.Sprint(sqlKey(vals[i]))
+			n, cached := int64(0), false
+			if cache != nil {
+				n, cached = cache.found[cacheKey]
+			}
+			if !cached {
+				where := []string{`"id" = $1`}
+				var args []any
+				if cache != nil && cache.gated {
+					g := cache.gates[f.RelationTable]
+					args = append([]any{sqlKey(vals[i])}, g.Args...)
+					if g.SQL != "" {
+						where = append(where, rebaseSQLFor(p.Dialect, g.SQL, 2))
+					}
+				} else {
+					where, args, _ = p.appendTargetScope(ctx, all, "", where, []any{sqlKey(vals[i])}, 2)
+				}
+				q, args := p.Dialect.RewriteSQLWithArgs(fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE %s`, quoteIdent(f.RelationTable), strings.Join(where, " AND ")), args...)
+				if err := conn.QueryRowContext(ctx, q, args...).Scan(&n); err != nil {
+					return nil, err
+				}
+				if cache != nil {
+					cache.found[cacheKey] = n
+				}
+			}
+			if n == 0 {
+				if errs == nil {
+					errs = map[string]string{}
+				}
+				errs[f.Name] = fmt.Sprintf("The selected %s is invalid.", f.Label)
+			}
+		}
+	}
+	return errs, nil
+}
+
+// belongsToFieldErrors is belongsToErrors for the cleaned values of a create
+// of fields (a pivot row, an option form): there is no record yet.
+func (p *Panel) belongsToFieldErrors(ctx context.Context, fields []Field, cleaned map[string]any) (map[string]string, error) {
+	cols := make([]string, 0, len(fields))
+	vals := make([]any, 0, len(fields))
+	for _, f := range fields {
+		if f.SkipSave {
+			continue
+		}
+		cols = append(cols, fmt.Sprintf(`"%s"`, f.Name))
+		vals = append(vals, cleaned[f.Name])
+	}
+	return p.belongsToErrors(ctx, db.From(ctx), fields, cols, vals, "", nil, nil)
+}
+
+// fkCache keeps what belongsToErrors found for a (table, key) while one import
+// runs, so a column of equal keys costs one query.
+type fkCache struct {
+	found map[string]int64
+	// gates, when gated, are the conditions that the key of a table has to meet,
+	// made by the request that started the import: a job has no user to ask.
+	gated bool
+	gates map[string]labelGate
+}
+
+func newFKCache() *fkCache { return &fkCache{found: map[string]int64{}} }
+
+// newJobFKCache is the cache of an import that runs with no user.
+func newJobFKCache(gates []labelGate) *fkCache {
+	c := newFKCache()
+	c.gated, c.gates = true, make(map[string]labelGate, len(gates))
+	for _, g := range gates {
+		c.gates[g.Table] = g
+	}
+	return c
+}
+
+// importGatesOf makes, for the user of ctx, the condition on the target table of every belongs_to field of res.
+func (p *Panel) importGatesOf(ctx context.Context, res *Resource) []labelGate {
+	var gates []labelGate
+	seen := map[string]bool{}
+	for _, f := range res.EffectiveFields() {
+		if f.RelationTable == "" || seen[f.RelationTable] {
+			continue
+		}
+		seen[f.RelationTable] = true
+		if all := p.resourcesForTable(f.RelationTable, ""); len(all) > 0 {
+			where, args, _ := p.appendTargetScope(ctx, all, "", nil, nil, 1)
+			gates = append(gates, labelGate{Table: f.RelationTable, SQL: strings.Join(where, " AND "), Args: args})
+		}
+	}
+	return gates
+}
+
+// sameKey says whether two key values are the same key, whatever the driver gave.
+func sameKey(a, b any) bool {
+	text := func(v any) string {
+		if x, ok := v.([]byte); ok {
+			return string(x)
+		}
+		return fmt.Sprint(v)
+	}
+	return a != nil && b != nil && text(a) == text(b)
 }
 
 func queryRowsAsMaps(ctx context.Context, conn *db.DB, query string, args ...any) ([]map[string]any, error) {

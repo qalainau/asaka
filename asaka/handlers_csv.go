@@ -65,6 +65,7 @@ func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
 	conn := db.From(r)
 	imported := 0
 	skipped := parseSkipped
+	var refused []string // the rows that BeforeCreate refused, with its message
 
 	if len(parsedRows) > 0 {
 		tx, err := conn.Begin(r)
@@ -77,34 +78,29 @@ func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
 				_ = tx.Rollback(r)
 			}
 		}()
+		fkKeys := newFKCache()
 
-		for _, payload := range parsedRows {
+		for n, payload := range parsedRows {
+			if res.Hooks.BeforeCreate != nil {
+				var hookErr error
+				if payload, hookErr = res.Hooks.BeforeCreate(r, payload); hookErr != nil {
+					skipped++
+					refused = append(refused, fmt.Sprintf("row %d: %s", n+1, hookErr.Error()))
+					continue
+				}
+			}
 			cols, placeholders, vals, fieldErrs := extractFieldValues(res, payload)
 			if len(fieldErrs) > 0 {
 				skipped++
 				continue
 			}
 
-			if uniqueErrs, err := p.checkUniqueFields(r, tx, res, cols, vals, 0); err != nil || len(uniqueErrs) > 0 {
+			if uniqueErrs, err := p.checkUniqueFieldsCached(r, tx, res, cols, vals, 0, fkKeys); err != nil || len(uniqueErrs) > 0 {
 				skipped++
 				continue
 			}
 
-			if tCol, tVal, ok := p.tenantScope(r, res); ok {
-				quotedTenant := fmt.Sprintf(`"%s"`, tCol)
-				hasTenantCol := false
-				for _, c := range cols {
-					if c == quotedTenant {
-						hasTenantCol = true
-						break
-					}
-				}
-				if !hasTenantCol {
-					cols = append(cols, quotedTenant)
-					vals = append(vals, tVal)
-					placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)))
-				}
-			}
+			cols, placeholders, vals = p.pinTenantColumn(r, res, cols, placeholders, vals)
 
 			now := time.Now()
 			cols = append(cols, `"created_at"`, `"updated_at"`)
@@ -119,14 +115,17 @@ func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
 			if err != nil {
 				return web.Fail(err)
 			}
-			sqlStr, vals = p.Dialect.RewriteSQLWithArgs(sqlStr, vals...)
-			if _, err := sp.ExecContext(r, sqlStr, vals...); err != nil {
+			insertedID, err := insertReturningID(r, sp, dialectOf(sp), sqlStr, vals...)
+			if err != nil {
 				_ = sp.Rollback(r)
 				skipped++
 				continue
 			}
 			if err := sp.Commit(r); err != nil {
 				return web.Fail(err)
+			}
+			if res.Hooks.AfterCreate != nil {
+				_ = res.Hooks.AfterCreate(r, insertedID, payload)
 			}
 			imported++
 		}
@@ -137,14 +136,20 @@ func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
 		committed = true
 	}
 
-	msg := fmt.Sprintf("Imported %d rows (%d skipped)", imported, skipped)
+	msg := importSummary(imported, skipped, refused)
 	p.recordActivity(r, res.Slug, nil, "import_csv", msg)
 	r.Session().Flash("flash", msg)
 	return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 }
 
 // buildFilterWhere constructs parameterized SQL predicates for select, date_range, number_range, ternary, custom, trashed, and query_builder filters.
-func buildFilterWhere(
+func buildFilterWhere(res *Resource, q url.Values, whereParts []string, args []any, argIdx int) (map[string]string, []string, []any, int) {
+	return buildFilterWhereFor(Dialect(""), res, q, whereParts, args, argIdx)
+}
+
+// buildFilterWhereFor is buildFilterWhere for the quoting of d.
+func buildFilterWhereFor(
+	d Dialect,
 	res *Resource,
 	q url.Values,
 	whereParts []string,
@@ -192,7 +197,7 @@ func buildFilterWhere(
 			if val == "1" || val == "true" {
 				if strings.TrimSpace(f.WhereSQL) != "" {
 					activeFilters[f.Name] = "1"
-					rebased := rebaseSQLPlaceholders(f.WhereSQL, argIdx)
+					rebased := rebaseSQLFor(d, f.WhereSQL, argIdx)
 					whereParts = append(whereParts, "("+rebased+")")
 					args = append(args, f.WhereArgs...)
 					argIdx += len(f.WhereArgs)
@@ -281,6 +286,9 @@ func parseCSVRows(res *Resource, reader io.Reader, maxRows int) ([]map[string]an
 	}
 	if len(colIndexToField) == 0 {
 		return nil, 0, fmt.Errorf("no CSV headers matched resource fields")
+	}
+	if err := notEditableMapped(fields, colIndexToField); err != nil {
+		return nil, 0, err
 	}
 
 	var rows []map[string]any
@@ -398,15 +406,14 @@ func (p *Panel) handleExportCSV(r *web.Request, res *Resource) *web.Response {
 	}
 
 	joins, joinMap := res.relationJoins()
-	joinSQL := buildJoinSQL(joins)
+	joinSQL, args := p.joinSQLFor(r, res, joins)
 	selectCols := res.selectColumnsAliased(joins)
 
 	whereParts := []string{"1=1"}
-	args := []any{}
-	argIdx := 1
+	argIdx := len(args) + 1
 
-	whereParts, args, argIdx = p.appendTenantWhere(r, res, "base", whereParts, args, argIdx)
-	_, whereParts, args, argIdx = buildFilterWhere(res, r.URL.Query(), whereParts, args, argIdx)
+	whereParts, args, argIdx = p.appendReadWhere(r, res, "base", whereParts, args, argIdx)
+	_, whereParts, args, argIdx = buildFilterWhereFor(p.Dialect, res, r.URL.Query(), whereParts, args, argIdx)
 
 	search := strings.TrimSpace(r.URL.Query().Get("search"))
 	if search != "" {
@@ -449,10 +456,6 @@ func (p *Panel) handleExportCSV(r *web.Request, res *Resource) *web.Response {
 		if err != nil {
 			return err
 		}
-		colIdx := make(map[string]int, len(colNames))
-		for i, name := range colNames {
-			colIdx[name] = i
-		}
 
 		// UTF-8 BOM for Excel compatibility
 		if _, err := io.WriteString(out, "\xEF\xBB\xBF"); err != nil {
@@ -476,6 +479,11 @@ func (p *Panel) handleExportCSV(r *web.Request, res *Resource) *web.Response {
 		}
 		line := make([]string, len(res.Columns)+1)
 		rowCount := 0
+
+		colIdx := make(map[string]int, len(colNames))
+		for i, name := range colNames {
+			colIdx[name] = i
+		}
 
 		for sqlRows.Next() {
 			if err := sqlRows.Scan(ptrs...); err != nil {
@@ -557,12 +565,14 @@ func (p *Panel) loadRelationOptions(r *web.Request, conn *db.DB, res *Resource) 
 		if f.RelationTable == "" || f.RelationLabelCol == "" || f.AsyncSearch {
 			continue
 		}
-		whereParts, args, _ := p.appendTenantWhere(r, res, "", nil, nil, 1)
+		whereParts, args, argIdx := p.appendTenantWhere(r, res, "", nil, nil, 1)
+		whereParts, args, _ = p.appendOptionScope(r, f.RelationTable, "", whereParts, args, argIdx)
 		whereClause := ""
 		if len(whereParts) > 0 {
 			whereClause = " WHERE " + strings.Join(whereParts, " AND ")
 		}
-		q := fmt.Sprintf(`SELECT "id", %s FROM %s%s ORDER BY %s ASC LIMIT 500`, quoteIdent(f.RelationLabelCol), quoteIdent(f.RelationTable), whereClause, quoteIdent(f.RelationLabelCol))
+		q := fmt.Sprintf(`SELECT "id", %s FROM %s%s ORDER BY %s ASC, "id" LIMIT 500`, quoteIdent(f.RelationLabelCol), quoteIdent(f.RelationTable), whereClause, quoteIdent(f.RelationLabelCol))
+		q, args = p.Dialect.RewriteSQLWithArgs(q, args...)
 		sqlRows, err := conn.QueryContext(qctx, q, args...)
 		if err != nil {
 			continue
@@ -582,4 +592,17 @@ func (p *Panel) loadRelationOptions(r *web.Request, conn *db.DB, res *Resource) 
 		out[f.Name] = opts
 	}
 	return out
+}
+
+// importSummary is the flash of a synchronous import: the counts, and the
+// message of the first rows that BeforeCreate refused.
+func importSummary(imported, skipped int, refused []string) string {
+	msg := fmt.Sprintf("Imported %d rows (%d skipped)", imported, skipped)
+	if len(refused) > 3 {
+		refused = append(refused[:3:3], fmt.Sprintf("%d more", len(refused)-3))
+	}
+	if len(refused) > 0 {
+		msg += ": " + strings.Join(refused, "; ")
+	}
+	return msg
 }

@@ -240,11 +240,13 @@ func gsSetup(t *testing.T, eng *gsEngine, extra ...*asaka.Resource) *gsEnv {
 	p.WithTenantScope("tenant_id", func(ctx context.Context) (any, bool) {
 		r, ok := ctx.(*web.Request)
 		if !ok {
-			return nil, false
+			return asaka.AllTenants, true
 		}
 		// A string, as the tenant of WithTenancy is: the engine has to be given the column's type.
-		v := r.Header.Get("X-Tenant")
-		return v, v != ""
+		if v := r.Header.Get("X-Tenant"); v != "" {
+			return v, true
+		}
+		return asaka.AllTenants, true
 	})
 	p.Register(append(gsResources(), extra...)...)
 

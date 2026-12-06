@@ -29,7 +29,7 @@ func (p *Panel) resolveTableTabs(r *web.Request, conn *db.DB, res *Resource) []T
 	if res.SoftDeletes {
 		whereParts = append(whereParts, `base."deleted_at" IS NULL`)
 	}
-	whereParts, args, argIdx = p.appendTenantWhere(r, res, "base", whereParts, args, argIdx)
+	whereParts, args, argIdx = p.appendReadWhere(r, res, "base", whereParts, args, argIdx)
 
 	selectExprs := make([]string, len(res.Tabs))
 	for i, tab := range res.Tabs {
@@ -37,8 +37,8 @@ func (p *Panel) resolveTableTabs(r *web.Request, conn *db.DB, res *Resource) []T
 			selectExprs[i] = `COUNT(*)`
 			continue
 		}
-		rebased := rebaseSQLPlaceholders(tab.WhereSQL, argIdx)
-		selectExprs[i] = fmt.Sprintf(`COUNT(*) FILTER (WHERE %s)`, rebased)
+		rebased := rebaseSQLFor(p.Dialect, tab.WhereSQL, argIdx)
+		selectExprs[i] = fmt.Sprintf(`COUNT(CASE WHEN %s THEN 1 END)`, rebased)
 		args = append(args, tab.WhereArgs...)
 		argIdx += len(tab.WhereArgs)
 	}
@@ -47,6 +47,7 @@ func (p *Panel) resolveTableTabs(r *web.Request, conn *db.DB, res *Resource) []T
 		`SELECT %s FROM %s AS base WHERE %s`,
 		strings.Join(selectExprs, ", "), quoteIdent(res.Table), strings.Join(whereParts, " AND "),
 	)
+	q, args = p.Dialect.RewriteSQLWithArgs(q, args...)
 	counts := make([]int64, len(res.Tabs))
 	ptrs := make([]any, len(res.Tabs))
 	for i := range counts {
@@ -63,27 +64,61 @@ func (p *Panel) resolveTableTabs(r *web.Request, conn *db.DB, res *Resource) []T
 	return out
 }
 
-// rebaseSQLPlaceholders shifts $1, $2, ... in a SQL fragment to start at startIdx.
+// rebaseSQLPlaceholders shifts $1, $2, ... in a SQL fragment to start at
+// startIdx. Strings and quoted identifiers are left alone.
 func rebaseSQLPlaceholders(sqlFrag string, startIdx int) string {
+	return rebaseSQL(sqlFrag, startIdx, false)
+}
+
+// rebaseSQLFor is rebaseSQLPlaceholders for the quoting of d: MySQL takes a
+// backslash as the escape of a quote in a string.
+func rebaseSQLFor(d Dialect, sqlFrag string, startIdx int) string {
+	return rebaseSQL(sqlFrag, startIdx, d.Normalized() == DialectMySQL)
+}
+
+func rebaseSQL(sqlFrag string, startIdx int, backslash bool) string {
 	if startIdx <= 1 {
 		return sqlFrag
 	}
 	var b strings.Builder
 	b.Grow(len(sqlFrag) + 8)
 	for i := 0; i < len(sqlFrag); i++ {
-		if sqlFrag[i] == '$' && i+1 < len(sqlFrag) && sqlFrag[i+1] >= '1' && sqlFrag[i+1] <= '9' {
+		ch := sqlFrag[i]
+		switch {
+		case (ch == '\'' || ch == '"' || ch == '`'):
+			end := i + 1
+			for ; end < len(sqlFrag); end++ {
+				if backslash && sqlFrag[end] == '\\' && ch != '`' {
+					end++
+					continue
+				}
+				if sqlFrag[end] == ch {
+					if end+1 < len(sqlFrag) && sqlFrag[end+1] == ch {
+						end++ // a doubled quote is part of the string
+						continue
+					}
+					break
+				}
+			}
+			if end >= len(sqlFrag) {
+				end = len(sqlFrag) - 1
+			}
+			b.WriteString(sqlFrag[i : end+1])
+			i = end
+		case ch == '$' && i+1 < len(sqlFrag) && sqlFrag[i+1] >= '1' && sqlFrag[i+1] <= '9':
 			j := i + 1
 			for j < len(sqlFrag) && sqlFrag[j] >= '0' && sqlFrag[j] <= '9' {
 				j++
 			}
-			n, err := strconv.Atoi(sqlFrag[i+1 : j])
-			if err == nil && n > 0 {
+			if n, err := strconv.Atoi(sqlFrag[i+1 : j]); err == nil && n > 0 {
 				b.WriteString(fmt.Sprintf("$%d", n+startIdx-1))
 				i = j - 1
 				continue
 			}
+			b.WriteByte(ch)
+		default:
+			b.WriteByte(ch)
 		}
-		b.WriteByte(sqlFrag[i])
 	}
 	return b.String()
 }
@@ -101,11 +136,18 @@ func (p *Panel) handleRestore(r *web.Request, res *Resource) *web.Response {
 		return web.Abort(http.StatusNotFound)
 	}
 
+	if res.Policy.CanUpdateRecord != nil {
+		if resp := p.authorizeRecord(r, res, id, res.Policy.AllowsUpdateRecord); resp != nil {
+			return resp
+		}
+	}
+
 	whereParts := []string{`"id" = $2`}
 	args := []any{time.Now(), id}
 	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 3)
 
 	q := fmt.Sprintf(`UPDATE "%s" SET "deleted_at" = NULL, "updated_at" = $1 WHERE %s`, res.Table, strings.Join(whereParts, " AND "))
+	q, args = p.Dialect.RewriteSQLWithArgs(q, args...)
 	if _, err := db.From(r).ExecContext(r, q, args...); err != nil {
 		return web.Fail(err)
 	}
@@ -128,19 +170,42 @@ func (p *Panel) handleForceDelete(r *web.Request, res *Resource) *web.Response {
 		return web.Abort(http.StatusNotFound)
 	}
 
+	// Only a record in the trash, inside the tenant, may be removed; look
+	// before the policy and the hook, so that a refused row runs neither.
+	trashed := []string{`"id" = $1`, `"deleted_at" IS NOT NULL`}
+	targs := []any{id}
+	trashed, targs, _ = p.appendTenantWhere(r, res, "", trashed, targs, 2)
+	tq, targs := p.Dialect.RewriteSQLWithArgs(fmt.Sprintf(`SELECT COUNT(*) FROM "%s" WHERE %s`, res.Table, strings.Join(trashed, " AND ")), targs...)
+	var inTrash int64
+	if err := db.From(r).QueryRowContext(r, tq, targs...).Scan(&inTrash); err != nil {
+		return web.Fail(err)
+	}
+	if inTrash == 0 {
+		return web.Abort(http.StatusNotFound)
+	}
+	if res.Policy.CanDeleteRecord != nil {
+		if resp := p.authorizeRecord(r, res, id, res.Policy.AllowsDeleteRecord); resp != nil {
+			return resp
+		}
+	}
 	if res.Hooks.BeforeDelete != nil {
 		if err := res.Hooks.BeforeDelete(r, id); err != nil {
 			return web.Fail(err)
 		}
 	}
 
-	whereParts := []string{`"id" = $1`}
+	whereParts := []string{`"id" = $1`, `"deleted_at" IS NOT NULL`}
 	args := []any{id}
 	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 2)
 
 	q := fmt.Sprintf(`DELETE FROM "%s" WHERE %s`, res.Table, strings.Join(whereParts, " AND "))
-	if _, err := db.From(r).ExecContext(r, q, args...); err != nil {
+	q, args = p.Dialect.RewriteSQLWithArgs(q, args...)
+	result, err := db.From(r).ExecContext(r, q, args...)
+	if err != nil {
 		return web.Fail(err)
+	}
+	if n, err := result.RowsAffected(); err == nil && n == 0 {
+		return web.Abort(http.StatusNotFound)
 	}
 
 	if res.Hooks.AfterDelete != nil {
@@ -156,6 +221,15 @@ func (p *Panel) handleForceDelete(r *web.Request, res *Resource) *web.Response {
 func (p *Panel) handleReorder(r *web.Request, res *Resource) *web.Response {
 	if res.ReorderColumn == "" || !res.Policy.AllowsUpdate(r) {
 		return web.Abort(http.StatusForbidden)
+	}
+	// The column is a field that the user may not edit (or may not even see): the order is not theirs to change.
+	if res.hiddenFields[res.ReorderColumn] {
+		return web.Abort(http.StatusForbidden)
+	}
+	for _, f := range res.EffectiveFields() {
+		if f.Name == res.ReorderColumn && f.NotEditable {
+			return web.Abort(http.StatusForbidden)
+		}
 	}
 
 	var body struct {
@@ -192,24 +266,28 @@ func (p *Panel) handleReorder(r *web.Request, res *Resource) *web.Response {
 		}
 	}()
 
-	idParts := make([]string, len(body.IDs))
-	ordParts := make([]string, len(body.IDs))
+	// Keys and positions are bound. The ELSE keeps the column's own type for
+	// the CASE, so PostgreSQL does not read the bound positions as text.
+	args := []any{time.Now()}
+	var order strings.Builder
+	inList := make([]string, len(body.IDs))
 	for idx, id := range body.IDs {
-		idParts[idx] = strconv.FormatInt(id, 10)
-		ordParts[idx] = strconv.Itoa(idx + 1)
+		args = append(args, id, int64(idx+1))
+		fmt.Fprintf(&order, " WHEN $%d THEN $%d", len(args)-1, len(args))
 	}
-	idsArray := "{" + strings.Join(idParts, ",") + "}"
-	ordsArray := "{" + strings.Join(ordParts, ",") + "}"
+	for idx, id := range body.IDs {
+		args = append(args, id)
+		inList[idx] = fmt.Sprintf("$%d", len(args))
+	}
+	whereParts := []string{fmt.Sprintf(`"id" IN (%s)`, strings.Join(inList, ", "))}
+	whereParts, args, _ = p.appendReadWhere(r, res, "", whereParts, args, len(args)+1)
 
-	now := time.Now()
-	whereParts := []string{`t."id" = v.id`}
-	args := []any{now, idsArray, ordsArray}
-	whereParts, args, _ = p.appendTenantWhere(r, res, "t", whereParts, args, 4)
-
+	col := quoteIdent(res.ReorderColumn)
 	q := fmt.Sprintf(
-		`UPDATE %s AS t SET %s = v.ord, "updated_at" = $1 FROM (SELECT unnest($2::bigint[]) AS id, unnest($3::int[]) AS ord) AS v WHERE %s`,
-		quoteIdent(res.Table), quoteIdent(res.ReorderColumn), strings.Join(whereParts, " AND "),
+		`UPDATE %s SET %s = CASE "id"%s ELSE %s END, "updated_at" = $1 WHERE %s`,
+		quoteIdent(res.Table), col, order.String(), col, strings.Join(whereParts, " AND "),
 	)
+	q, args = p.Dialect.RewriteSQLWithArgs(q, args...)
 	if _, err := tx.ExecContext(r, q, args...); err != nil {
 		return web.Fail(err)
 	}

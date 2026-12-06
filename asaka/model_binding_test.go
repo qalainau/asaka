@@ -559,6 +559,10 @@ func TestModelDeleteAndBulkDeleteDispatchEvents(t *testing.T) {
 	if len(e.events.snapshot().orderUpdated) != 1 {
 		t.Fatalf("restore events = %+v", e.events.snapshot().orderUpdated)
 	}
+	// A force delete takes only what is in the trash.
+	e.http("1").DeleteJSON(fmt.Sprintf("/admin/mb-orders/_api/force-delete/%d", a.ID)).AssertStatus(http.StatusNotFound)
+	e.http("1").DeleteJSON(fmt.Sprintf("/admin/mb-orders/%d", a.ID)).AssertStatus(http.StatusFound)
+	e.events.reset()
 	e.http("1").DeleteJSON(fmt.Sprintf("/admin/mb-orders/_api/force-delete/%d", a.ID)).AssertStatus(http.StatusFound)
 	if got := e.events.snapshot().orderDeleted; len(got) != 1 || got[0] != a.ID {
 		t.Fatalf("force delete events = %v", got)

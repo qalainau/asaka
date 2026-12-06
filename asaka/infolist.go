@@ -1,5 +1,7 @@
 package asaka
 
+import "go.laravel.com/web"
+
 // InfolistEntry defines a read-only display entry inside a Filament-style Infolist.
 type InfolistEntry struct {
 	Name             string            `json:"name"`
@@ -161,6 +163,16 @@ type InfolistNode struct {
 	Entry       *InfolistEntry `json:"entry,omitempty"`
 	Children    []InfolistNode `json:"children,omitempty"`
 	Visibility  *Condition     `json:"visible_when,omitempty"`
+	// VisibleIf is set by VisibleFor.
+	VisibleIf func(*web.Request) bool `json:"-"`
+}
+
+// VisibleFor shows the node only to a request for which allow returns true.
+// An entry also follows the Field or Column of the same name: it is absent
+// when that one is not visible.
+func (n InfolistNode) VisibleFor(allow func(*web.Request) bool) InfolistNode {
+	n.VisibleIf = allow
+	return n
 }
 
 func Infolist(nodes ...InfolistNode) []InfolistNode {

@@ -26,6 +26,9 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	if resp := refuseNotEditableCreate(res, payload); resp != nil {
+		return resp
+	}
 
 	if res.Hooks.BeforeCreate != nil {
 		payload, err = res.Hooks.BeforeCreate(r, payload)
@@ -46,22 +49,8 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 		return web.JSON(map[string]any{"errors": uniqueErrs}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
-	// Inject tenant column on INSERT when scoped
-	if tCol, tVal, ok := p.tenantScope(r, res); ok {
-		quotedTenant := fmt.Sprintf(`"%s"`, tCol)
-		hasTenantCol := false
-		for _, c := range cols {
-			if c == quotedTenant {
-				hasTenantCol = true
-				break
-			}
-		}
-		if !hasTenantCol {
-			cols = append(cols, quotedTenant)
-			vals = append(vals, tVal)
-			placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)))
-		}
-	}
+	// The tenant column of a scoped panel is the resolved tenant, whatever was submitted.
+	cols, placeholders, vals = p.pinTenantColumn(r, res, cols, placeholders, vals)
 
 	now := time.Now()
 	cols = append(cols, `"created_at"`, `"updated_at"`)
@@ -125,6 +114,9 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 		return web.Fail(err)
 	}
 	meta := takeSaveMeta(payload)
+	if resp := p.refuseNotEditable(r, res, id, payload); resp != nil {
+		return resp
+	}
 	tc := p.tenantCondOf(r, res)
 	if resp := p.precheckVersion(r, res, id, meta); resp != nil {
 		return resp
@@ -141,6 +133,7 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 	if len(fieldErrs) > 0 {
 		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
 	}
+	cols, vals = p.withoutTenantColumn(r, res, cols, vals)
 
 	conn := db.From(r)
 	if uniqueErrs, err := p.checkUniqueFields(r, conn, res, cols, vals, id); err != nil {
@@ -175,7 +168,7 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 			if row == nil {
 				return errRecordGone
 			}
-			if version := hashRow(ctx, row); version != meta.version {
+			if version := hashRow(ctx, row, res.hiddenFields); version != meta.version {
 				return p.newStale(res, version, row, meta.original)
 			}
 			_, err = db.From(ctx).ExecContext(ctx, sqlStr, vals...)
@@ -243,8 +236,14 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 			break
 		}
 	}
+	if tCol, _, ok := p.tenantScope(r, res); ok && body.Field == tCol {
+		targetField = nil // no user moves a row to another tenant: the column is an unknown field here
+	}
 	if targetField == nil {
 		return web.Abort(http.StatusUnprocessableEntity)
+	}
+	if targetField.NotEditable {
+		return web.Abort(http.StatusForbidden)
 	}
 
 	tc := p.tenantCondOf(r, res)
@@ -257,7 +256,7 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 		if row == nil {
 			return web.Abort(http.StatusNotFound)
 		}
-		if se := p.cellStale(res, body.Field, expected, hashRow(r, row), row); se != nil {
+		if se := p.cellStale(res, body.Field, expected, hashRow(r, row, res.hiddenFields), row); se != nil {
 			return staleResponse(se)
 		}
 	}
@@ -273,6 +272,11 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 	dbVal, errMsg := validateFieldValue(*targetField, payload[body.Field])
 	if errMsg != "" {
 		return web.JSON(map[string]any{"error": errMsg}).WithStatus(http.StatusUnprocessableEntity)
+	}
+	if belongs, err := p.belongsToErrors(r, db.From(r), []Field{*targetField}, []string{fmt.Sprintf(`"%s"`, targetField.Name)}, []any{dbVal}, res.Table, id, nil); err != nil {
+		return web.Fail(err)
+	} else if msg := belongs[targetField.Name]; msg != "" {
+		return web.JSON(map[string]any{"error": msg}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
 	conn := db.From(r)
@@ -303,7 +307,7 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 			if row == nil {
 				return errRecordGone
 			}
-			if se := p.cellStale(res, body.Field, expected, hashRow(ctx, row), row); se != nil {
+			if se := p.cellStale(res, body.Field, expected, hashRow(ctx, row, res.hiddenFields), row); se != nil {
 				return se
 			}
 			_, err = db.From(ctx).ExecContext(ctx, sqlStr, args...)
@@ -500,6 +504,11 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 		collectSchemaFields(action.Form, &formFields)
 		cleaned, errs := extractFieldsFromList(formFields, formData)
 		if len(errs) > 0 {
+			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
+		}
+		if errs, err := p.belongsToFieldErrors(r, formFields, cleaned); err != nil {
+			return web.Fail(err)
+		} else if len(errs) > 0 {
 			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
 		}
 		formData = cleaned

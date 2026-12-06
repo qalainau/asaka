@@ -69,15 +69,28 @@ func (res *Resource) relationJoins() ([]relationJoin, map[string]relationJoin) {
 	return joins, byCol
 }
 
-func buildJoinSQL(joins []relationJoin) string {
+// buildJoinSQL joins the target tables of the relation columns. The gate of a
+// column goes into its ON, so a label the user may not read is NULL. The
+// arguments of the gates are the first of the query ($1...): the caller starts
+// the WHERE after them, so the placeholders are in the order of the text.
+func buildJoinSQL(d Dialect, joins []relationJoin, gates []labelGate) (string, []any) {
 	if len(joins) == 0 {
-		return ""
+		return "", nil
 	}
+	var args []any
 	parts := make([]string, 0, len(joins))
 	for _, j := range joins {
-		parts = append(parts, fmt.Sprintf(`LEFT JOIN "%s" AS %s ON base."%s" = %s."id"`, j.table, j.alias, j.fkCol, j.alias))
+		on := fmt.Sprintf(`base."%s" = %s."id"`, j.fkCol, j.alias)
+		for _, g := range gates {
+			if g.FKCol == j.fkCol && g.SQL != "" {
+				cond := strings.ReplaceAll(g.SQL, gateAlias+".", j.alias+".")
+				on += " AND (" + rebaseSQLFor(d, cond, len(args)+1) + ")"
+				args = append(args, g.Args...)
+			}
+		}
+		parts = append(parts, fmt.Sprintf(`LEFT JOIN "%s" AS %s ON %s`, j.table, j.alias, on))
 	}
-	return " " + strings.Join(parts, " ")
+	return " " + strings.Join(parts, " "), args
 }
 
 // listFilter is the WHERE of a list: the panel's tenant, the Resource's soft
@@ -95,24 +108,25 @@ type listFilter struct {
 
 // buildListFilter reads search, filter_*, and tab from q. Nothing in q can
 // remove the tenant or the soft delete rule.
-func (p *Panel) buildListFilter(ctx context.Context, res *Resource, q url.Values, joinMap map[string]relationJoin) listFilter {
+// joinArgs are the arguments of the join the query has (buildJoinSQL): they come first.
+func (p *Panel) buildListFilter(ctx context.Context, res *Resource, q url.Values, joinMap map[string]relationJoin, joinArgs []any) listFilter {
 	search := strings.TrimSpace(q.Get("search"))
 	whereParts := []string{"1=1"}
-	args := []any{}
-	argIdx := 1
+	args := append([]any{}, joinArgs...)
+	argIdx := len(args) + 1
 
 	// Multi-tenant scoping
-	whereParts, args, argIdx = p.appendTenantWhere(ctx, res, "base", whereParts, args, argIdx)
+	whereParts, args, argIdx = p.appendReadWhere(ctx, res, "base", whereParts, args, argIdx)
 
 	// Whitelist filters (select, date_range, number_range, ternary, custom, trashed)
-	activeFilters, whereParts, args, argIdx := buildFilterWhere(res, q, whereParts, args, argIdx)
+	activeFilters, whereParts, args, argIdx := buildFilterWhereFor(p.Dialect, res, q, whereParts, args, argIdx)
 
 	// Active List Page Tab
 	activeTab := strings.TrimSpace(q.Get("tab"))
 	if activeTab != "" {
 		for _, tab := range res.Tabs {
 			if tab.Key == activeTab && strings.TrimSpace(tab.WhereSQL) != "" {
-				rebased := rebaseSQLPlaceholders(tab.WhereSQL, argIdx)
+				rebased := rebaseSQLFor(p.Dialect, tab.WhereSQL, argIdx)
 				whereParts = append(whereParts, "("+rebased+")")
 				args = append(args, tab.WhereArgs...)
 				argIdx += len(tab.WhereArgs)
@@ -181,10 +195,10 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	}
 
 	joins, joinMap := res.relationJoins()
-	joinSQL := buildJoinSQL(joins)
+	joinSQL, joinArgs := p.joinSQLFor(r, res, joins)
 
 	// The filters of the list are the ones a bulk "select all matching" reads again.
-	lf := p.buildListFilter(r, res, r.URL.Query(), joinMap)
+	lf := p.buildListFilter(r, res, r.URL.Query(), joinMap, joinArgs)
 	search, activeFilters, activeTab := lf.search, lf.activeFilters, lf.activeTab
 	whereParts, args, argIdx := lf.whereParts, lf.args, lf.argIdx
 
@@ -204,16 +218,18 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	defer cancel()
 
 	pagMode := res.PaginationMode.Normalized()
-	countJoinSQL := ""
-	if search != "" {
-		countJoinSQL = joinSQL
+	// The count and the summaries join the targets of the relations only when the search reads their labels.
+	countJoinSQL, countWhereSQL, countBaseArgs := joinSQL, whereSQL, args
+	if search == "" {
+		plain := p.buildListFilter(r, res, r.URL.Query(), joinMap, nil)
+		countJoinSQL, countWhereSQL, countBaseArgs = "", strings.Join(plain.whereParts, " AND "), plain.args
 	}
 
 	var total int64 = -1
 	if pagMode == PaginationOffset {
 		countSQL, countArgs := p.Dialect.RewriteSQLWithArgs(
-			fmt.Sprintf(`SELECT COUNT(*) FROM "%s" AS base%s WHERE %s`, res.Table, countJoinSQL, whereSQL),
-			args...,
+			fmt.Sprintf(`SELECT COUNT(*) FROM "%s" AS base%s WHERE %s`, res.Table, countJoinSQL, countWhereSQL),
+			countBaseArgs...,
 		)
 		if err := conn.QueryRowContext(qctx, countSQL, countArgs...).Scan(&total); err != nil {
 			return web.Fail(err)
@@ -248,8 +264,8 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	}
 	if len(sumExprs) > 0 {
 		sumSQL, sumArgs := p.Dialect.RewriteSQLWithArgs(
-			fmt.Sprintf(`SELECT %s FROM "%s" AS base%s WHERE %s`, strings.Join(sumExprs, ", "), res.Table, countJoinSQL, whereSQL),
-			args...,
+			fmt.Sprintf(`SELECT %s FROM "%s" AS base%s WHERE %s`, strings.Join(sumExprs, ", "), res.Table, countJoinSQL, countWhereSQL),
+			countBaseArgs...,
 		)
 		vals := make([]float64, len(sumTargets))
 		ptrs := make([]any, len(sumTargets))
@@ -298,6 +314,23 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 
 	switch pagMode {
 	case PaginationCursor:
+		sortNullable := false
+		// A row with no label sorts as '' on every dialect, in the ORDER BY and in the cursor alike.
+		if rj, ok := joinMap[validSort]; ok {
+			sortExpr = fmt.Sprintf(`COALESCE(%s."%s", '')`, rj.alias, rj.labelCol)
+			orderExpr = fmt.Sprintf(`%s %s, base."id" DESC`, sortExpr, strings.ToUpper(sortDir))
+			if validGroup != "" {
+				orderExpr = fmt.Sprintf(`base."%s" ASC NULLS LAST, %s`, validGroup, orderExpr)
+			}
+		} else if validSort != "id" && p.sortColumnNullable(qctx, conn, res, validSort) {
+			// The NULLs come last on every dialect, as the cursor of the next page expects.
+			// A column that cannot hold NULL has no such term, so an index can serve the page.
+			sortNullable = true
+			orderExpr = fmt.Sprintf(`%sbase."%s" %s, base."id" DESC`, nullsLast(sortExpr), validSort, strings.ToUpper(sortDir))
+			if validGroup != "" {
+				orderExpr = fmt.Sprintf(`base."%s" ASC NULLS LAST, %s`, validGroup, orderExpr)
+			}
+		}
 		queryWhereParts := append([]string{}, whereParts...)
 		queryArgs := append([]any{}, args...)
 		queryArgIdx := argIdx
@@ -306,7 +339,7 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		usedCursor := false
 
 		if tok, ok := decodeCursor(cursorRaw); ok && tok.Sort == validSort && strings.EqualFold(tok.Dir, sortDir) && validGroup == "" {
-			clause, cArgs, nextIdx := buildCursorCondition(validSort, sortExpr, `base."id"`, sortDir, tok.Back, tok.Value, tok.ID, queryArgIdx)
+			clause, cArgs, nextIdx := buildCursorConditionFor(sortNullable, validSort, sortExpr, `base."id"`, sortDir, tok.Back, tok.Value, tok.ID, queryArgIdx)
 			queryWhereParts = append(queryWhereParts, clause)
 			queryArgs = append(queryArgs, cArgs...)
 			queryArgIdx = nextIdx
@@ -314,8 +347,10 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 			usedCursor = true
 			if goingBack {
 				invDir := invertSortDir(sortDir)
-				if rj, ok := joinMap[validSort]; ok {
-					cursorOrder = fmt.Sprintf(`%s."%s" %s NULLS LAST, base."id" ASC`, rj.alias, rj.labelCol, invDir)
+				if _, ok := joinMap[validSort]; ok {
+					cursorOrder = fmt.Sprintf(`%s %s, base."id" ASC`, sortExpr, invDir)
+				} else if sortNullable {
+					cursorOrder = fmt.Sprintf(`(%s IS NULL) DESC, base."%s" %s, base."id" ASC`, sortExpr, validSort, invDir)
 				} else {
 					cursorOrder = fmt.Sprintf(`base."%s" %s, base."id" ASC`, validSort, invDir)
 				}

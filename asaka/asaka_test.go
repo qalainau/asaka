@@ -196,13 +196,22 @@ func TestMultiTenantScoping(t *testing.T) {
 		t.Fatalf("expected no-op for SkipTenant resource, got where=%v args=%v idx=%d", where, args, nextIdx)
 	}
 
-	// 4. Resolver returns (_, false) -> no-op
+	// 4. Resolver returns (_, false) -> the tenant is not known: no rows
 	p.TenantResolver = func(context.Context) (any, bool) {
 		return nil, false
 	}
 	where, args, nextIdx = p.appendTenantWhere(ctx, res, "base", []string{"1=1"}, nil, 1)
+	if len(where) != 2 || where[1] != "1 = 0" || len(args) != 0 || nextIdx != 1 {
+		t.Fatalf("expected no rows when resolver returns false, got where=%v args=%v idx=%d", where, args, nextIdx)
+	}
+
+	// 5. Resolver returns AllTenants -> no-op
+	p.TenantResolver = func(context.Context) (any, bool) {
+		return AllTenants, true
+	}
+	where, args, nextIdx = p.appendTenantWhere(ctx, res, "base", []string{"1=1"}, nil, 1)
 	if len(where) != 1 || len(args) != 0 || nextIdx != 1 {
-		t.Fatalf("expected no-op when resolver returns false, got where=%v args=%v idx=%d", where, args, nextIdx)
+		t.Fatalf("expected no-op for AllTenants, got where=%v args=%v idx=%d", where, args, nextIdx)
 	}
 }
 

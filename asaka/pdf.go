@@ -965,25 +965,24 @@ func (p *Panel) handleExportPDF(r *web.Request, res *Resource) *web.Response {
 	}
 
 	joins, joinMap := res.relationJoins()
-	joinSQL := buildJoinSQL(joins)
+	joinSQL, args := p.joinSQLFor(r, res, joins)
 	selectCols := res.selectColumnsAliased(joins)
 
 	whereParts := []string{"1=1"}
-	args := []any{}
-	argIdx := 1
+	argIdx := len(args) + 1
 
 	// Multi-tenant scoping
-	whereParts, args, argIdx = p.appendTenantWhere(r, res, "base", whereParts, args, argIdx)
+	whereParts, args, argIdx = p.appendReadWhere(r, res, "base", whereParts, args, argIdx)
 
 	// Filters (select, date_range, number_range, ternary, custom, trashed/SoftDeletes, query_builder)
-	_, whereParts, args, argIdx = buildFilterWhere(res, q, whereParts, args, argIdx)
+	_, whereParts, args, argIdx = buildFilterWhereFor(p.Dialect, res, q, whereParts, args, argIdx)
 
 	// Active List Page Tab
 	activeTab := strings.TrimSpace(q.Get("tab"))
 	if activeTab != "" {
 		for _, tab := range res.Tabs {
 			if tab.Key == activeTab && strings.TrimSpace(tab.WhereSQL) != "" {
-				rebased := rebaseSQLPlaceholders(tab.WhereSQL, argIdx)
+				rebased := rebaseSQLFor(p.Dialect, tab.WhereSQL, argIdx)
 				whereParts = append(whereParts, "("+rebased+")")
 				args = append(args, tab.WhereArgs...)
 				argIdx += len(tab.WhereArgs)
@@ -1022,6 +1021,7 @@ func (p *Panel) handleExportPDF(r *web.Request, res *Resource) *web.Response {
 		strings.Join(selectCols, ", "), quoteIdent(res.Table), joinSQL, whereClause, orderExpr, pdfMaxRows+1,
 	)
 
+	sqlStr, args = p.Dialect.RewriteSQLWithArgs(sqlStr, args...)
 	qctx, cancel := p.queryCtx(r)
 	defer cancel()
 	rows, err := queryRowsAsMaps(qctx, db.From(r), sqlStr, args...)

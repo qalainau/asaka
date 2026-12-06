@@ -124,6 +124,8 @@ type Column struct {
 	Placeholder            string            `json:"placeholder,omitempty"`
 	URLCol                 string            `json:"url_col,omitempty"`
 	Circular               bool              `json:"circular,omitempty"`
+	// VisibleIf is set by VisibleFor.
+	VisibleIf func(*web.Request) bool `json:"-"`
 }
 
 func TextColumn(name, label string) Column {
@@ -190,6 +192,17 @@ func SelectColumn(name, label string, options []Option) Column {
 
 func TextInputColumn(name, label string) Column {
 	return Column{Name: name, Label: label, Type: "text_input", Editable: true}
+}
+
+// VisibleFor shows the column only to a request for which allow returns true.
+// For any other request the column is absent from every answer of the panel: the
+// list (its definition, values and summary), the CSV and PDF exports, Cmd+K,
+// the label of a bulk result and the 409 of a stale save. A search, a sort, a
+// filter or a group on it is ignored, as if the column did not exist. The name
+// hides the field of the same name too. Use Allows to ask an auth.Ability.
+func (c Column) VisibleFor(allow func(*web.Request) bool) Column {
+	c.VisibleIf = allow
+	return c
 }
 
 func (c Column) MakeSortable() Column {
@@ -520,6 +533,12 @@ type Field struct {
 	AddLabel          string                                                                 `json:"add_label,omitempty"`
 	Compact           bool                                                                   `json:"compact,omitempty"`
 	ColumnWidth       string                                                                 `json:"column_width,omitempty"`
+	// VisibleIf and EditableIf are set by VisibleFor and EditableFor.
+	VisibleIf  func(*web.Request) bool `json:"-"`
+	EditableIf func(*web.Request) bool `json:"-"`
+	// NotEditable is set by the panel, on the copy of the Field that it sends,
+	// when EditableFor refuses the request: the form shows the value read-only.
+	NotEditable bool `json:"not_editable,omitempty"`
 }
 
 func TextInput(name, label string) Field {
@@ -822,8 +841,36 @@ func (f Field) WithPrefix(p string) Field        { f.Prefix = p; return f }
 func (f Field) WithSuffix(s string) Field        { f.Suffix = s; return f }
 func (f Field) MakeDisabled() Field              { f.Disabled = true; return f }
 func (f Field) MakeReadOnly() Field              { f.ReadOnly = true; return f }
-func (f Field) MakeDehydrated(save bool) Field   { f.SkipSave = !save; return f }
-func (f Field) MakeHiddenOn(op string) Field     { f.HiddenOn = op; return f }
+
+// VisibleFor shows the field only to a request for which allow returns true.
+// For any other request the field is absent from every answer of the panel:
+// the create and edit forms (their schema and values), the View page, the
+// 409 of a stale save and the answer of an inline edit. A search, a sort, a
+// filter or a group on it is ignored, as if the field did not exist, and the
+// name hides the column of the same name too. A field that is not visible is
+// not editable either (see EditableFor), and it is refused a value even when
+// the value equals the stored one, so that a guess cannot be tested.
+func (f Field) VisibleFor(allow func(*web.Request) bool) Field {
+	f.VisibleIf = allow
+	return f
+}
+
+// EditableFor lets a request change the field only when allow returns true.
+// For any other request the form shows the value read-only. A save that sends
+// a value other than the stored one is refused with a 422 on the field ("You
+// may not change this field."); a save that leaves the field out or sends the
+// stored value goes through. Creating a record with a value for it is a 422
+// (an empty value, or the field's default, counts as no value), and an inline
+// edit of it is a 403. A create that cannot send a field fills it from
+// WithDefault when there is one; without a default the field is left out of
+// the INSERT, so a required column with no default of its own fails in the
+// database. Use Allows to ask an auth.Ability.
+func (f Field) EditableFor(allow func(*web.Request) bool) Field {
+	f.EditableIf = allow
+	return f
+}
+func (f Field) MakeDehydrated(save bool) Field { f.SkipSave = !save; return f }
+func (f Field) MakeHiddenOn(op string) Field   { f.HiddenOn = op; return f }
 func (f Field) MakeLive(debounceMs ...int) Field {
 	f.Live = true
 	if len(debounceMs) > 0 {
@@ -871,6 +918,15 @@ type RelationTab struct {
 	CanDelete       bool         `json:"can_delete,omitempty"`
 	CanAttach       bool         `json:"can_attach,omitempty"`
 	CanDetach       bool         `json:"can_detach,omitempty"`
+	// CanDissociate lets a has_many tab clear the foreign key of a child
+	// (set it to NULL) without deleting it. The foreign key has to be nullable.
+	CanDissociate bool `json:"can_dissociate,omitempty"`
+	// Resource is the Slug of the Resource of the panel that owns Table, for
+	// the tab to write through. When it is empty the first Resource on the
+	// table other than the owner of the tab is used, and then every other
+	// Resource on the table must also let the user write the record: its
+	// record policy and its Scope.
+	Resource string `json:"-"`
 }
 
 func (rt RelationTab) EffectiveFields() []Field {
@@ -906,6 +962,9 @@ type NavItem struct {
 
 // Resource declares a full CRUD admin screen from a single Go struct.
 type Resource struct {
+	// hiddenFields are the names that VisibleFor hides from the user of the
+	// request this copy was made for; only forRequest sets it.
+	hiddenFields    map[string]bool
 	Slug            string
 	Table           string
 	Label           string

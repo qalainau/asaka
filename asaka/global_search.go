@@ -72,7 +72,7 @@ func (p *Panel) logEngineFailure(ctx context.Context, res *Resource, err error) 
 // (inside the tenant, when the Resource is tenant-scoped); the rows are read
 // with Asaka's own SQL by those keys, with the tenant and the soft delete
 // filter applied again, so what the engine returns is never trusted.
-func (p *Panel) searchWithEngine(ctx context.Context, r *web.Request, conn *db.DB, res *Resource, q, joinSQL string, selectCols []string) ([]map[string]any, error) {
+func (p *Panel) searchWithEngine(ctx context.Context, r *web.Request, conn *db.DB, res *Resource, q, joinSQL string, joinArgs []any, selectCols []string) ([]map[string]any, error) {
 	tCol, tVal, scoped := p.tenantScope(r, res)
 	engineCtx, cancel := context.WithTimeout(ctx, globalSearchEngineTimeout)
 	keys, err := res.Model.searchKeys(engineCtx, q, tCol, tVal, scoped, globalSearchKeys)
@@ -86,17 +86,17 @@ func (p *Panel) searchWithEngine(ctx context.Context, r *web.Request, conn *db.D
 
 	order := make(map[string]int, len(keys))
 	marks := make([]string, len(keys))
-	args := make([]any, len(keys))
+	args := append([]any{}, joinArgs...)
 	for i, key := range keys {
 		order[fmt.Sprint(sqlKey(key))] = i
-		marks[i] = fmt.Sprintf("$%d", i+1)
-		args[i] = sqlKey(key)
+		marks[i] = fmt.Sprintf("$%d", len(joinArgs)+i+1)
+		args = append(args, sqlKey(key))
 	}
 	whereParts := []string{`base."id" IN (` + strings.Join(marks, ", ") + ")"}
 	if res.SoftDeletes {
 		whereParts = append(whereParts, `base."deleted_at" IS NULL`)
 	}
-	whereParts, args, _ = p.appendTenantWhere(r, res, "base", whereParts, args, len(args)+1)
+	whereParts, args, _ = p.appendReadWhere(r, res, "base", whereParts, args, len(args)+1)
 
 	querySQL, args := p.Dialect.RewriteSQLWithArgs(fmt.Sprintf(
 		`SELECT %s FROM "%s" AS base%s WHERE %s`,

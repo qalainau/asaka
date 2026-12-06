@@ -112,7 +112,7 @@ func TestPaginationCursorEncodingAndConditions(t *testing.T) {
 
 	// Non-ID sort ASC forward
 	clause, args, nextIdx = buildCursorCondition("amount", `base."amount"`, `base."id"`, "asc", false, 500, 12, 2)
-	want := `(base."amount" > $2 OR (base."amount" = $3 AND base."id" < $4))`
+	want := `(base."amount" > $2 OR (base."amount" = $3 AND base."id" < $4) OR base."amount" IS NULL)`
 	if clause != want || len(args) != 3 || nextIdx != 5 {
 		t.Fatalf("amount asc forward = %q, %v, %d", clause, args, nextIdx)
 	}

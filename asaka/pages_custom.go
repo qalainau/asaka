@@ -100,6 +100,11 @@ func (p *Panel) handleCustomPageSubmit(r *web.Request, page *Page) *web.Response
 	if len(fieldErrs) > 0 {
 		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
 	}
+	if errs, err := p.belongsToFieldErrors(r, formFields, cleaned); err != nil {
+		return web.Fail(err)
+	} else if len(errs) > 0 {
+		return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
+	}
 
 	msg, err := page.OnSubmit(r, cleaned)
 	if err != nil {
@@ -140,6 +145,11 @@ func (p *Panel) handleCustomPageAction(r *web.Request, page *Page) *web.Response
 		collectSchemaFields(action.Form, &formFields)
 		cleaned, errs := extractFieldsFromList(formFields, formData)
 		if len(errs) > 0 {
+			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
+		}
+		if errs, err := p.belongsToFieldErrors(r, formFields, cleaned); err != nil {
+			return web.Fail(err)
+		} else if len(errs) > 0 {
 			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
 		}
 		formData = cleaned

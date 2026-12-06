@@ -205,6 +205,20 @@ func validatePanelAgainstSchema(p *Panel, tables map[string]map[string]bool) []D
 				})
 			}
 
+			if rel.isHasMany() {
+				for _, child := range p.resourcesForTable(rel.Table, res.Slug) {
+					if gap := tabGap(child, &rel); len(gap) > 0 && (rel.Resource == "" || rel.Resource == child.Slug) {
+						issues = append(issues, DoctorIssue{
+							Severity: "warning",
+							Resource: resName,
+							Location: relLoc,
+							Message:  fmt.Sprintf("the tab writes by SQL, not through Resource %q, because %v are no column of its Model", child.Slug, gap),
+						})
+						break
+					}
+				}
+			}
+
 			if rel.Type == "belongs_to_many" {
 				pivotCols, pivotExists := tables[rel.PivotTable]
 				if rel.PivotTable == "" || !pivotExists {

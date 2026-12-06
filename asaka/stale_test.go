@@ -640,11 +640,11 @@ func TestStaleWatchNeverKillsTheStream(t *testing.T) {
 func TestStaleVersionIsKeyed(t *testing.T) {
 	e, _ := stSetup(t)
 	row := map[string]any{"id": int64(1), "title": "a"}
-	keyed, plain := asaka.HashRow(e.ctx, row), asaka.HashRow(context.Background(), row)
+	keyed, plain := asaka.HashRow(e.ctx, row, nil), asaka.HashRow(context.Background(), row, nil)
 	if keyed == plain || len(keyed) != 32 || len(plain) != 32 {
 		t.Fatalf("keyed %q, plain %q", keyed, plain)
 	}
-	if asaka.HashRow(e.ctx, row) != keyed {
+	if asaka.HashRow(e.ctx, row, nil) != keyed {
 		t.Fatal("the version is not stable")
 	}
 }
@@ -672,9 +672,9 @@ func TestStaleSameCell(t *testing.T) {
 
 // 19: bytes are hashed as they are, not through a lossy conversion to text.
 func TestStaleHashKeepsBytes(t *testing.T) {
-	a := asaka.HashRow(context.Background(), map[string]any{"blob": "\xff\x01"})
-	b := asaka.HashRow(context.Background(), map[string]any{"blob": "\xfe\x01"})
-	c := asaka.HashRow(context.Background(), map[string]any{"blob": []byte("\xff\x01")})
+	a := asaka.HashRow(context.Background(), map[string]any{"blob": "\xff\x01"}, nil)
+	b := asaka.HashRow(context.Background(), map[string]any{"blob": "\xfe\x01"}, nil)
+	c := asaka.HashRow(context.Background(), map[string]any{"blob": []byte("\xff\x01")}, nil)
 	if a == b {
 		t.Fatal("two different byte strings have the same version")
 	}

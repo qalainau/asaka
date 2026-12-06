@@ -43,6 +43,61 @@ func (p *Panel) SelectedTenantID(r *web.Request) (string, bool) {
 	return s, true
 }
 
+// tenantChoice is what a request found out about its tenants, once.
+type tenantChoice struct {
+	id      string
+	ok      bool
+	list    []TenantOption
+	listErr error
+}
+
+// requestTenants is the tenant of the request for a panel with WithTenancy and
+// the tenants it may choose from: the one in the session when ListTenants still
+// lists it, otherwise the first that it lists, which is put in the session.
+// ListTenants is called once per request.
+func (p *Panel) requestTenants(r *web.Request) tenantChoice {
+	if r == nil {
+		return tenantChoice{}
+	}
+	if v, ok := p.tenantChoice.Load(r); ok {
+		return v.(tenantChoice)
+	}
+	c := tenantChoice{}
+	c.id, c.ok = p.SelectedTenantID(r)
+	if p.Tenancy != nil && p.Tenancy.ListTenants != nil {
+		c.list, c.listErr = p.Tenancy.ListTenants(r)
+		if c.listErr != nil {
+			c.id, c.ok = "", false
+		} else {
+			listed := false
+			for _, t := range c.list {
+				if c.ok && t.ID == c.id {
+					listed = true
+					break
+				}
+			}
+			if !listed {
+				c.id, c.ok = "", false
+				if len(c.list) > 0 {
+					c.id, c.ok = c.list[0].ID, true
+					if r.Session() != nil {
+						r.Session().Put(p.tenantSessionKey(), c.id)
+					}
+				}
+			}
+		}
+	}
+	p.tenantChoice.Store(r, c)
+	r.OnFinish(func() { p.tenantChoice.Delete(r) })
+	return c
+}
+
+// currentTenantID is the tenant that requestTenants chose; false when there is none.
+func (p *Panel) currentTenantID(r *web.Request) (string, bool) {
+	c := p.requestTenants(r)
+	return c.id, c.ok
+}
+
 func (p *Panel) handleTenantSwitch(r *web.Request) *web.Response {
 	if p.Tenancy == nil {
 		return web.Abort(http.StatusNotFound)

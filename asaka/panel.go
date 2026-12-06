@@ -3,6 +3,7 @@ package asaka
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"runtime"
 	"sort"
 	"strings"
@@ -24,6 +25,8 @@ type PanelLink struct {
 
 // Panel holds registered admin resources, custom pages, widgets, clusters, auth, tenancy, and theme settings.
 type Panel struct {
+	// tenantChoice caches the tenant that a request resolved (see currentTenantID).
+	tenantChoice          sync.Map
 	ID                    string
 	Title                 string
 	Prefix                string
@@ -70,6 +73,7 @@ type Panel struct {
 	dbStatsFn        DBPoolStatsProvider
 	changesOnce      sync.Once
 	changesColumn    bool
+	nullableColumns  sync.Map // table + "\x00" + column -> bool, for the cursor sort
 	jobs             *JobRunner
 	systemPages      *SystemPages
 	bundledUI        *bundledUI
@@ -468,6 +472,10 @@ func (p *Panel) mount(route *routing.Router) {
 	if err := p.accessControlError(); err != nil {
 		panic(err.Error())
 	}
+	if errs := p.relationResourceErrors(); len(errs) > 0 {
+		panic(errs[0].Error())
+	}
+	p.warnRelationGaps()
 	p.checkModelTenants()
 	p.checkModelPolicies()
 	p.checkModelSearch()
@@ -542,36 +550,46 @@ func (p *Panel) mount(route *routing.Router) {
 	// Resource routes
 	for _, res := range p.Resources {
 		res := res
+		// A handler gets the Resource as the user of the request may see it (VisibleFor, EditableFor).
+		forRes := func(handle func(*web.Request, *Resource) *web.Response) func(*web.Request) *web.Response {
+			return func(r *web.Request) *web.Response {
+				// A panel that cannot tell the tenant shows nothing and writes nothing.
+				if r.Method != http.MethodGet && p.tenantUnknown(r, res) {
+					return web.Abort(http.StatusForbidden)
+				}
+				return handle(r, p.requestResource(r, res))
+			}
+		}
 		base := fmt.Sprintf("%s/%s", p.Prefix, res.Slug)
-		route.Get(base, p.withGuard(func(r *web.Request) *web.Response { return p.handleIndex(r, res) }))
-		route.Get(base+"/create", p.withGuard(func(r *web.Request) *web.Response { return p.handleCreatePage(r, res) }))
-		route.Get(base+"/export.csv", p.withGuard(func(r *web.Request) *web.Response { return p.handleExportCSV(r, res) }))
-		route.Get(base+"/export.pdf", p.withGuard(func(r *web.Request) *web.Response { return p.handleExportPDF(r, res) }))
-		route.Post(base+"/export-async", p.withGuard(func(r *web.Request) *web.Response { return p.handleAsyncExportCSV(r, res) }))
-		route.Post(base+"/import.csv", p.withGuard(func(r *web.Request) *web.Response { return p.handleImportCSV(r, res) }))
-		route.Post(base+"/import-async", p.withGuard(func(r *web.Request) *web.Response { return p.handleAsyncImportCSV(r, res) }))
-		route.Post(base+"/actions/{action}", p.withGuard(func(r *web.Request) *web.Response { return p.handleAction(r, res) }))
-		route.Post(base+"/bulk-delete", p.withGuard(func(r *web.Request) *web.Response { return p.handleBulkDelete(r, res) }))
-		route.Post(base+"/reorder", p.withGuard(func(r *web.Request) *web.Response { return p.handleReorder(r, res) }))
-		route.Post(base+"/live", p.withGuard(func(r *web.Request) *web.Response { return p.handleLiveFormUpdate(r, res) }))
-		route.Get(base+"/_api/options/{field}", p.withGuard(func(r *web.Request) *web.Response { return p.handleFieldOptions(r, res) }))
-		route.Post(base+"/_api/options/{field}/create", p.withGuard(func(r *web.Request) *web.Response { return p.handleCreateOption(r, res) }))
-		route.Post(base+"/_api/restore/{id}", p.withGuard(func(r *web.Request) *web.Response { return p.handleRestore(r, res) }))
-		route.Delete(base+"/_api/force-delete/{id}", p.withGuard(func(r *web.Request) *web.Response { return p.handleForceDelete(r, res) }))
-		route.Post(base, p.withGuard(func(r *web.Request) *web.Response { return p.handleStore(r, res) }))
-		route.Get(base+"/{id}", p.withGuard(func(r *web.Request) *web.Response { return p.handleViewPage(r, res) }))
-		route.Get(base+"/{id}/pdf", p.withGuard(func(r *web.Request) *web.Response { return p.handleRecordPDF(r, res) }))
-		route.Get(base+"/{id}/edit", p.withGuard(func(r *web.Request) *web.Response { return p.handleEditPage(r, res) }))
-		route.Put(base+"/{id}", p.withGuard(func(r *web.Request) *web.Response { return p.handleUpdate(r, res) }))
-		route.Patch(base+"/{id}/inline", p.withGuard(func(r *web.Request) *web.Response { return p.handleInlineUpdate(r, res) }))
-		route.Get(base+"/{id}/related/{relSlug}", p.withGuard(func(r *web.Request) *web.Response { return p.handleRelatedList(r, res) }))
-		route.Get(base+"/{id}/related/{relSlug}/attachable", p.withGuard(func(r *web.Request) *web.Response { return p.handleRelatedAttachableOptions(r, res) }))
-		route.Post(base+"/{id}/related/{relSlug}", p.withGuard(func(r *web.Request) *web.Response { return p.handleRelatedCreate(r, res) }))
-		route.Post(base+"/{id}/related/{relSlug}/attach", p.withGuard(func(r *web.Request) *web.Response { return p.handleRelatedAttach(r, res) }))
-		route.Put(base+"/{id}/related/{relSlug}/{childId}", p.withGuard(func(r *web.Request) *web.Response { return p.handleRelatedUpdate(r, res) }))
-		route.Delete(base+"/{id}/related/{relSlug}/detach/{childId}", p.withGuard(func(r *web.Request) *web.Response { return p.handleRelatedDetach(r, res) }))
-		route.Delete(base+"/{id}/related/{relSlug}/{childId}", p.withGuard(func(r *web.Request) *web.Response { return p.handleRelatedDestroy(r, res) }))
-		route.Delete(base+"/{id}", p.withGuard(func(r *web.Request) *web.Response { return p.handleDestroy(r, res) }))
+		route.Get(base, p.withGuard(forRes(p.handleIndex)))
+		route.Get(base+"/create", p.withGuard(forRes(p.handleCreatePage)))
+		route.Get(base+"/export.csv", p.withGuard(forRes(p.handleExportCSV)))
+		route.Get(base+"/export.pdf", p.withGuard(forRes(p.handleExportPDF)))
+		route.Post(base+"/export-async", p.withGuard(forRes(p.handleAsyncExportCSV)))
+		route.Post(base+"/import.csv", p.withGuard(forRes(p.handleImportCSV)))
+		route.Post(base+"/import-async", p.withGuard(forRes(p.handleAsyncImportCSV)))
+		route.Post(base+"/actions/{action}", p.withGuard(forRes(p.handleAction)))
+		route.Post(base+"/bulk-delete", p.withGuard(forRes(p.handleBulkDelete)))
+		route.Post(base+"/reorder", p.withGuard(forRes(p.handleReorder)))
+		route.Post(base+"/live", p.withGuard(forRes(p.handleLiveFormUpdate)))
+		route.Get(base+"/_api/options/{field}", p.withGuard(forRes(p.handleFieldOptions)))
+		route.Post(base+"/_api/options/{field}/create", p.withGuard(forRes(p.handleCreateOption)))
+		route.Post(base+"/_api/restore/{id}", p.withGuard(forRes(p.handleRestore)))
+		route.Delete(base+"/_api/force-delete/{id}", p.withGuard(forRes(p.handleForceDelete)))
+		route.Post(base, p.withGuard(forRes(p.handleStore)))
+		route.Get(base+"/{id}", p.withGuard(forRes(p.handleViewPage)))
+		route.Get(base+"/{id}/pdf", p.withGuard(forRes(p.handleRecordPDF)))
+		route.Get(base+"/{id}/edit", p.withGuard(forRes(p.handleEditPage)))
+		route.Put(base+"/{id}", p.withGuard(forRes(p.handleUpdate)))
+		route.Patch(base+"/{id}/inline", p.withGuard(forRes(p.handleInlineUpdate)))
+		route.Get(base+"/{id}/related/{relSlug}", p.withGuard(forRes(p.handleRelatedList)))
+		route.Get(base+"/{id}/related/{relSlug}/attachable", p.withGuard(forRes(p.handleRelatedAttachableOptions)))
+		route.Post(base+"/{id}/related/{relSlug}", p.withGuard(forRes(p.handleRelatedCreate)))
+		route.Post(base+"/{id}/related/{relSlug}/attach", p.withGuard(forRes(p.handleRelatedAttach)))
+		route.Put(base+"/{id}/related/{relSlug}/{childId}", p.withGuard(forRes(p.handleRelatedUpdate)))
+		route.Delete(base+"/{id}/related/{relSlug}/detach/{childId}", p.withGuard(forRes(p.handleRelatedDetach)))
+		route.Delete(base+"/{id}/related/{relSlug}/{childId}", p.withGuard(forRes(p.handleRelatedDestroy)))
+		route.Delete(base+"/{id}", p.withGuard(forRes(p.handleDestroy)))
 	}
 }
 
@@ -620,15 +638,10 @@ func (p *Panel) panelMeta(r *web.Request) map[string]any {
 			label = "Workspace"
 		}
 		var tenants []TenantOption
-		if p.Tenancy.ListTenants != nil {
-			if list, err := p.Tenancy.ListTenants(r); err == nil {
-				tenants = list
-			}
+		if c := p.requestTenants(r); c.listErr == nil {
+			tenants = c.list
 		}
-		currentID, _ := p.SelectedTenantID(r)
-		if currentID == "" && len(tenants) > 0 {
-			currentID = tenants[0].ID
-		}
+		currentID, _ := p.currentTenantID(r)
 		meta["tenancy"] = map[string]any{
 			"label":      label,
 			"current_id": currentID,
@@ -652,31 +665,68 @@ func (p *Panel) sharedPageProps(r *web.Request) map[string]any {
 	}
 }
 
-// tenantScope returns the tenant column name, resolved tenant value, and true
-// when multi-tenant scoping applies to the given resource and context.
-func (p *Panel) tenantScope(ctx context.Context, res *Resource) (string, any, bool) {
+// allTenants is the type of AllTenants.
+type allTenants struct{}
+
+// AllTenants is what a tenant resolver (WithTenantScope) returns, as
+// (asaka.AllTenants, true), to say that the user may read every tenant: the
+// panel does not scope that request. A resolver that returns false, or a
+// panel that cannot tell the tenant, reads no rows and refuses writes.
+var AllTenants any = allTenants{}
+
+type tenantMode int
+
+const (
+	tenantOff tenantMode = iota
+	tenantOn
+	// tenantUnresolved is a panel that scopes by tenant but cannot tell which:
+	// it fails closed, with no rows and no writes.
+	tenantUnresolved
+)
+
+// tenantState is the tenant column name and resolved value, and how the
+// request stands: scoped, not scoped, or scoped by a tenant that is not known.
+func (p *Panel) tenantState(ctx context.Context, res *Resource) (string, any, tenantMode) {
 	if p.TenantColumn == "" {
-		return "", nil, false
+		return "", nil, tenantOff
 	}
 	if res != nil && res.SkipTenant {
-		return "", nil, false
+		return "", nil, tenantOff
 	}
 	// A queued job has no request: its tenant is in the context (only Asaka sets it).
 	if t, ok := ctx.Value(queuedTenantKey{}).(queuedTenant); ok && t.column == p.TenantColumn {
-		return t.column, t.value, true
+		if t.all {
+			return "", nil, tenantOff
+		}
+		return t.column, t.value, tenantOn
 	}
 	if p.TenantResolver != nil {
-		val, ok := p.TenantResolver(ctx)
-		if ok {
-			return p.TenantColumn, val, true
+		if val, ok := p.TenantResolver(ctx); ok {
+			if _, all := val.(allTenants); all {
+				return "", nil, tenantOff
+			}
+			return p.TenantColumn, val, tenantOn
 		}
 	}
 	if req, ok := ctx.(*web.Request); ok && p.Tenancy != nil {
-		if tid, ok := p.SelectedTenantID(req); ok {
-			return p.TenantColumn, tid, true
+		if tid, ok := p.currentTenantID(req); ok {
+			return p.TenantColumn, tid, tenantOn
 		}
 	}
-	return "", nil, false
+	return "", nil, tenantUnresolved
+}
+
+// tenantScope returns the tenant column name, resolved value, and true
+// when multi-tenant scoping applies to the given resource and context.
+func (p *Panel) tenantScope(ctx context.Context, res *Resource) (string, any, bool) {
+	col, val, mode := p.tenantState(ctx, res)
+	return col, val, mode == tenantOn
+}
+
+// tenantUnknown reports whether the panel scopes res by tenant and cannot tell which.
+func (p *Panel) tenantUnknown(ctx context.Context, res *Resource) bool {
+	_, _, mode := p.tenantState(ctx, res)
+	return mode == tenantUnresolved
 }
 
 // appendTenantWhere appends a tenant equality predicate to whereParts/args and returns the updated argIdx.
@@ -688,8 +738,11 @@ func (p *Panel) appendTenantWhere(
 	args []any,
 	argIdx int,
 ) ([]string, []any, int) {
-	col, val, ok := p.tenantScope(ctx, res)
-	if !ok {
+	col, val, mode := p.tenantState(ctx, res)
+	if mode == tenantUnresolved {
+		return append(whereParts, "1 = 0"), args, argIdx
+	}
+	if mode == tenantOff {
 		return whereParts, args, argIdx
 	}
 	if tableAlias != "" {
@@ -719,13 +772,14 @@ func (p *Panel) navigation(ctx context.Context) []NavItem {
 			if res.SoftDeletes {
 				whereParts = append(whereParts, `"deleted_at" IS NULL`)
 			}
-			whereParts, args, argIdx = p.appendTenantWhere(ctx, res, "", whereParts, args, argIdx)
+			whereParts, args, argIdx = p.appendReadWhere(ctx, res, "", whereParts, args, argIdx)
 			subqueries = append(subqueries, fmt.Sprintf(
 				`SELECT %d AS idx, COUNT(*) AS cnt FROM %s WHERE %s`,
 				i, quoteIdent(res.Table), strings.Join(whereParts, " AND "),
 			))
 		}
 		q := fmt.Sprintf(`SELECT idx, cnt FROM (%s) AS nav_counts`, strings.Join(subqueries, " UNION ALL "))
+		q, args = p.Dialect.RewriteSQLWithArgs(q, args...)
 		qctx, cancel := p.queryCtx(ctx)
 		defer cancel()
 		if rows, err := conn.QueryContext(qctx, q, args...); err == nil {
@@ -776,4 +830,45 @@ func (p *Panel) navigation(ctx context.Context) []NavItem {
 		return false
 	})
 	return items
+}
+
+// pinTenantColumn makes the INSERT of a scoped panel write the tenant it
+// resolved, whatever the user submitted for the tenant column: the column is
+// set when it is there and added when it is not. A panel with no resolved tenant
+// (none, or AllTenants) leaves the columns as they are.
+func (p *Panel) pinTenantColumn(ctx context.Context, res *Resource, cols, placeholders []string, vals []any) ([]string, []string, []any) {
+	tCol, tVal, ok := p.tenantScope(ctx, res)
+	if !ok {
+		return cols, placeholders, vals
+	}
+	return pinColumn(quoteIdent(tCol), tVal, cols, placeholders, vals)
+}
+
+func pinColumn(quoted string, val any, cols, placeholders []string, vals []any) ([]string, []string, []any) {
+	for i, c := range cols {
+		if c == quoted {
+			vals[i] = val
+			return cols, placeholders, vals
+		}
+	}
+	vals = append(vals, val)
+	return append(cols, quoted), append(placeholders, fmt.Sprintf("$%d", len(vals))), vals
+}
+
+// withoutTenantColumn drops the tenant column from the columns of an UPDATE of
+// a scoped panel: the user does not move a row to another tenant. A field that
+// a hidden rule hides is dropped the same way.
+func (p *Panel) withoutTenantColumn(ctx context.Context, res *Resource, cols []string, vals []any) ([]string, []any) {
+	tCol, _, ok := p.tenantScope(ctx, res)
+	if !ok {
+		return cols, vals
+	}
+	quoted := quoteIdent(tCol)
+	outCols, outVals := make([]string, 0, len(cols)), make([]any, 0, len(vals))
+	for i, c := range cols {
+		if c != quoted {
+			outCols, outVals = append(outCols, c), append(outVals, vals[i])
+		}
+	}
+	return outCols, outVals
 }

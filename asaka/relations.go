@@ -24,7 +24,7 @@ func findRelation(res *Resource, slug string) *RelationTab {
 // verifyParentTenant verifies that parentID exists in res.Table under the active tenant scope
 // (and is not soft-deleted when res.SoftDeletes is enabled).
 func (p *Panel) verifyParentTenant(r *web.Request, conn *db.DB, res *Resource, parentID int64) bool {
-	if _, _, ok := p.tenantScope(r, res); !ok {
+	if _, _, mode := p.tenantState(r, res); mode == tenantOff && p.readScopeOf(r, res) == nil {
 		return true
 	}
 	whereParts := []string{`"id" = $1`}
@@ -33,8 +33,9 @@ func (p *Panel) verifyParentTenant(r *web.Request, conn *db.DB, res *Resource, p
 	if res.SoftDeletes {
 		whereParts = append(whereParts, `"deleted_at" IS NULL`)
 	}
-	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, argIdx)
+	whereParts, args, _ = p.appendReadWhere(r, res, "", whereParts, args, argIdx)
 	q := fmt.Sprintf(`SELECT EXISTS(SELECT 1 FROM %s WHERE %s)`, quoteIdent(res.Table), strings.Join(whereParts, " AND "))
+	q, args = p.Dialect.RewriteSQLWithArgs(q, args...)
 	var exists bool
 	if err := conn.QueryRowContext(r, q, args...).Scan(&exists); err != nil {
 		return false
@@ -97,7 +98,11 @@ func (p *Panel) handleRelatedList(r *web.Request, res *Resource) *web.Response {
 	whereParts := []string{fmt.Sprintf(`"%s" = $1`, rel.ForeignKey)}
 	args := []any{id}
 	argIdx := 2
-	whereParts, args, argIdx = p.appendTenantWhere(r, res, "", whereParts, args, argIdx)
+	if all := p.resourcesForTable(rel.Table, ""); len(all) > 0 {
+		whereParts, args, argIdx = p.appendTargetWhere(r, all, "", whereParts, args, argIdx)
+	} else {
+		whereParts, args, argIdx = p.appendTenantWhere(r, res, "", whereParts, args, argIdx)
+	}
 
 	if search != "" {
 		var searchOr []string
@@ -115,7 +120,8 @@ func (p *Panel) handleRelatedList(r *web.Request, res *Resource) *web.Response {
 	whereSQL := strings.Join(whereParts, " AND ")
 	var total int64
 	countSQL := fmt.Sprintf(`SELECT COUNT(*) FROM "%s" WHERE %s`, rel.Table, whereSQL)
-	if err := conn.QueryRowContext(r, countSQL, args...).Scan(&total); err != nil {
+	countSQL, countArgs := p.Dialect.RewriteSQLWithArgs(countSQL, args...)
+	if err := conn.QueryRowContext(r, countSQL, countArgs...).Scan(&total); err != nil {
 		return web.Fail(err)
 	}
 
@@ -142,6 +148,7 @@ func (p *Panel) handleRelatedList(r *web.Request, res *Resource) *web.Response {
 		`SELECT %s FROM "%s" WHERE %s ORDER BY "id" DESC LIMIT %d`,
 		strings.Join(selectCols, ", "), rel.Table, whereSQL, limit,
 	)
+	querySQL, args = p.Dialect.RewriteSQLWithArgs(querySQL, args...)
 	rows, err := queryRowsAsMaps(r, conn, querySQL, args...)
 	if err != nil {
 		return web.Fail(err)
@@ -177,6 +184,11 @@ func (p *Panel) handleRelatedManyToManyList(
 			args = append(args, "%"+search+"%")
 		}
 	}
+	// The rows of the target are read as its own Resources read them: their
+	// tenant, their Scope and their trash.
+	if all := p.resourcesForTable(rel.Table, ""); len(all) > 0 {
+		whereParts, args, _ = p.appendTargetWhere(r, all, "rel", whereParts, args, len(args)+1)
+	}
 	whereSQL := strings.Join(whereParts, " AND ")
 
 	var total int64
@@ -184,7 +196,8 @@ func (p *Panel) handleRelatedManyToManyList(
 		`SELECT COUNT(*) FROM "%s" AS rel INNER JOIN "%s" AS piv ON piv."%s" = rel."id" WHERE %s`,
 		rel.Table, rel.PivotTable, rel.RelatedPivotKey, whereSQL,
 	)
-	if err := conn.QueryRowContext(r, countSQL, args...).Scan(&total); err != nil {
+	countSQL, countArgs := p.Dialect.RewriteSQLWithArgs(countSQL, args...)
+	if err := conn.QueryRowContext(r, countSQL, countArgs...).Scan(&total); err != nil {
 		return web.Fail(err)
 	}
 
@@ -204,6 +217,7 @@ func (p *Panel) handleRelatedManyToManyList(
 		`SELECT %s FROM "%s" AS rel INNER JOIN "%s" AS piv ON piv."%s" = rel."id" WHERE %s ORDER BY rel."id" DESC LIMIT 50`,
 		strings.Join(selectCols, ", "), rel.Table, rel.PivotTable, rel.RelatedPivotKey, whereSQL,
 	)
+	querySQL, args = p.Dialect.RewriteSQLWithArgs(querySQL, args...)
 	rows, err := queryRowsAsMaps(r, conn, querySQL, args...)
 	if err != nil {
 		return web.Fail(err)
@@ -227,7 +241,7 @@ func (p *Panel) handleRelatedCreate(r *web.Request, res *Resource) *web.Response
 		return web.Abort(http.StatusNotFound)
 	}
 	rel := findRelation(res, r.PathValue("relSlug"))
-	if rel == nil || !rel.CanCreate {
+	if rel == nil || !rel.CanCreate || !rel.isHasMany() {
 		return web.Abort(http.StatusForbidden)
 	}
 	conn := db.From(r)
@@ -238,15 +252,40 @@ func (p *Panel) handleRelatedCreate(r *web.Request, res *Resource) *web.Response
 		return resp
 	}
 
+	if child := p.relatedChild(r, res, rel); child != nil {
+		return p.relatedCreateThrough(r, res, rel, child, parentID)
+	}
+	// A tab with a gap inserts by SQL, but its Resource says who may create and in which tenant.
+	gapChild := p.relatedChildOf(r, res, rel)
+	tenantRes := res
+	if gapChild != nil {
+		tenantRes = gapChild
+		if !gapChild.Policy.AllowsCreate(r) {
+			return web.Abort(http.StatusForbidden)
+		}
+		for _, o := range p.relatedOthers(res, rel, gapChild) {
+			if !o.Policy.AllowsCreate(r) {
+				return web.Abort(http.StatusForbidden)
+			}
+		}
+		if p.tenantUnknown(r, gapChild) {
+			return web.Abort(http.StatusForbidden)
+		}
+	}
+
 	payload, err := readJSONBody(r)
 	if err != nil {
 		return web.Fail(err)
 	}
+	if gapChild != nil && gapChild.Hooks.BeforeCreate != nil {
+		if payload, err = gapChild.Hooks.BeforeCreate(r, payload); err != nil {
+			return web.Fail(err)
+		}
+	}
 
-	fields := rel.EffectiveFields()
-	cleaned, fieldErrs := extractFieldsFromList(fields, payload)
-	if len(fieldErrs) > 0 {
-		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
+	fields, cleaned, resp := p.relatedPrepare(r, rel, tenantRes, payload, nil, nil)
+	if resp != nil {
+		return resp
 	}
 
 	cols := []string{fmt.Sprintf(`"%s"`, rel.ForeignKey)}
@@ -254,34 +293,30 @@ func (p *Panel) handleRelatedCreate(r *web.Request, res *Resource) *web.Response
 	placeholders := []string{"$1"}
 
 	for _, f := range fields {
-		if f.SkipSave || f.Name == rel.ForeignKey {
-			continue
-		}
 		cols = append(cols, fmt.Sprintf(`"%s"`, f.Name))
 		vals = append(vals, cleaned[f.Name])
 		placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)))
 	}
 
-	if tCol, tVal, ok := p.tenantScope(r, res); ok {
-		cols = append(cols, fmt.Sprintf(`"%s"`, tCol))
-		vals = append(vals, tVal)
-		placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)))
-	}
+	cols, placeholders, vals = p.pinTenantColumn(r, tenantRes, cols, placeholders, vals)
 
 	now := time.Now()
 	cols = append(cols, `"created_at"`, `"updated_at"`)
 	vals = append(vals, now, now)
 	placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)-1), fmt.Sprintf("$%d", len(vals)))
 
-	var childID int64
 	sqlStr := fmt.Sprintf(
-		`INSERT INTO "%s" (%s) VALUES (%s) RETURNING "id"`,
+		`INSERT INTO "%s" (%s) VALUES (%s)`,
 		rel.Table, strings.Join(cols, ", "), strings.Join(placeholders, ", "),
 	)
-	if err := conn.QueryRowContext(r, sqlStr, vals...).Scan(&childID); err != nil {
+	childID, err := insertReturningID(r, conn, p.Dialect, sqlStr, vals...)
+	if err != nil {
 		return web.Fail(err)
 	}
 
+	if gapChild != nil && gapChild.Hooks.AfterCreate != nil {
+		_ = gapChild.Hooks.AfterCreate(r, childID, payload)
+	}
 	p.recordActivity(r, res.Slug, &parentID, "related_created", fmt.Sprintf("Added %s #%d to %s #%d", rel.Label, childID, res.SingularLabel, parentID))
 	return web.JSON(map[string]any{"ok": true, "id": childID}).WithStatus(http.StatusCreated)
 }
@@ -300,7 +335,7 @@ func (p *Panel) handleRelatedUpdate(r *web.Request, res *Resource) *web.Response
 		return web.Abort(http.StatusNotFound)
 	}
 	rel := findRelation(res, r.PathValue("relSlug"))
-	if rel == nil || !rel.CanUpdate {
+	if rel == nil || !rel.CanUpdate || !rel.isHasMany() {
 		return web.Abort(http.StatusForbidden)
 	}
 	conn := db.From(r)
@@ -310,24 +345,35 @@ func (p *Panel) handleRelatedUpdate(r *web.Request, res *Resource) *web.Response
 	if resp := p.authorizeParent(r, res, parentID, true); resp != nil {
 		return resp
 	}
+	if child := p.relatedChild(r, res, rel); child != nil {
+		return p.relatedUpdateThrough(r, res, rel, child, parentID)
+	}
+	// A tab with a gap writes by SQL, after the Resource that owns the table has read the row.
+	gapChild := p.relatedChildOf(r, res, rel)
+	if gapChild != nil {
+		if _, resp := p.relatedRawGuard(r, res, rel, gapChild, parentID, "update"); resp != nil {
+			return resp
+		}
+	}
 
 	payload, err := readJSONBody(r)
 	if err != nil {
 		return web.Fail(err)
 	}
+	if gapChild != nil && gapChild.Hooks.BeforeUpdate != nil {
+		if payload, err = gapChild.Hooks.BeforeUpdate(r, childID, payload); err != nil {
+			return web.Fail(err)
+		}
+	}
 
-	fields := rel.EffectiveFields()
-	cleaned, fieldErrs := extractFieldsFromList(fields, payload)
-	if len(fieldErrs) > 0 {
-		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
+	fields, cleaned, resp := p.relatedPrepare(r, rel, resourceOr(gapChild, res), payload, childID, p.relatedRow(r, rel.Table, childID))
+	if resp != nil {
+		return resp
 	}
 
 	setParts := make([]string, 0, len(fields)+1)
 	vals := make([]any, 0, len(fields)+3)
 	for _, f := range fields {
-		if f.SkipSave || f.Name == rel.ForeignKey {
-			continue
-		}
 		vals = append(vals, cleaned[f.Name])
 		setParts = append(setParts, fmt.Sprintf(`"%s" = $%d`, f.Name, len(vals)))
 	}
@@ -339,11 +385,22 @@ func (p *Panel) handleRelatedUpdate(r *web.Request, res *Resource) *web.Response
 		fmt.Sprintf(`"id" = $%d`, len(vals)-1),
 		fmt.Sprintf(`"%s" = $%d`, rel.ForeignKey, len(vals)),
 	}
-	whereParts, vals, _ = p.appendTenantWhere(r, res, "", whereParts, vals, len(vals)+1)
+	tenantRes := res
+	if gapChild != nil {
+		tenantRes = gapChild
+		if gapChild.SoftDeletes {
+			whereParts = append(whereParts, `"deleted_at" IS NULL`)
+		}
+	}
+	whereParts, vals, _ = p.appendTenantWhere(r, tenantRes, "", whereParts, vals, len(vals)+1)
 
 	sqlStr := fmt.Sprintf(`UPDATE "%s" SET %s WHERE %s`, rel.Table, strings.Join(setParts, ", "), strings.Join(whereParts, " AND "))
+	sqlStr, vals = p.Dialect.RewriteSQLWithArgs(sqlStr, vals...)
 	if _, err := conn.ExecContext(r, sqlStr, vals...); err != nil {
 		return web.Fail(err)
+	}
+	if gapChild != nil && gapChild.Hooks.AfterUpdate != nil {
+		_ = gapChild.Hooks.AfterUpdate(r, childID, payload)
 	}
 
 	p.recordActivity(r, res.Slug, &parentID, "related_updated", fmt.Sprintf("Updated %s #%d on %s #%d", rel.Label, childID, res.SingularLabel, parentID))
@@ -364,7 +421,7 @@ func (p *Panel) handleRelatedDestroy(r *web.Request, res *Resource) *web.Respons
 		return web.Abort(http.StatusNotFound)
 	}
 	rel := findRelation(res, r.PathValue("relSlug"))
-	if rel == nil || !rel.CanDelete {
+	if rel == nil || !rel.CanDelete || !rel.isHasMany() {
 		return web.Abort(http.StatusForbidden)
 	}
 	conn := db.From(r)
@@ -374,12 +431,38 @@ func (p *Panel) handleRelatedDestroy(r *web.Request, res *Resource) *web.Respons
 	if resp := p.authorizeParent(r, res, parentID, true); resp != nil {
 		return resp
 	}
+	if child := p.relatedChild(r, res, rel); child != nil {
+		return p.relatedDestroyThrough(r, res, rel, child, parentID)
+	}
+
+	// A tab with a gap deletes by SQL, after the Resource that owns the table has read the row;
+	// its tenant, its soft deletes and its hooks apply, not the parent's.
+	if gapChild := p.relatedChildOf(r, res, rel); gapChild != nil {
+		key, resp := p.relatedRawGuard(r, res, rel, gapChild, parentID, "delete")
+		if resp != nil {
+			return resp
+		}
+		if gapChild.Hooks.BeforeDelete != nil {
+			if err := gapChild.Hooks.BeforeDelete(r, hookID(key)); err != nil {
+				return web.Fail(err)
+			}
+		}
+		if err := p.deleteRawChild(r, gapChild, key); err != nil {
+			return relatedFailure(err)
+		}
+		if gapChild.Hooks.AfterDelete != nil {
+			_ = gapChild.Hooks.AfterDelete(r, hookID(key))
+		}
+		p.recordActivity(r, res.Slug, &parentID, "related_deleted", fmt.Sprintf("Deleted %s #%d from %s #%d", rel.Label, childID, res.SingularLabel, parentID))
+		return web.JSON(map[string]any{"ok": true})
+	}
 
 	whereParts := []string{`"id" = $1`, fmt.Sprintf(`"%s" = $2`, rel.ForeignKey)}
 	args := []any{childID, parentID}
 	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 3)
 
 	sqlStr := fmt.Sprintf(`DELETE FROM "%s" WHERE %s`, rel.Table, strings.Join(whereParts, " AND "))
+	sqlStr, args = p.Dialect.RewriteSQLWithArgs(sqlStr, args...)
 	if _, err := conn.ExecContext(r, sqlStr, args...); err != nil {
 		return web.Fail(err)
 	}
@@ -417,6 +500,12 @@ func (p *Panel) handleRelatedAttach(r *web.Request, res *Resource) *web.Response
 		return web.JSON(map[string]any{"error": "related_id is required"}).WithStatus(http.StatusBadRequest)
 	}
 
+	if ok, err := p.relatedTargetExists(r, res, rel, body.RelatedID); err != nil {
+		return web.Fail(err)
+	} else if !ok {
+		return web.Abort(http.StatusNotFound)
+	}
+
 	cols := []string{fmt.Sprintf(`"%s"`, rel.ParentPivotKey), fmt.Sprintf(`"%s"`, rel.RelatedPivotKey)}
 	vals := []any{parentID, body.RelatedID}
 	placeholders := []string{"$1", "$2"}
@@ -424,6 +513,11 @@ func (p *Panel) handleRelatedAttach(r *web.Request, res *Resource) *web.Response
 	if len(rel.PivotFields) > 0 && body.Pivot != nil {
 		cleaned, errs := extractFieldsFromList(rel.PivotFields, body.Pivot)
 		if len(errs) > 0 {
+			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
+		}
+		if errs, err := p.belongsToFieldErrors(r, rel.PivotFields, cleaned); err != nil {
+			return web.Fail(err)
+		} else if len(errs) > 0 {
 			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
 		}
 		for _, pf := range rel.PivotFields {
@@ -437,10 +531,12 @@ func (p *Panel) handleRelatedAttach(r *web.Request, res *Resource) *web.Response
 		`INSERT INTO "%s" (%s) VALUES (%s)`,
 		rel.PivotTable, strings.Join(cols, ", "), strings.Join(placeholders, ", "),
 	)
+	sqlStr, vals = p.Dialect.RewriteSQLWithArgs(sqlStr, vals...)
 	if _, err := conn.ExecContext(r, sqlStr, vals...); err != nil {
 		return web.Fail(err)
 	}
 
+	p.recordActivity(r, res.Slug, &parentID, "related_attached", fmt.Sprintf("Attached %s #%d to %s #%d", rel.Label, body.RelatedID, res.SingularLabel, parentID))
 	return web.JSON(map[string]any{"ok": true}).WithStatus(http.StatusCreated)
 }
 
@@ -458,7 +554,11 @@ func (p *Panel) handleRelatedDetach(r *web.Request, res *Resource) *web.Response
 		return web.Abort(http.StatusNotFound)
 	}
 	rel := findRelation(res, r.PathValue("relSlug"))
-	if rel == nil || rel.Type != "belongs_to_many" || !rel.CanDetach || rel.PivotTable == "" {
+	if rel == nil {
+		return web.Abort(http.StatusForbidden)
+	}
+	dissociate := rel.isHasMany()
+	if dissociate && !rel.CanDissociate || !dissociate && (rel.Type != "belongs_to_many" || !rel.CanDetach || rel.PivotTable == "") {
 		return web.Abort(http.StatusForbidden)
 	}
 	conn := db.From(r)
@@ -468,14 +568,19 @@ func (p *Panel) handleRelatedDetach(r *web.Request, res *Resource) *web.Response
 	if resp := p.authorizeParent(r, res, parentID, true); resp != nil {
 		return resp
 	}
+	if dissociate {
+		return p.handleRelatedDissociate(r, res, rel, parentID)
+	}
 
 	sqlStr := fmt.Sprintf(
 		`DELETE FROM "%s" WHERE "%s" = $1 AND "%s" = $2`,
 		rel.PivotTable, rel.ParentPivotKey, rel.RelatedPivotKey,
 	)
-	if _, err := conn.ExecContext(r, sqlStr, parentID, childID); err != nil {
+	sqlStr, args := p.Dialect.RewriteSQLWithArgs(sqlStr, parentID, childID)
+	if _, err := conn.ExecContext(r, sqlStr, args...); err != nil {
 		return web.Fail(err)
 	}
+	p.recordActivity(r, res.Slug, &parentID, "related_detached", fmt.Sprintf("Detached %s #%d from %s #%d", rel.Label, childID, res.SingularLabel, parentID))
 	return web.JSON(map[string]any{"ok": true})
 }
 
@@ -504,8 +609,11 @@ func (p *Panel) handleRelatedAttachableOptions(r *web.Request, res *Resource) *w
 	if q != "" {
 		whereParts = append(whereParts, fmt.Sprintf(`CAST(%s AS TEXT) ILIKE $%d`, quoteIdent(titleCol), argIdx))
 		args = append(args, "%"+q+"%")
+		argIdx++
 	}
-	sqlStr := fmt.Sprintf(`SELECT "id", %s FROM %s WHERE %s ORDER BY %s ASC LIMIT 50`, quoteIdent(titleCol), quoteIdent(rel.Table), strings.Join(whereParts, " AND "), quoteIdent(titleCol))
+	whereParts, args, _ = p.appendOptionScope(r, rel.Table, "", whereParts, args, argIdx)
+	sqlStr := fmt.Sprintf(`SELECT "id", %s FROM %s WHERE %s ORDER BY %s ASC, "id" LIMIT 50`, quoteIdent(titleCol), quoteIdent(rel.Table), strings.Join(whereParts, " AND "), quoteIdent(titleCol))
+	sqlStr, args = p.Dialect.RewriteSQLWithArgs(sqlStr, args...)
 	rows, err := db.From(r).QueryContext(r, sqlStr, args...)
 	if err != nil {
 		return web.Fail(err)
@@ -517,6 +625,9 @@ func (p *Panel) handleRelatedAttachableOptions(r *web.Request, res *Resource) *w
 		var id int64
 		var label any
 		if err := rows.Scan(&id, &label); err == nil {
+			if b, ok := label.([]byte); ok {
+				label = string(b) // MySQL gives text as bytes
+			}
 			opts = append(opts, Option{Value: fmt.Sprintf("%d", id), Label: fmt.Sprintf("%v", label)})
 		}
 	}

@@ -219,3 +219,29 @@ func TestFormatSQLLiteralPerDialect(t *testing.T) {
 		}
 	}
 }
+
+// G3: a nullability that could not be read is kept as "nullable", so a failing catalog is asked once.
+func TestSortColumnNullabilityIsKeptWhenTheLookupFails(t *testing.T) {
+	r, conn := newBackupFixture(t, `CREATE TABLE g3 (a INTEGER NOT NULL, b INTEGER NULL)`)
+	p := New("T", "/admin").WithDialect(DialectSQLite)
+	res := &Resource{Slug: "g3", Table: "g3"}
+	if p.sortColumnNullable(r, conn, res, "a") || !p.sortColumnNullable(r, conn, res, "b") {
+		t.Fatal("the catalog was not read: a is NOT NULL and b is NULL")
+	}
+	// A column that the catalog does not list.
+	if !p.sortColumnNullable(r, conn, res, "missing") {
+		t.Error("a column that is not in the catalog is not nullable")
+	}
+	if v, ok := p.nullableColumns.Load("g3\x00missing"); !ok || v != true {
+		t.Errorf("the answer for a column with no row was not kept: %v %v", v, ok)
+	}
+	// A catalog that fails.
+	_ = conn.Close()
+	other := &Resource{Slug: "g3b", Table: "g3b"}
+	if !p.sortColumnNullable(r, conn, other, "x") {
+		t.Error("a failed lookup is not nullable")
+	}
+	if v, ok := p.nullableColumns.Load("g3b\x00x"); !ok || v != true {
+		t.Errorf("the answer of a failed lookup was not kept: %v %v", v, ok)
+	}
+}

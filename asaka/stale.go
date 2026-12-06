@@ -109,10 +109,12 @@ func (m saveMeta) checks(res *Resource) bool {
 // column of little entropy that the page does not show (BeforeFill may hide it)
 // cannot be guessed from a version. Without a key in ctx it is a plain
 // SHA-256. A text and the same bytes hash alike, and bytes are hashed as they
-// are. The internal __ap columns of a ModelPolicy are left out. Changing
+// are. The internal __ap columns of a ModelPolicy are left out, and so are the
+// columns in skip: the ones that VisibleFor hides from the user, whose changes
+// the user could otherwise tell by a version that moved. Changing
 // APP_KEY changes every version, so a form opened before the change is
 // refused once.
-func hashRow(ctx context.Context, row map[string]any) string {
+func hashRow(ctx context.Context, row map[string]any, skip map[string]bool) string {
 	var mac hash.Hash
 	if key := appKey(ctx); key != nil {
 		mac = hmac.New(sha256.New, append([]byte("asaka:record-version:"), key...))
@@ -121,7 +123,7 @@ func hashRow(ctx context.Context, row map[string]any) string {
 	}
 	keys := make([]string, 0, len(row))
 	for k := range row {
-		if !strings.HasPrefix(k, policyAlias) {
+		if !strings.HasPrefix(k, policyAlias) && !skip[k] {
 			keys = append(keys, k)
 		}
 	}
@@ -174,11 +176,16 @@ type tenantCond struct {
 	column string
 	value  any
 	ok     bool
+	// scope is the Scope of the Resource's ModelPolicy, built from the
+	// request; nil when there is none.
+	scope *readScope
+	// deny reads no row: the tenant is not known.
+	deny bool
 }
 
 func (p *Panel) tenantCondOf(r *web.Request, res *Resource) tenantCond {
-	col, val, ok := p.tenantScope(r, res)
-	return tenantCond{col, val, ok}
+	col, val, mode := p.tenantState(r, res)
+	return tenantCond{col, val, mode == tenantOn, p.readScopeOf(r, res), mode == tenantUnresolved}
 }
 
 // readRecordRow reads the whole row of a record the way a save reads it: every
@@ -193,6 +200,12 @@ func (p *Panel) readRecordRow(ctx context.Context, tc tenantCond, res *Resource,
 	if tc.ok {
 		whereParts = append(whereParts, fmt.Sprintf(`base.%s = $2`, quoteIdent(tc.column)))
 		args = append(args, tc.value)
+	}
+	if tc.deny {
+		whereParts = append(whereParts, "1 = 0")
+	}
+	if tc.scope != nil {
+		whereParts, args, _ = appendScopeCond(ctx, tc.scope, res, "base", whereParts, args, len(args)+1)
 	}
 	q := fmt.Sprintf(`SELECT base.* FROM %s AS base WHERE %s LIMIT 1`, quoteIdent(res.Table), strings.Join(whereParts, " AND "))
 	if lock && dialectOf(conn) != DialectSQLite {
@@ -223,7 +236,7 @@ func (p *Panel) recordVersion(r *web.Request, res *Resource, key any) (string, e
 	if err != nil || row == nil {
 		return "", err
 	}
-	return hashRow(r, row), nil
+	return hashRow(r, row, res.hiddenFields), nil
 }
 
 // precheckVersion refuses a save early, before any hook runs, when its version
@@ -240,7 +253,7 @@ func (p *Panel) precheckVersion(r *web.Request, res *Resource, key any, meta sav
 	if row == nil {
 		return web.Abort(http.StatusNotFound)
 	}
-	version := hashRow(r, row)
+	version := hashRow(r, row, res.hiddenFields)
 	if res.Model != nil {
 		if version, err = res.Model.version(r, key, p.modelScope(r, res)); err != nil {
 			if isNotFound(err) {
