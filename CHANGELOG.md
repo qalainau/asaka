@@ -2,6 +2,20 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.31.0] - Unreleased (2026-12-06)
+
+### Added
+
+- Per-panel MCP server via `Panel.WithMCP(asaka.MCPConfig{...})` (configured after `WithAPI`, requiring `asaka.Package`), mounted at `/api/<panel>/mcp` (for example `/api/admin/mcp`) on the official MCP Go SDK v1.9 using stateless Streamable HTTP JSON responses without SSE or server-side sessions.
+- Automatic MCP tool registration for `API: true` resources and actions (`<resource>_list`, `<resource>_get`, `<resource>_<action>`), with search, filters, sorting, `page`/`cursor` pagination (max `100`), schemas generated from `describe` and `Form`/`ActionInput`, and `readOnlyHint` / `destructiveHint` annotations.
+- Per-record `_version` values on `list` and `get` responses (`updated_at` when available, otherwise a hash of the API-visible row) and optimistic concurrency checks via `versions` (optional on REST API actions while validating every supplied ID; required for all IDs on MCP record actions; not required on header actions), returning error code `stale` on version mismatch.
+- API-shaped `structuredContent` paired with short text `content` summaries on MCP tool results, with tool failures returned via `isError: true` and unknown tools returned as JSON-RPC protocol errors.
+
+### Security
+
+- MCP endpoints share the panel REST API guard, panel gate, stateless session refusal, `X-Asaka-Tenant` tenant membership verification, and rate limits.
+- Two-step confirmation for `RequiresConfirmation` actions over MCP: the initial call performs no mutation and returns target row labels and `version` values, submitted `data`, and a 10-minute HMAC-SHA256 confirmation token signed with the app key and bound to action, user, tenant, and expiry; replaying with altered `ids`/`versions`/`data` or an expired or tampered token is refused.
+
 ## [v0.30.0] - 2026-12-06
 
 ### Added

@@ -326,6 +326,13 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	}
 
 	selectCols := res.selectColumnsForPolicy(joins)
+	if isAPI(r) {
+		var err error
+		selectCols, err = p.apiSelectColumns(r, res, selectCols)
+		if err != nil {
+			return web.Fail(err)
+		}
+	}
 	if validGroup != "" && pagMode != PaginationCursor && p.Dialect.Normalized() == DialectSQLite {
 		// SQLite hands a datetime back as a time, and the page shows it as a date: the IN list of the group aggregates needs the stored text.
 		selectCols = append(selectCols, fmt.Sprintf(`CAST(base."%s" AS TEXT) AS "%s"`, validGroup, groupRawAlias))

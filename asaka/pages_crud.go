@@ -17,6 +17,13 @@ func (p *Panel) fetchRecordByID(r *web.Request, res *Resource, id any, includeTr
 	joins, _ := res.relationJoins()
 	joinSQL, args := p.joinSQLFor(r, res, joins)
 	selectCols := res.selectColumnsForPolicy(joins)
+	if isAPI(r) {
+		var err error
+		selectCols, err = p.apiSelectColumns(r, res, selectCols)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	whereParts := []string{fmt.Sprintf(`base."id" = $%d`, len(args)+1)}
 	args = append(args, sqlKey(id))

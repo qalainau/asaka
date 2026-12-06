@@ -110,8 +110,9 @@ func (p *Panel) bulkLimit(res *Resource, action *Action) int {
 // same) or "all" (every row of the list's query), and except leaves rows out
 // of either. Nothing in it says how many rows there are.
 type bulkBody struct {
-	IDs  []json.RawMessage `json:"ids"`
-	Data map[string]any    `json:"data"`
+	Versions map[string]string `json:"versions"`
+	IDs      []json.RawMessage `json:"ids"`
+	Data     map[string]any    `json:"data"`
 	// RequestID is made by the screen for each request and echoed in the result, so "continue" resends only the request that the result belongs to.
 	RequestID string `json:"request_id"`
 	Selection *struct {
@@ -355,6 +356,13 @@ func (p *Panel) loadBulkRecords(r *web.Request, res *Resource, entries []*bulkEn
 		joins, _ := res.relationJoins()
 		cols = res.selectColumnsForPolicy(joins)
 		joinSQL, joinArgs = p.joinSQLFor(r, res, joins)
+	}
+	if full && isAPI(r) {
+		var err error
+		cols, err = p.apiSelectColumns(r, res, cols)
+		if err != nil {
+			return err
+		}
 	}
 	reads := res.SoftDeletes && includeTrashed
 	if reads {
@@ -887,14 +895,15 @@ func runEach(r *web.Request, res *Resource, action *Action, e *bulkEntry, data m
 	}
 }
 
-// runBulkAction runs a row or bulk action on the selected rows.
-func (p *Panel) runBulkAction(r *web.Request, res *Resource, action *Action, entries []*bulkEntry, body bulkBody, formData map[string]any) *web.Response {
+// prepareBulkAction reads and authorizes rows and checks API versions before
+// execution or an MCP confirmation preview. It never runs an action.
+func (p *Panel) prepareBulkAction(r *web.Request, res *Resource, action *Action, entries []*bulkEntry, body bulkBody) (*bulkRun, *web.Response) {
 	run := &bulkRun{p: p, r: r, res: res, label: action.Label, kind: "action", entries: entries, allOrNothing: action.Each == nil, requestID: body.RequestID}
 	_, _, scoped := p.tenantScope(r, res)
 	perRecord := res.Policy.CanViewRecord != nil || isAPI(r) || res.Policy.CanUpdateRecord != nil || action.Authorize != nil || action.Each != nil
 	if perRecord || scoped || p.readScopeOf(r, res) != nil {
 		if err := p.loadBulkRecords(r, res, entries, false, perRecord); err != nil {
-			return web.Fail(err)
+			return run, web.Fail(err)
 		}
 		// Running an action changes the records, so the user needs the update of each one.
 		run.hideUnviewableLabels()
@@ -925,10 +934,26 @@ func (p *Panel) runBulkAction(r *web.Request, res *Resource, action *Action, ent
 			}
 		}
 	}
+	if isAPI(r) && body.Versions != nil {
+		for _, e := range entries {
+			if e.pending() && e.rec != nil && body.Versions[fmt.Sprint(e.id())] != apiRecord(r, res, e.rec)["_version"] {
+				e.set(BulkRejected, "stale", "This record changed. Read it again and reconsider before running the action.")
+			}
+		}
+	}
 	if run.stopIfRefused() {
-		return run.finish("")
+		return run, run.finish("")
 	}
 
+	return run, nil
+}
+
+// runBulkAction runs a row or bulk action on the selected rows.
+func (p *Panel) runBulkAction(r *web.Request, res *Resource, action *Action, entries []*bulkEntry, body bulkBody, formData map[string]any) *web.Response {
+	run, response := p.prepareBulkAction(r, res, action, entries, body)
+	if response != nil {
+		return response
+	}
 	var msg, logMsg string
 	if action.Each != nil {
 		stopped := false

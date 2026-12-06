@@ -904,3 +904,82 @@ approveAction := asaka.ActionInput(
 	},
 )
 ```
+
+## MCP (v0.31+)
+
+Asaka exposes an optional Model Context Protocol (MCP) server per panel, built on the official MCP Go SDK (`v1.9`) using stateless Streamable HTTP with JSON responses (no SSE streams and no server-side MCP sessions).
+
+### Enabling MCP
+
+Call `Panel.WithMCP` **after** `WithAPI` on a panel using `asaka.Package`:
+
+```go
+panel := asaka.New("Admin", "/admin").
+	WithAPI(asaka.APIConfig{Guard: auth.Via(apitokens.User)}).
+	WithMCP(asaka.MCPConfig{
+		Name:         "Admin",
+		Instructions: "Read before changing records.",
+	})
+```
+
+Enabling MCP mounts the endpoint at `/api/admin/mcp` (under the panel's API prefix). It shares the full REST API security stack:
+
+- API authentication guard
+- Panel access gate
+- Stateless session refusal (cookie-based sessions are rejected)
+- Tenant membership enforcement via `X-Asaka-Tenant`
+- API rate limits
+
+### Tools and Schemas
+
+Only resources and actions opted in with `API: true` are registered as MCP tools. Tool names follow `<resource>_list`, `<resource>_get`, and `<resource>_<action>` — for example `orders_list`, `orders_get`, and `orders_approve`.
+
+- **`list` tools** support search, filters, sorting, and `page`/`cursor` pagination (maximum page size `100`).
+- **Input schemas** are generated from resource `describe` metadata and `Form` / `ActionInput` definitions.
+- **Tool annotations** advertise `readOnlyHint` and `destructiveHint` so clients can distinguish reads from destructive mutations.
+
+### Connecting a Client
+
+Register the server with Claude Code:
+
+```sh
+claude mcp add --transport http admin https://example.com/api/admin/mcp --header "Authorization: Bearer <token>"
+```
+
+Or query `tools/list` directly with `curl`:
+
+```sh
+curl -sS -X POST https://example.com/api/admin/mcp \
+  -H "Authorization: Bearer <token>" \
+  -H "Accept: application/json, text/event-stream" \
+  -H "Content-Type: application/json" \
+  -H "MCP-Protocol-Version: 2025-06-18" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+Include `-H "X-Asaka-Tenant: <tenant>"` when calling a multi-tenant panel.
+
+### Optimistic Concurrency (`_version` and `versions`)
+
+Every record returned by `list` and `get` includes a `_version` field. Asaka uses `updated_at` when available and falls back to a hash of the API-visible row otherwise.
+
+- **REST API actions**: the `versions` map is optional; when provided, every supplied ID is validated.
+- **MCP record actions**: `versions` is **required** for all target `ids`.
+- **MCP header actions** (actions with no `ids`): `versions` is not required.
+
+If any target row has changed since it was read, the affected row is rejected with error code `stale`. Callers should reread the affected record(s) and reconsider before retrying.
+
+### Two-Step Confirmation (`RequiresConfirmation`)
+
+Actions marked with `RequiresConfirmation` use a two-step flow over MCP:
+
+1. **First call**: executes nothing and returns the target rows (`label` and `version`), the submitted `data`, and a confirmation token.
+2. **Second call**: repeat the call with the exact same `ids`, `versions`, `data`, and confirmation token within **10 minutes**.
+
+Confirmation tokens are signed with HMAC-SHA256 using the application key and bind the action, user, tenant, and expiry. Any change to `ids`, `versions`, or `data`, as well as an expired or tampered token, is refused.
+
+### Responses and Errors
+
+- Successful tool calls return API-shaped `structuredContent` paired with a short text `content` summary.
+- Domain, validation, authorization, `stale`, and confirmation errors return a tool result with `isError: true`.
+- Calling an unknown tool returns a JSON-RPC protocol error.

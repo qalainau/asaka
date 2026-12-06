@@ -2,6 +2,7 @@ package asaka
 
 import (
 	"context"
+	"reflect"
 	"strings"
 
 	"go.laravel.com/web"
@@ -313,6 +314,7 @@ func (c Column) SummarizeRange() Column {
 // Action defines a custom row, header, or bulk action button with optional modal form.
 type Action struct {
 	typedInput           bool
+	inputType            reflect.Type
 	API                  bool                                                                        `json:"-"`
 	Name                 string                                                                      `json:"name"`
 	Label                string                                                                      `json:"label"`

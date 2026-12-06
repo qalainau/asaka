@@ -573,3 +573,12 @@ go test ./asaka/stubs
 - **Shared behavior**: Reuse panel policies, `Scope`, visibility (hidden/password, non-empty `HiddenOn`, and `ToggledHiddenByDefault` omitted), form validation, and bulk JSON results without flash messages. Cursor/page pagination is capped at 100.
 - **Typed actions**: A `Form` is required (package startup validation); decoding errors return `422` field errors. Share UI/API handlers with `ActionInput[T](action, func(context.Context, []int64, T) (string, error))`.
 - **Unsupported**: Actions execute synchronously (`200`); v0.30 has no queued-action `202` or status URL. Queued actions, workflow `ResumeAction`, and replicate links are unsupported over the API.
+
+### MCP (v0.31+)
+
+- **Setup**: Call `Panel.WithMCP(asaka.MCPConfig{Name: "...", Instructions: "..."})` **after** `WithAPI`. Requires `asaka.Package`. Mounts at `/api/<panel>/mcp` (e.g. `/api/admin/mcp`).
+- **Exposure**: Only resources and actions with `API: true` become tools (`<resource>_list`, `<resource>_get`, `<resource>_<action>`). `list` supports search, filters, sorting, and `page`/`cursor` pagination (max `100`). Schemas come from `describe` and `Form`/`ActionInput`, with `readOnlyHint` and `destructiveHint`.
+- **Transport & Auth**: Official MCP Go SDK v1.9 stateless Streamable HTTP returning JSON (no SSE, no sessions). Requests must send `Accept: application/json, text/event-stream`, `Content-Type: application/json`, and `MCP-Protocol-Version: 2025-06-18`. Shares the API guard, panel gate, stateless session refusal, `X-Asaka-Tenant` membership check, and rate limits.
+- **Optimistic Concurrency**: `list` and `get` return `_version` (`updated_at` or a hash of the API-visible row). REST API `versions` is optional (validating every supplied ID); MCP record actions require `versions` for all `ids`, while header actions (no `ids`) require none. Mismatches fail with code `stale` — reread and reconsider before retrying.
+- **Confirmation (`RequiresConfirmation`)**: First MCP call executes nothing and returns target row `label`/`version`, `data`, and an HMAC-SHA256 confirmation token (bound to action, user, tenant, and a 10-minute expiry using the app key). Repeat with the exact `ids`, `versions`, `data`, and token within 10 minutes; changed inputs or expired/tampered tokens are refused.
+- **Responses & Errors**: Tool calls return API-shaped `structuredContent` plus short text `content`. Tool failures return `isError: true`; unknown tools return a JSON-RPC protocol error.

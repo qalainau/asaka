@@ -37,6 +37,11 @@ func (p *Panel) tenantSessionKey() string {
 
 // SelectedTenantID returns the tenant ID stored in the session (if any).
 func (p *Panel) SelectedTenantID(r *web.Request) (string, bool) {
+	if r != nil {
+		if t, ok := r.Value(queuedTenantKey{}).(queuedTenant); ok && t.column == p.TenantColumn {
+			return fmt.Sprint(t.value), !t.all && t.value != nil
+		}
+	}
 	if r == nil || r.Session() == nil {
 		return "", false
 	}

@@ -26,6 +26,7 @@ type PanelLink struct {
 // Panel holds registered admin resources, custom pages, widgets, clusters, auth, tenancy, and theme settings.
 type Panel struct {
 	api *APIConfig
+	mcp *MCPConfig
 	// tenantChoice caches the tenant that a request resolved (see currentTenantID).
 	tenantChoice          sync.Map
 	ID                    string
@@ -490,6 +491,9 @@ func (p *Panel) accessControlError() error {
 // It panics if the panel has no Guard, no enabled Auth and WithoutAuth was not called,
 // and if the panel uses WithQueuedCSV, which needs asaka.Package to register its jobs.
 func (p *Panel) Mount(route *routing.Router) {
+	if err := p.mcpError(); err != nil {
+		panic(err.Error())
+	}
 	if p.api != nil {
 		panic("asaka: WithAPI needs asaka.Package to register routes in the API group")
 	}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"strings"
 	"time"
 
@@ -33,6 +34,7 @@ func (a Action) WithAPI() Action              { a.API = true; return a }
 // ActionInput decodes validated form values for both UI and API actions.
 func ActionInput[T any](a Action, run func(context.Context, []int64, T) (string, error)) Action {
 	a.typedInput = true
+	a.inputType = reflect.TypeFor[T]()
 	return a.WithRunForm(func(ctx context.Context, ids []int64, data map[string]any) (string, error) {
 		var input T
 		b, err := json.Marshal(data)
@@ -69,8 +71,12 @@ type apiRowValues struct {
 	row     map[string]any
 	values  map[string]any
 	numeric map[string]bool
+	version string
 }
-type apiRequestState struct{ rows map[string]apiRowValues }
+type apiRequestState struct {
+	rows       map[string]apiRowValues
+	timestamps map[string]bool
+}
 
 func isAPI(r *web.Request) bool { v, _ := r.Value(apiRequestKey{}).(*apiRequestState); return v != nil }
 func apiErrorResponse(status int) *web.Response {
@@ -80,6 +86,9 @@ func apiErrorResponse(status int) *web.Response {
 	return web.JSON(map[string]any{"message": http.StatusText(status)}).WithStatus(status)
 }
 func (p *Panel) apiError() error {
+	if err := p.mcpError(); err != nil {
+		return err
+	}
 	for _, res := range p.Resources {
 		if res == nil {
 			continue
@@ -232,8 +241,9 @@ func (m apiTenantMiddleware) Handle(r *web.Request, next web.Next) *web.Response
 	}
 	if p.accounts != nil {
 		// accounts.guard only uses session for redirects; force its JSON branch.
-		r.Header.Set("Accept", "application/json")
-		if p.accounts.guard(r, true) != nil {
+		gateRequest := r.WithHTTP(r.Request.Clone(r.Context()))
+		gateRequest.Header.Set("Accept", "application/json")
+		if p.accounts.guard(gateRequest, true) != nil {
 			return apiErrorResponse(403)
 		}
 	}
@@ -278,6 +288,9 @@ func (p *Panel) mountAPI(route *routing.Router) {
 	}
 	route = route.Prefix(prefix).Middleware(apiGuardMiddleware{p}, apiTenantMiddleware{p}, middleware.ThrottlePerMinute(limit).WithBucket("asaka:api:"+prefix))
 	route.Get("/", p.describeAPI)
+	if p.mcp != nil {
+		p.mountMCP(route)
+	}
 	for _, res := range p.Resources {
 		if res == nil || !res.API {
 			continue
@@ -395,6 +408,7 @@ func apiRecord(r *web.Request, res *Resource, row map[string]any) map[string]any
 			}
 		}
 	}
+	out["_version"] = apiVersion(r, res, row, out)
 	return out
 }
 func (p *Panel) describeAPI(r *web.Request) *web.Response {

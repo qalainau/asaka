@@ -829,7 +829,13 @@ func queryRowsAsMaps(ctx context.Context, conn *db.DB, query string, args ...any
 					values[name] = v
 				}
 			}
-			state.rows[fmt.Sprintf("%p", m)] = apiRowValues{row: m, values: values, numeric: numeric}
+			version := ""
+			if v, ok := values[apiVersionAlias]; ok {
+				version = apiTimestamp(v)
+			}
+			delete(m, apiVersionAlias)
+			delete(values, apiVersionAlias)
+			state.rows[fmt.Sprintf("%p", m)] = apiRowValues{row: m, values: values, numeric: numeric, version: version}
 		}
 		out = append(out, m)
 	}
