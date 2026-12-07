@@ -8,6 +8,9 @@ import (
 )
 
 func (m *mcpRequest) addActionRunTools(s *mcp.Server) {
+	if !m.p.hasQueuedAPIActions() {
+		return
+	}
 	for _, cancel := range []bool{false, true} {
 		name, description := "action_runs_get", "Read the status of your queued action run."
 		if cancel {

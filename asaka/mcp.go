@@ -61,7 +61,10 @@ func (p *Panel) toolError(configs ...*config.Config) error {
 			}
 		}
 	}
-	names := map[string]bool{"action_runs_get": true, "action_runs_cancel": true}
+	names := map[string]bool{}
+	if p.hasQueuedAPIActions() {
+		names["action_runs_get"], names["action_runs_cancel"] = true, true
+	}
 	for _, res := range p.Resources {
 		if res == nil || !res.API {
 			continue

@@ -88,6 +88,9 @@ func (a *asakaPackage) Register(app *laravel.Registrar) error {
 	// after its panel, resource, or last queued action was removed.
 	app.Services(a)
 	app.Jobs(RunAction{})
+	app.Schedule(func(_ context.Context, s *schedule.Schedule) {
+		s.Call("asaka-action-runs-cleanup", func(ctx context.Context) error { return cleanupActionRuns(ctx, time.Now()) }).EveryFiveMinutes()
+	})
 	if queued {
 		// The queued CSV jobs find their panel and Resource through the package.
 		app.Jobs(ImportCSV{}, ExportCSV{})

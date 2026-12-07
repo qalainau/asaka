@@ -25,6 +25,11 @@ import (
 
 func mcpClient(t *testing.T, mutate ...func(*asaka.Panel)) *laraveltest.Client {
 	t.Helper()
+	return mcpClientOptions(t, nil, mutate...)
+}
+
+func mcpClientOptions(t *testing.T, options func(*laravel.Options), mutate ...func(*asaka.Panel)) *laraveltest.Client {
+	t.Helper()
 	res := rsDocResource("docs", asaka.Abilities[RsDoc, RsUser]{Scope: rsOwned}, &rsRun{})
 	res.API = true
 	res.BulkActions = []asaka.Action{asaka.NewAction("touch", "Touch").WithAPI().WithForm(asaka.TextInput("note", "Note").MakeRequired().Node()).WithEach(func(context.Context, map[string]any, map[string]any) error { return nil })}
@@ -46,9 +51,13 @@ func mcpClient(t *testing.T, mutate ...func(*asaka.Panel)) *laraveltest.Client {
 	for _, f := range mutate {
 		f(p)
 	}
-	c := laraveltest.New(t, laravel.Options{Drivers: []db.Driver{sqlite.Driver}, Packages: []laravel.Package{asaka.Package(p)}, Middleware: func(m *laravel.Middleware, _ *config.Config) {
+	opts := laravel.Options{Drivers: []db.Driver{sqlite.Driver}, Packages: []laravel.Package{asaka.Package(p)}, Middleware: func(m *laravel.Middleware, _ *config.Config) {
 		m.Web.Append(inertia.Middleware{Version: func(*web.Request) string { return "test" }})
-	}}, laraveltest.Env(map[string]string{"DATABASE_URL": "sqlite::memory:", "APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}))
+	}}
+	if options != nil {
+		options(&opts)
+	}
+	c := laraveltest.New(t, opts, laraveltest.Env(map[string]string{"DATABASE_URL": "sqlite::memory:", "APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}))
 	_, err := db.From(c.Context()).ExecContext(c.Context(), `CREATE TABLE rs_docs (id INTEGER PRIMARY KEY, title TEXT, owner_id BIGINT, group_id BIGINT, amount BIGINT, sort_order BIGINT, tenant_id BIGINT, deleted_at DATETIME, created_at DATETIME, updated_at DATETIME)`)
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +122,7 @@ func TestMCPDiscoveryAndProtocol(t *testing.T) {
 	mcpPost(c, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"}).AssertStatus(202)
 	r := mcpRPC(t, c, "tools/list", map[string]any{})
 	tools := r["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != 5 {
+	if len(tools) != 3 {
 		t.Fatalf("tools: %+v", tools)
 	}
 	for _, v := range tools {

@@ -74,8 +74,9 @@ type apiRowValues struct {
 	version string
 }
 type apiRequestState struct {
-	rows       map[string]apiRowValues
-	timestamps map[string]bool
+	dispatchErr error
+	rows        map[string]apiRowValues
+	timestamps  map[string]bool
 }
 
 func isAPI(r *web.Request) bool { v, _ := r.Value(apiRequestKey{}).(*apiRequestState); return v != nil }

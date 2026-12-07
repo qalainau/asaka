@@ -20,14 +20,20 @@ import (
 // WithQueue runs an Each action in the application's queue. It requires Package.
 func (a Action) WithQueue() Action { a.queued = true; return a }
 
-func (p *Panel) hasQueuedActions() bool {
+func (p *Panel) hasQueuedAPIActions() bool {
+	return p.hasQueuedActionsMatching(true)
+}
+
+func (p *Panel) hasQueuedActions() bool { return p.hasQueuedActionsMatching(false) }
+
+func (p *Panel) hasQueuedActionsMatching(apiOnly bool) bool {
 	for _, res := range p.Resources {
-		if res == nil {
+		if res == nil || apiOnly && !res.API {
 			continue
 		}
 		for _, group := range [][]Action{res.RowActions, res.BulkActions, res.HeaderActions} {
 			for _, a := range group {
-				if a.queued {
+				if a.queued && (!apiOnly || a.API) {
 					return true
 				}
 			}
@@ -69,7 +75,7 @@ func (p *Panel) queuedActionError() error {
 func actionRunsDDL(d Dialect) []string {
 	q, _ := d.RewriteSQLWithArgs(`CREATE TABLE IF NOT EXISTS "asaka_action_runs" (
  "id" VARCHAR(32) PRIMARY KEY, "panel" VARCHAR(191) NOT NULL, "resource" VARCHAR(191) NOT NULL,
- "action" VARCHAR(191) NOT NULL, "owner" TEXT NOT NULL, "tenant" TEXT NULL, "tenant_kind" VARCHAR(16) NOT NULL,
+ "action" VARCHAR(191) NOT NULL, "owner" TEXT NOT NULL, "recipient" TEXT NOT NULL, "tenant" TEXT NULL, "tenant_kind" VARCHAR(16) NOT NULL,
  "locale" VARCHAR(32) NOT NULL, "status" VARCHAR(16) NOT NULL,
  "total" INTEGER NOT NULL, "done" INTEGER NOT NULL DEFAULT 0, "rejected" INTEGER NOT NULL DEFAULT 0,
  "failed" INTEGER NOT NULL DEFAULT 0, "skipped" INTEGER NOT NULL DEFAULT 0,
@@ -83,45 +89,48 @@ func actionRunsDDL(d Dialect) []string {
 }
 
 type actionRunEntries struct {
-	ActionLabel  string         `json:"action_label"`
-	TenantColumn string         `json:"tenant_column"`
-	SkipTenant   bool           `json:"skip_tenant"`
-	Pending      []actionRunKey `json:"pending"`
-	Results      []BulkRecord   `json:"results"`
+	FailureReason string         `json:"failure_reason,omitempty"`
+	ActionLabel   string         `json:"action_label"`
+	TenantColumn  string         `json:"tenant_column"`
+	SkipTenant    bool           `json:"skip_tenant"`
+	Pending       []actionRunKey `json:"pending"`
+	Results       []BulkRecord   `json:"results"`
 }
 type actionRunKey struct {
 	Key       string `json:"key"`
 	HideLabel bool   `json:"hide_label,omitempty"`
 }
 type actionRun struct {
-	ID          string         `json:"id"`
-	Panel       string         `json:"-"`
-	Resource    string         `json:"resource"`
-	Action      string         `json:"action"`
-	ActionLabel string         `json:"action_label"`
-	Owner       string         `json:"-"`
-	Tenant      sql.NullString `json:"-"`
-	TenantKind  string         `json:"-"`
-	Locale      string         `json:"-"`
-	Status      string         `json:"status"`
-	Total       int            `json:"total"`
-	Done        int            `json:"done"`
-	Rejected    int            `json:"rejected"`
-	Failed      int            `json:"failed"`
-	Skipped     int            `json:"skipped"`
-	Entries     []BulkRecord   `json:"entries"`
-	CreatedAt   any            `json:"created_at"`
-	FinishedAt  any            `json:"finished_at"`
-	cancel      bool
-	stored      actionRunEntries
-	data        map[string]any
+	ID              string         `json:"id"`
+	Panel           string         `json:"-"`
+	Resource        string         `json:"resource"`
+	Action          string         `json:"action"`
+	ActionLabel     string         `json:"action_label"`
+	Owner           string         `json:"-"`
+	Recipient       string         `json:"-"`
+	Reason          string         `json:"reason,omitempty"`
+	Tenant          sql.NullString `json:"-"`
+	TenantKind      string         `json:"-"`
+	Locale          string         `json:"-"`
+	Status          string         `json:"status"`
+	Total           int            `json:"total"`
+	Done            int            `json:"done"`
+	Rejected        int            `json:"rejected"`
+	Failed          int            `json:"failed"`
+	Skipped         int            `json:"skipped"`
+	Entries         []BulkRecord   `json:"entries"`
+	CreatedAt       any            `json:"created_at"`
+	FinishedAt      any            `json:"finished_at"`
+	CancelRequested bool           `json:"cancel_requested"`
+	stored          actionRunEntries
+	data            map[string]any
 }
 
 var actionRunID = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
 func (p *Panel) queueAction(b *bulkRun, a *Action, data map[string]any) *web.Response {
 	owner, _, hasTenant := p.jobViewer(b.r)
-	v := actionRun{ID: randomHex(16), Panel: p.Prefix, Resource: b.res.Slug, Action: a.Name, Owner: owner, Locale: p.localeOf(b.r), Status: "queued", Total: len(b.entries), data: data}
+	v := actionRun{ID: randomHex(16), Panel: p.Prefix, Resource: b.res.Slug, Action: a.Name, Owner: owner, Recipient: p.notificationRecipient(b.r), Locale: p.localeOf(b.r), Status: "queued", Total: len(b.entries), data: data}
 	if hasTenant {
 		_, val, _ := p.tenantScope(b.r, nil)
 		text, kind, err := encodeTenant(val)
@@ -150,7 +159,7 @@ func (p *Panel) queueAction(b *bulkRun, a *Action, data map[string]any) *web.Res
 	if err != nil {
 		return web.Fail(err)
 	}
-	q, args := p.Dialect.RewriteSQLWithArgs(`INSERT INTO "asaka_action_runs" ("id","panel","resource","action","owner","tenant","tenant_kind","locale","status","total","done","rejected","failed","skipped","entries","form_data","created_at") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`, v.ID, v.Panel, v.Resource, v.Action, v.Owner, v.Tenant, v.TenantKind, v.Locale, v.Status, v.Total, v.Done, v.Rejected, v.Failed, v.Skipped, string(entries), string(form), time.Now())
+	q, args := p.Dialect.RewriteSQLWithArgs(`INSERT INTO "asaka_action_runs" ("id","panel","resource","action","owner","tenant","tenant_kind","locale","status","total","done","rejected","failed","skipped","entries","form_data","created_at","recipient") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`, v.ID, v.Panel, v.Resource, v.Action, v.Owner, v.Tenant, v.TenantKind, v.Locale, v.Status, v.Total, v.Done, v.Rejected, v.Failed, v.Skipped, string(entries), string(form), time.Now(), v.Recipient)
 	if _, err := db.From(b.r).ExecContext(b.r, q, args...); err != nil {
 		return web.Fail(err)
 	}
@@ -158,8 +167,10 @@ func (p *Panel) queueAction(b *bulkRun, a *Action, data map[string]any) *web.Res
 	// after that commit, so a worker never sees an uncommitted run.
 	if err := db.AfterCommit(b.r, func(ctx context.Context) error {
 		if err := dispatchQueued(ctx, RunAction{Run: v.ID}); err != nil {
-			v.Status = "failed"
-			_ = v.persist(context.WithoutCancel(ctx), p.Dialect, true)
+			v.fail(context.WithoutCancel(ctx), p.Dialect, err)
+			if state, _ := b.r.Value(apiRequestKey{}).(*apiRequestState); state != nil {
+				state.dispatchErr = err
+			}
 			return err
 		}
 		return nil
@@ -185,21 +196,21 @@ func readActionRun(ctx context.Context, d Dialect, id string) (*actionRun, error
 	if !actionRunID.MatchString(id) {
 		return nil, sql.ErrNoRows
 	}
-	q, args := d.RewriteSQLWithArgs(`SELECT "id","panel","resource","action","owner","tenant","tenant_kind","locale","status","total","done","rejected","failed","skipped","entries","form_data","cancel_requested","created_at","finished_at" FROM "asaka_action_runs" WHERE "id"=$1`, id)
+	q, args := d.RewriteSQLWithArgs(`SELECT "id","panel","resource","action","owner","tenant","tenant_kind","locale","status","total","done","rejected","failed","skipped","entries","form_data","cancel_requested","created_at","finished_at","recipient" FROM "asaka_action_runs" WHERE "id"=$1`, id)
 	var v actionRun
 	var entries, form string
-	if err := db.From(ctx).QueryRowContext(ctx, q, args...).Scan(&v.ID, &v.Panel, &v.Resource, &v.Action, &v.Owner, &v.Tenant, &v.TenantKind, &v.Locale, &v.Status, &v.Total, &v.Done, &v.Rejected, &v.Failed, &v.Skipped, &entries, &form, &v.cancel, &v.CreatedAt, &v.FinishedAt); err != nil {
+	if err := db.From(ctx).QueryRowContext(ctx, q, args...).Scan(&v.ID, &v.Panel, &v.Resource, &v.Action, &v.Owner, &v.Tenant, &v.TenantKind, &v.Locale, &v.Status, &v.Total, &v.Done, &v.Rejected, &v.Failed, &v.Skipped, &entries, &form, &v.CancelRequested, &v.CreatedAt, &v.FinishedAt, &v.Recipient); err != nil {
 		return nil, err
 	}
 	entryDecoder := json.NewDecoder(strings.NewReader(entries))
 	entryDecoder.UseNumber()
 	if err := entryDecoder.Decode(&v.stored); err != nil {
-		return nil, err
+		return &v, err
 	}
 	decoder := json.NewDecoder(strings.NewReader(form))
 	decoder.UseNumber()
 	if err := decoder.Decode(&v.data); err != nil {
-		return nil, err
+		return &v, err
 	}
 	if b, ok := v.CreatedAt.([]byte); ok {
 		v.CreatedAt = string(b)
@@ -207,6 +218,7 @@ func readActionRun(ctx context.Context, d Dialect, id string) (*actionRun, error
 	if b, ok := v.FinishedAt.([]byte); ok {
 		v.FinishedAt = string(b)
 	}
+	v.Reason = v.stored.FailureReason
 	v.ActionLabel = v.stored.ActionLabel
 	v.Entries = v.stored.Results
 	if v.Entries == nil {
@@ -223,7 +235,11 @@ func (v *actionRun) persist(ctx context.Context, d Dialect, finished bool) error
 	if finished {
 		end = time.Now()
 	}
-	q, args := d.RewriteSQLWithArgs(`UPDATE "asaka_action_runs" SET "status"=$1,"done"=$2,"rejected"=$3,"failed"=$4,"skipped"=$5,"entries"=$6,"finished_at"=$7 WHERE "id"=$8`, v.Status, v.Done, v.Rejected, v.Failed, v.Skipped, string(entries), end, v.ID)
+	form, err := json.Marshal(v.data)
+	if err != nil {
+		return err
+	}
+	q, args := d.RewriteSQLWithArgs(`UPDATE "asaka_action_runs" SET "status"=$1,"done"=$2,"rejected"=$3,"failed"=$4,"skipped"=$5,"entries"=$6,"finished_at"=$7,"form_data"=$9 WHERE "id"=$8`, v.Status, v.Done, v.Rejected, v.Failed, v.Skipped, string(entries), end, v.ID, string(form))
 	_, err = db.From(ctx).ExecContext(ctx, q, args...)
 	return err
 }
@@ -257,6 +273,9 @@ func (j RunAction) Handle(ctx context.Context) (err error) {
 	d := dialectOf(db.From(ctx))
 	v, err := readActionRun(ctx, d, j.Run)
 	if err != nil {
+		if v != nil && (v.Status == "queued" || v.Status == "running") {
+			v.fail(context.WithoutCancel(ctx), d, fmt.Errorf("asaka: unreadable action run: %w", err))
+		}
 		return handleFailed(queue.Fail(err))
 	}
 	if v.Status != "queued" {
@@ -265,25 +284,7 @@ func (j RunAction) Handle(ctx context.Context) (err error) {
 	p := queuedPanel(ctx, v.Panel)
 	fail := func(why error) error {
 		slog.ErrorContext(ctx, "asaka: action run configuration failed", "run", v.ID, "error", why)
-		v.Status = "failed"
-		_ = v.persist(context.WithoutCancel(ctx), d, true)
-		if v.Owner != "" {
-			t := translator{loc: v.Locale}
-			link := v.Panel
-			if p != nil {
-				t = p.trIn(v.Locale)
-				for _, res := range p.Resources {
-					if res != nil && res.Slug == v.Resource {
-						link = p.Prefix + "/" + res.Slug
-						break
-					}
-				}
-			}
-			note := Notify(t.L(v.stored.ActionLabel)).Danger().WithBody(t.T("reasonFailed")).WithAction(t.T("actionRunOpen"), link)
-			if notifyErr := sendNotificationWithDB(context.WithoutCancel(ctx), db.From(ctx), note, v.Owner); notifyErr != nil {
-				slog.WarnContext(ctx, "asaka: action run notification failed", "error", notifyErr)
-			}
-		}
+		v.fail(context.WithoutCancel(ctx), d, why)
 		return handleFailed(queue.Fail(why))
 	}
 	if p == nil {
@@ -359,10 +360,8 @@ func (j RunAction) Handle(ctx context.Context) (err error) {
 		} else {
 			note.Success()
 		}
-		if v.Owner != "" {
-			if e := sendNotificationWithDB(context.WithoutCancel(ctx), db.From(ctx), note, v.Owner); e != nil {
-				slog.WarnContext(ctx, "asaka: action run notification failed", "error", e)
-			}
+		if e := sendNotificationWithDB(context.WithoutCancel(ctx), db.From(ctx), note, v.Recipient); e != nil {
+			slog.WarnContext(ctx, "asaka: action run notification failed", "error", e)
 		}
 		if err != nil {
 			err = handleFailed(err)
@@ -375,7 +374,7 @@ func (j RunAction) Handle(ctx context.Context) (err error) {
 	hr, _ := http.NewRequestWithContext(ctx, http.MethodGet, p.Prefix, nil)
 	r := web.NewRequest(hr).WithContext(context.WithValue(ctx, apiRequestKey{}, (*apiRequestState)(nil)))
 	defer p.tenantChoice.Delete(r)
-	stopped, cancelled := false, false
+	stopped, cancelled, skippedByCancel := false, false, false
 	pending := v.stored.Pending
 	for i, key := range pending {
 		if e := ctx.Err(); e != nil {
@@ -391,18 +390,31 @@ func (j RunAction) Handle(ctx context.Context) (err error) {
 		}
 		e := &bulkEntry{key: parsed, raw: key.Key, hideLabel: key.HideLabel}
 		if cancelled {
+			skippedByCancel = true
 			e.set(BulkSkipped, "cancelled", reasonCancelled)
 		} else if stopped {
 			e.set(BulkSkipped, "stopped", reasonStopped)
 		} else {
-			if er := p.loadBulkRecords(r, &jobRes, []*bulkEntry{e}, false, true); er != nil {
-				return er
-			}
-			if e.pending() && (a.Visible != nil && !a.Visible(e.rec) || a.Disabled != nil && a.Disabled(e.rec)) {
-				e.set(BulkRejected, "forbidden", reasonForbidden)
-			}
+			callErr := queuedEach(ctx, func(tx context.Context) error {
+				tr := r.WithContext(tx)
+				defer p.tenantChoice.Delete(tr)
+				// Versions use accepted-at-press semantics and are not rechecked by the job.
+				// Lock and reread before record-only checks, inside the same transaction as Each.
+				if _, err := p.readRecordRow(tr, p.tenantCondOf(tr, &jobRes), &jobRes, parsed, true); err != nil {
+					return err
+				}
+				if err := p.loadBulkRecords(tr, &jobRes, []*bulkEntry{e}, false, true); err != nil {
+					return err
+				}
+				if e.pending() && (a.Visible != nil && !a.Visible(e.rec) || a.Disabled != nil && a.Disabled(e.rec)) {
+					e.set(BulkRejected, "forbidden", reasonForbidden)
+				}
+				if !e.pending() {
+					return nil
+				}
+				return a.Each(tx, e.rec, v.data)
+			})
 			if e.pending() {
-				callErr := queuedEach(ctx, a, e.rec, v.data)
 				var rej *RejectError
 				switch {
 				case callErr == nil:
@@ -425,23 +437,21 @@ func (j RunAction) Handle(ctx context.Context) (err error) {
 		b := bulkRun{p: p, r: r, res: &jobRes, entries: []*bulkEntry{e}}
 		v.add(b.result().Records[0])
 		v.stored.Pending = pending[i+1:]
+		// Progress is saved every 50 rows: a crashed worker can under-report up to
+		// 49 rows. A claimed run is never replayed, so rows never run twice.
 		if (i+1)%50 == 0 {
 			if e := v.persist(ctx, d, false); e != nil {
 				return e
 			}
 		}
 	}
-	q, args = d.RewriteSQLWithArgs(`SELECT "cancel_requested" FROM "asaka_action_runs" WHERE "id"=$1`, v.ID)
-	if e := db.From(ctx).QueryRowContext(ctx, q, args...).Scan(&cancelled); e != nil {
-		return e
-	}
 	v.Status = "done"
-	if cancelled {
+	if skippedByCancel {
 		v.Status = "cancelled"
 	}
 	return nil
 }
-func queuedEach(ctx context.Context, a *Action, rec, data map[string]any) (err error) {
+func queuedEach(ctx context.Context, run func(context.Context) error) (err error) {
 	defer func() {
 		if x := recover(); x != nil {
 			err = fmt.Errorf("panic: %v", x)
@@ -449,7 +459,7 @@ func queuedEach(ctx context.Context, a *Action, rec, data map[string]any) (err e
 	}()
 	return db.Transaction(ctx, func(tx context.Context) error {
 		// Unlike the synchronous path, Each has no logged-in user in a queue job.
-		return a.Each(tx, rec, data)
+		return run(tx)
 	})
 }
 
@@ -490,7 +500,7 @@ func (p *Panel) handleActionRunCancel(r *web.Request) *web.Response {
 	if _, err := db.From(r).ExecContext(r, q, args...); err != nil {
 		return web.Fail(err)
 	}
-	return web.JSON(map[string]any{"run": v})
+	return p.handleActionRunGet(r)
 }
 func (p *Panel) apiRunHandler(cancel bool) func(*web.Request) *web.Response {
 	return func(r *web.Request) *web.Response {
@@ -501,4 +511,75 @@ func (p *Panel) apiRunHandler(cancel bool) func(*web.Request) *web.Response {
 		}
 		return p.handleActionRunGet(r)
 	}
+}
+
+// fail preserves the last durable progress and makes even unreadable runs pollable.
+func (v *actionRun) fail(ctx context.Context, d Dialect, why error) {
+	v.Status = "failed"
+	v.stored.FailureReason = why.Error()
+	v.Reason = why.Error()
+	if err := v.persist(ctx, d, true); err != nil {
+		slog.ErrorContext(ctx, "asaka: action run failure could not be saved", "run", v.ID, "error", err)
+		return
+	}
+	t := translator{loc: v.Locale}
+	link := v.Panel
+	if p := queuedPanel(ctx, v.Panel); p != nil {
+		t = p.trIn(v.Locale)
+		for _, res := range p.Resources {
+			if res != nil && res.Slug == v.Resource {
+				link = p.Prefix + "/" + res.Slug
+				break
+			}
+		}
+	}
+	label := v.stored.ActionLabel
+	if label == "" {
+		label = v.Action
+	}
+	note := Notify(t.L(label)).Danger().WithBody(t.T("reasonFailed")).WithAction(t.T("actionRunOpen"), link)
+	if err := sendNotificationWithDB(ctx, db.From(ctx), note, v.Recipient); err != nil {
+		slog.WarnContext(ctx, "asaka: action run notification failed", "error", err)
+	}
+}
+
+func cleanupActionRuns(ctx context.Context, now time.Time) error {
+	d := dialectOf(db.From(ctx))
+	// Match the worker timeout plus a grace period; queued jobs get a full day.
+	runningBefore := now.Add(-RunAction{}.JobOptions().Timeout - 5*time.Minute)
+	queuedBefore := now.Add(-24 * time.Hour)
+	condition := `(("status"='running' AND "started_at" < $1) OR ("status"='queued' AND "created_at" < $2))`
+	q, args := d.RewriteSQLWithArgs(`SELECT "id" FROM "asaka_action_runs" WHERE `+condition, runningBefore, queuedBefore)
+	rows, err := queryRowsAsMaps(ctx, db.From(ctx), q, args...)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		id := fmt.Sprint(row["id"])
+		if err := db.Transaction(ctx, func(tx context.Context) error {
+			// The conditional update claims this expiration once, including concurrent cleanup runs.
+			q, args := d.RewriteSQLWithArgs(`UPDATE "asaka_action_runs" SET "status"='failed' WHERE `+condition+` AND "id"=$3`, runningBefore, queuedBefore, id)
+			result, err := db.From(tx).ExecContext(tx, q, args...)
+			if err != nil {
+				return err
+			}
+			n, err := result.RowsAffected()
+			if err != nil || n == 0 {
+				return err
+			}
+			v, err := readActionRun(tx, d, id)
+			if v == nil {
+				return err
+			}
+			why := errors.New("asaka: action run exceeded worker timeout plus 5 minutes or remained queued for over 24 hours")
+			if err != nil {
+				why = fmt.Errorf("asaka: expired action run has unreadable JSON: %w", err)
+			}
+			v.fail(tx, d, why)
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

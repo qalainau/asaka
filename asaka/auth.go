@@ -84,7 +84,7 @@ func (p *Panel) requestOwner(r *web.Request) string {
 	if owner := resolveRBACUserID(p, p.RBAC, r); owner != "" {
 		return owner
 	}
-	if r != nil {
+	if r != nil && !p.hasNotificationAccounts() {
 		return auth.ID(r)
 	}
 	return ""

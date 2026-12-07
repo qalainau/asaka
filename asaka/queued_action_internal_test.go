@@ -2,7 +2,11 @@ package asaka
 
 import (
 	"context"
+	"go.laravel.com/auth"
+	"go.laravel.com/session"
+	"go.laravel.com/web"
 	"go.laravel.com/workflow"
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -60,5 +64,33 @@ func TestActionRunMigrationDialects(t *testing.T) {
 		if d == DialectMySQL && (!strings.Contains(q, "LONGTEXT") || strings.Contains(q, "TIMESTAMPTZ")) {
 			t.Fatal(q)
 		}
+	}
+}
+
+func TestQueuedReviewOwnerFallback(t *testing.T) {
+	type user struct{ ID int64 }
+	hr, _ := http.NewRequest("GET", "/admin", nil)
+	r := web.NewRequest(hr).WithContext(auth.WithUser(context.Background(), &user{ID: 42}))
+	r.SetSession(&session.Session{})
+	for _, accounts := range []bool{false, true} {
+		p := New("Test", "/admin").WithoutAuth()
+		if accounts {
+			p.Auth = &AuthConfig{Enabled: true}
+		}
+		want := "42"
+		if accounts {
+			want = ""
+		}
+		if got := p.requestOwner(r); got != want {
+			t.Errorf("accounts=%v owner=%q want=%q", accounts, got, want)
+		}
+	}
+}
+
+func TestQueuedReviewReservedNames(t *testing.T) {
+	p := New("Test", "/admin").WithoutAuth()
+	p.Resources = []*Resource{{Slug: "action_runs", Table: "docs", API: true}}
+	if err := p.toolError(); err != nil {
+		t.Fatal(err)
 	}
 }

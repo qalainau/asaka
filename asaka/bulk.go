@@ -1006,6 +1006,9 @@ func (p *Panel) runBulkAction(r *web.Request, res *Resource, action *Action, ent
 		}
 		return web.Fail(err)
 	}
+	if state, _ := r.Value(apiRequestKey{}).(*apiRequestState); state != nil && state.dispatchErr != nil {
+		return web.Fail(state.dispatchErr)
+	}
 	return response
 }
 

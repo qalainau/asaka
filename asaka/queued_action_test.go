@@ -358,7 +358,7 @@ func TestQueuedActionKeepsLargeKeys(t *testing.T) {
 	apiSeed(t, c, id, "Large")
 	out := c.WithToken("test").PostJSON("/api/admin/docs/actions/touch", map[string]any{"ids": []int64{id}, "data": map[string]any{"note": "ok"}}).AssertStatus(202).JSON[map[string]any]()
 	c.WithToken("test").Get(out["run"].(map[string]any)["status_url"].(string)).AssertOK().AssertSee(`"id":9007199254740993`).AssertSee(`"done":1`)
-	c.AssertDatabaseHas("asaka_notifications", db.Values{"recipient_id": "1"})
+	c.GetJSON("/admin/notifications").AssertOK().AssertSee("Touch")
 }
 
 // A worker may restart after the last queued action was removed from config.
@@ -366,15 +366,15 @@ func TestQueuedActionSurvivesRemovalAtStartup(t *testing.T) {
 	c := mcpClient(t, func(p *asaka.Panel) { p.Resources[0].Policy = asaka.Policy{} })
 	c.Command("migrate").AssertSuccessful()
 	const id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	_, err := db.From(c.Context()).ExecContext(c.Context(), `INSERT INTO asaka_action_runs (id,panel,resource,action,owner,tenant,tenant_kind,locale,status,total,entries,form_data,created_at) VALUES (?, '/admin','docs','touch','1','1','string','en','queued',1,?, '{}',CURRENT_TIMESTAMP)`, id, `{"tenant_column":"tenant_id","skip_tenant":false,"action_label":"Touch","pending":[{"key":"1"}],"results":[]}`)
+	_, err := db.From(c.Context()).ExecContext(c.Context(), `INSERT INTO asaka_action_runs (id,panel,resource,action,owner,recipient,tenant,tenant_kind,locale,status,total,entries,form_data,created_at) VALUES (?, '/admin','docs','touch','1','1','1','string','en','queued',1,?, '{}',CURRENT_TIMESTAMP)`, id, `{"tenant_column":"tenant_id","skip_tenant":false,"action_label":"Touch","pending":[{"key":"1"}],"results":[]}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.Attempt(asaka.RunAction{Run: id}).AssertFailed()
 	c.AssertDatabaseHas("asaka_action_runs", db.Values{"id": id, "status": "failed"})
 	c.WithToken("test").Get("/api/admin/action-runs/" + id).AssertOK().AssertSee(`"status":"failed"`)
-	result := mcpCall(t, c.WithToken("test"), "action_runs_get", map[string]any{"id": id})
-	if result["isError"] == true {
-		t.Fatal(result)
+	result := mcpRPC(t, c.WithToken("test"), "tools/call", map[string]any{"name": "action_runs_get", "arguments": map[string]any{"id": id}})
+	if result["error"] == nil {
+		t.Fatal("removed queued action still exposes run tools", result)
 	}
 }
