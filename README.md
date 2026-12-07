@@ -70,6 +70,7 @@ Running anything beyond the smoke-tested features on MySQL or SQLite is at your 
 - **Declarative Schema & All 20 Form Fields**: Familiar declarative model if you know Filament — CRUD tables, dedicated Create/View (Infolists)/Edit pages, Action Modals & Slide-Overs, Soft Deletes, Relation Managers, Clusters, all 20 form fields (`Builder`, `Repeater`, `FileUpload`, `RichEditor`, `MarkdownEditor`, `CodeEditor`, `CustomField`, etc.), and server-driven `live()` reactivity.
 - **Global-Ready RTL & Custom i18n**: First-class RTL layout (`Panel.WithRTL(true)` + header LTR/RTL toggle), built-in `en` / `ja` / `ar` dictionaries, and server-side translation overrides.
 - **AI assistant in the panel**: Inline resource chats and an optional launcher use the panel's API-enabled resources and actions, with human confirmation for protected actions.
+- **Queued actions**: Run row and bulk `Each` actions in a queue job, with progress, status, and cancellation.
 - **Drop-in React Extensibility**: Register any custom React field (`registerAsakaField`) or dashboard widget (`registerAsakaWidget`) in 10 lines without touching Asaka core.
 
 ## Defining a Resource
@@ -887,7 +888,7 @@ API actions return the v0.24 bulk-banner JSON structure: summary counts (`done`,
 
 API actions skip rows denied by `CanViewRecord` as `not_found`, like nonexistent rows. UI bulk actions retain their existing update/delete permission checks and can execute when `CanViewRecord` denies viewing. Result labels for unviewable rows are blank, including bulk-delete refusals; existing restore/force-delete permission checks are unchanged.
 
-Regular API actions execute synchronously (`200`; v0.30 has no queued-action `202` response or status URL). Workflow `ResumeAction` actions can also be exposed with `.WithAPI()`; replicate links/actions are not exposed.
+Regular API actions execute synchronously (`200`). For queued-action `202` responses and status URLs, see [Background actions](#background-actions-v033). Workflow `ResumeAction` actions can also be exposed with `.WithAPI()`; replicate links/actions are not exposed.
 
 To share typed, validated form input between UI and API actions, wrap an action with `asaka.ActionInput[T]`. `ActionInput` requires a `Form` (checked at package startup). Field values are decoded into `T` using standard `json` struct tags; undecodable values return `422` with field errors:
 
@@ -1006,6 +1007,28 @@ For a `RequiresConfirmation` action, the assistant shows a review card and waits
 
 Assistant requests are limited to 10 per minute by default, with an optional `PerDay` limit for the whole panel (all users together, for example as a cost cap) and a default maximum of 8 model/tool steps per turn. Each model call times out after 60 seconds and a turn after 4 minutes; request bodies are capped at 512 KiB. The transcript is held by the browser and submitted with each turn. Use a shared atomic cache store for limits; startup rejects the `discard` store. Startup also requires a model and at least one `API: true` resource.
 
+When a tool returns a table, the chat can request more rows or search results through `POST {prefix}/assistant/page`. This runs only the user's offered `<resource>_list` tool, without another model call, and uses a separate rate-limit bucket.
+
 Implement `asaka.AssistantModel` to use another provider. Its `Respond(context.Context, asaka.AssistantRequest) (asaka.AssistantReply, error)` method receives system instructions, the transcript, and available tools, then returns text and/or tool calls. `asaka/anthropic.Model` uses the official Anthropic Go SDK, defaults to `claude-opus-5-5`, and enables server-side refusal fallback unless `NoFallback` is set. Set `ANTHROPIC_API_KEY` for this adapter.
 
 `ResumeAction` can be published with `.WithAPI()` for API/MCP use. API `get` includes eligible actions in `_actions`; this metadata is excluded from `_version`, omitted for trashed records, and includes eligible single-record bulk actions. The API `describe` endpoint reports `resume: true`. API resume statuses are `done`, `not_waiting`, `already_decided`, and `stale`. `Disabled` is honored. The stale check rereads the row immediately before resume, without a row lock because workflow resume is applied after commit.
+
+## Background actions (v0.33+)
+
+`WithQueue()` runs a row or bulk action's `Each` callback in a queue job. For example:
+
+```go
+asaka.NewAction("check_sla", "Check SLA").WithEach(checkSLA).WithQueue().WithAPI()
+```
+
+At acceptance, Asaka checks permissions, policies, `Authorize`, `Visible` and `Disabled`, and supplied versions. It stores pending row keys in `asaka_action_runs` and dispatches `asaka.run_action`. In the job, Asaka restores the tenant, rereads each row under a row lock, checks `Visible` and `Disabled` again, then runs that row in a savepoint. The job does not recheck versions, and the logged-in user is not available in `Each`. Progress is saved every 50 rows; cancellation is checked between rows. Completion sends a bell notification to the notification recipient. A scheduled task fails runs stuck in `running` beyond the job timeout plus 5 minutes, or `queued` for over 24 hours.
+
+| Checked at acceptance | Checked in the job |
+| --- | --- |
+| Permissions, policies, `Authorize`, `Visible` / `Disabled`, and supplied versions | Restored tenant, row reread under lock, and `Visible` / `Disabled` again; versions are not rechecked |
+
+The UI shows a flash message. With `WithAPI()`, the action returns `202` with `{run:{id,status,total,status_url}}`. MCP reports `status: queued` and provides `action_runs_get` / `action_runs_cancel` when a queued action is exposed with `WithAPI()`. The assistant shows a `run` card with progress and a Stop control.
+
+Use `asaka.Package(panel)` to register the job and `asaka_action_runs` migration; `Mount` does not support queued actions. In production, run a queue worker with `queue:work`. With `QUEUE_CONNECTION=sync`, the job runs inside the request, though the API response is still `202`.
+
+The panel status and cancel endpoints are `{prefix}/action-runs/{id}` and `{prefix}/action-runs/{id}/cancel`. The API status and cancel endpoints are `/api/<panel>/action-runs/{id}` and `/api/<panel>/action-runs/{id}/cancel`. MCP clients use the tools above.

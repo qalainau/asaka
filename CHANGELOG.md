@@ -2,6 +2,23 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.33.0] - 2026-12-07
+
+### Added
+
+- `Action.WithQueue()` runs row and bulk `Each` actions as `asaka.run_action` jobs. Acceptance checks permissions, policies, `Authorize`, `Visible`/`Disabled`, and supplied versions, then stores pending rows in `asaka_action_runs`. The job restores the tenant, rereads and locks each row, checks `Visible`/`Disabled` again, and runs each row in a savepoint; it does not recheck versions, and the logged-in user is not restored. Progress is saved every 50 rows, cancellation is checked between rows, and completion sends a bell notification to the notification recipient. A scheduled task fails runs left `running` past the job timeout plus 5 minutes or `queued` for over 24 hours. UI requests receive a flash, API requests receive `202` with `{run:{id,status,total,status_url}}`, and MCP returns `status: queued`. Status and cancellation are available at `{prefix}/action-runs/{id}` and `/cancel`, `/api/<panel>/action-runs/{id}`, and MCP tools `action_runs_get` / `action_runs_cancel` when a queued action is exposed with `WithAPI()`. The assistant displays a `run` card with progress and a Stop control.
+- Assistant chat-table paging uses `POST {prefix}/assistant/page` to run only the user's `<resource>_list` tools, without a model call and with its own rate-limit bucket.
+- `asaka.Package` registers the `asaka_action_runs` migration and action job. Startup rejects `WithQueue` without `Each`, on `ResumeAction`, replicate, or header actions, and when using `Mount` instead of `asaka.Package`.
+- MCP implementation version now reports `0.33.0`.
+
+### Changed
+
+- On panels without their own accounts (`WithoutAuth` behind an application guard), export, job, and run ownership now falls back to the framework's `auth.ID`, making them user-scoped. Exports created earlier with an empty owner return `404` until cleanup.
+
+### Security
+
+- Queued actions recheck each row's tenant scope and `Visible`/`Disabled` state under a row lock immediately before the callback. Acceptance-time permissions and policies are not re-evaluated in the job because no logged-in user is restored.
+
 ## [v0.32.0] - 2026-12-07
 
 ### Added
