@@ -113,7 +113,7 @@ func TestMCPDiscoveryAndProtocol(t *testing.T) {
 	mcpPost(c, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"}).AssertStatus(202)
 	r := mcpRPC(t, c, "tools/list", map[string]any{})
 	tools := r["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != 3 {
+	if len(tools) != 5 {
 		t.Fatalf("tools: %+v", tools)
 	}
 	for _, v := range tools {
@@ -131,6 +131,10 @@ func TestMCPDiscoveryAndProtocol(t *testing.T) {
 			props := schema["properties"].(map[string]any)
 			if props["versions"] == nil || props["data"].(map[string]any)["properties"].(map[string]any)["note"] == nil {
 				t.Fatal(props)
+			}
+		} else if name == "action_runs_cancel" {
+			if annotations["readOnlyHint"] == true {
+				t.Fatal(annotations)
 			}
 		} else if annotations["readOnlyHint"] != true {
 			t.Fatal(annotations)

@@ -348,6 +348,7 @@ type Action struct {
 	replicate bool
 	// Each runs the action one record at a time (see WithEach).
 	Each          func(ctx context.Context, record map[string]any, data map[string]any) error `json:"-"`
+	queued        bool
 	stopOnFailure bool
 	bulkLimit     int
 }

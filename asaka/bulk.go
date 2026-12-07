@@ -946,9 +946,9 @@ func (p *Panel) prepareBulkAction(r *web.Request, res *Resource, action *Action,
 		if action.Authorize != nil {
 			run.refuseWith(action.Authorize)
 		}
-		if isAPI(r) {
+		if isAPI(r) || action.queued {
 			run.refuseWith(func(r *web.Request, rec map[string]any) bool {
-				return res.Policy.AllowsUpdate(r) && res.Policy.AllowsView(r) && (action.Visible == nil || action.Visible(rec)) && (action.Disabled == nil || !action.Disabled(rec))
+				return (!isAPI(r) || res.Policy.AllowsUpdate(r) && res.Policy.AllowsView(r)) && (action.Visible == nil || action.Visible(rec)) && (action.Disabled == nil || !action.Disabled(rec))
 			})
 		}
 	} else {
@@ -1013,6 +1013,9 @@ func (p *Panel) runBulkActionNow(r *web.Request, res *Resource, action *Action, 
 	run, response := p.prepareBulkAction(r, res, action, entries, body)
 	if response != nil {
 		return response
+	}
+	if action.queued && len(run.pendingKeys()) > 0 {
+		return p.queueAction(run, action, formData)
 	}
 	var msg, logMsg string
 	if action.Each != nil {

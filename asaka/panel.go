@@ -494,6 +494,12 @@ func (p *Panel) accessControlError() error {
 // It panics if the panel has no Guard, no enabled Auth and WithoutAuth was not called,
 // and if the panel uses WithQueuedCSV, which needs asaka.Package to register its jobs.
 func (p *Panel) Mount(route *routing.Router) {
+	if err := p.queuedActionError(); err != nil {
+		panic(err.Error())
+	}
+	if p.hasQueuedActions() {
+		panic("asaka: WithQueue needs asaka.Package to register the action job")
+	}
 	if err := p.assistantError(); err != nil {
 		panic(err.Error())
 	}
@@ -552,7 +558,10 @@ func (p *Panel) mount(route *routing.Router) {
 	if p.assistant != nil {
 		route.Post(p.Prefix+"/assistant", p.withGuard(p.handleAssistant))
 		route.Post(p.Prefix+"/assistant/confirm", p.withGuard(p.handleAssistantConfirm))
+		route.Post(p.Prefix+"/assistant/page", p.withGuard(p.handleAssistantPage))
 	}
+	route.Get(p.Prefix+"/action-runs/{id}", p.withGuard(p.handleActionRunGet))
+	route.Post(p.Prefix+"/action-runs/{id}/cancel", p.withGuard(p.handleActionRunCancel))
 	// Core Panel routes
 	route.Get(p.Prefix, p.withGuard(func(r *web.Request) *web.Response { return p.handleDashboard(r) }))
 	route.Get(p.Prefix+"/search", p.withGuard(func(r *web.Request) *web.Response { return p.handleGlobalSearch(r) }))

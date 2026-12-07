@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/rate"
@@ -80,7 +81,13 @@ func (p *Panel) requestOwner(r *web.Request) string {
 	if p.NotificationRecipient != nil {
 		return p.NotificationRecipient(r)
 	}
-	return resolveRBACUserID(p, p.RBAC, r)
+	if owner := resolveRBACUserID(p, p.RBAC, r); owner != "" {
+		return owner
+	}
+	if r != nil {
+		return auth.ID(r)
+	}
+	return ""
 }
 
 // CurrentUser returns the authenticated AuthUser for the current request, or nil.

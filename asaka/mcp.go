@@ -61,7 +61,7 @@ func (p *Panel) toolError(configs ...*config.Config) error {
 			}
 		}
 	}
-	names := map[string]bool{}
+	names := map[string]bool{"action_runs_get": true, "action_runs_cancel": true}
 	for _, res := range p.Resources {
 		if res == nil || !res.API {
 			continue
@@ -203,7 +203,7 @@ func (m *mcpRequest) server() *mcp.Server {
 	if name == "" {
 		name = m.p.Title
 	}
-	server := mcp.NewServer(&mcp.Implementation{Name: name, Version: "0.32.0"}, &mcp.ServerOptions{Instructions: cfg.Instructions})
+	server := mcp.NewServer(&mcp.Implementation{Name: name, Version: "0.33.0"}, &mcp.ServerOptions{Instructions: cfg.Instructions})
 	var discovery struct {
 		Resources []struct {
 			Name   string `json:"name"`
@@ -242,6 +242,7 @@ func (m *mcpRequest) server() *mcp.Server {
 			m.add(server, res, ad.Name, action, schema, false)
 		}
 	}
+	m.addActionRunTools(server)
 	return server
 }
 
@@ -506,6 +507,9 @@ func mcpResponse(response *web.Response) *mcp.CallToolResult {
 	}
 	var output map[string]any
 	_ = json.Unmarshal(response.Body, &output)
+	if run, ok := output["run"].(map[string]any); ok && response.Status == http.StatusAccepted {
+		return &mcp.CallToolResult{StructuredContent: map[string]any{"status": "queued", "run_id": run["id"], "total": run["total"], "entries": output["entries"]}, Content: []mcp.Content{&mcp.TextContent{Text: "Queued; it will finish in the background. Check progress with action_runs_get."}}}
+	}
 	message := "OK"
 	if v, ok := output["message"].(string); ok && v != "" {
 		message = strings.Join(strings.Fields(v), " ")

@@ -172,7 +172,7 @@ func (p *Panel) assistantError(configs ...*config.Config) error {
 
 // assistantProps sends the title untranslated: the browser translates it with tLabel, like every other panel label.
 func (p *Panel) assistantProps(r *web.Request) map[string]any {
-	return map[string]any{"title": p.assistant.Title, "launcher": p.assistant.Launcher, "endpoint": p.Prefix + "/assistant", "confirm_endpoint": p.Prefix + "/assistant/confirm"}
+	return map[string]any{"title": p.assistant.Title, "launcher": p.assistant.Launcher, "endpoint": p.Prefix + "/assistant", "confirm_endpoint": p.Prefix + "/assistant/confirm", "page_endpoint": p.Prefix + "/assistant/page"}
 }
 func (p *Panel) apiActions(r *web.Request, res *Resource, record map[string]any) []string {
 	names := []string{}
@@ -326,7 +326,7 @@ func (p *Panel) assistantBody(r *web.Request, dest any) *web.Response {
 	}
 	return nil
 }
-func (p *Panel) assistantLimit(r *web.Request, turn bool) *web.Response {
+func (p *Panel) assistantLimit(r *web.Request, turn bool, buckets ...string) *web.Response {
 	p.assistantLimitOnce.Do(func() {
 		key := "asaka:assistant:probe:" + rand.Text()
 		first, err := cache.IncrementOrAdd(r, key, 1, time.Minute)
@@ -349,6 +349,9 @@ func (p *Panel) assistantLimit(r *web.Request, turn bool) *web.Response {
 	bucket := "minute:"
 	if !turn {
 		bucket = "confirm:"
+	}
+	if len(buckets) > 0 {
+		bucket = buckets[0] + ":"
 	}
 	limits := []struct {
 		key   string
@@ -469,6 +472,8 @@ func (p *Panel) handleAssistant(r *web.Request) *web.Response {
 			content := assistantContent(result)
 			if d, ok := visible.(map[string]any); ok && d["kind"] == "confirm" {
 				content = "Shown to the user for confirmation in the UI. Do not call this tool again; ask the user to review and press the button."
+			} else if d, ok := visible.(map[string]any); ok && d["kind"] == "run" {
+				content = "Queued; it will finish in the background. The user will be notified. " + content
 			}
 			results = append(results, assistantResult{ID: call.ID, Name: call.Name, Content: content, IsError: result.IsError, Display: visible})
 			modelResults = append(modelResults, AssistantToolResult{ID: call.ID, Content: content, IsError: result.IsError})
@@ -528,7 +533,10 @@ func (p *Panel) assistantDisplay(r *web.Request, b assistantBinding, input json.
 		inputJSON, _ := json.Marshal(args)
 		return map[string]any{"kind": "confirm", "tool": b.tool.Name, "resource": b.res.Slug, "action": b.action.Name, "action_label": p.tr(r).L(b.action.Label), "confirm_text": p.tr(r).L(b.action.ConfirmMessage), "input": args, "input_json": string(inputJSON), "rows": rows, "confirmation": token, "expires_at": output["expires_at"]}
 	}
-	if b.action != nil {
+	if output["status"] == "queued" && b.action != nil {
+		return map[string]any{"kind": "run", "run_id": output["run_id"], "status": "queued", "total": output["total"], "status_url": p.Prefix + "/action-runs/" + fmt.Sprint(output["run_id"]), "action_label": p.tr(r).L(b.action.Label)}
+	}
+	if b.action != nil || b.res == nil {
 		return map[string]any{"kind": "result", "ok": true, "message": p.assistantResultMessage(r, b, result)}
 	}
 	if b.operation == "get" {
@@ -568,7 +576,13 @@ func (p *Panel) assistantDisplay(r *web.Request, b assistantBinding, input json.
 	for k, v := range args {
 		q.Set(k, fmt.Sprint(v))
 	}
-	return map[string]any{"kind": "table", "resource": b.res.Slug, "title": p.tr(r).L(b.res.Label), "columns": cols, "rows": rows, "total": assistantTotal(output), "url": p.Prefix + "/" + b.res.Slug + "?" + q.Encode()}
+	meta, _ := output["meta"].(map[string]any)
+	page, perPage := assistantNumber(meta["page"]), assistantNumber(meta["per_page"])
+	lastPage := 1
+	if perPage > 0 {
+		lastPage = max(1, (assistantNumber(meta["total"])+perPage-1)/perPage)
+	}
+	return map[string]any{"page": page, "per_page": perPage, "last_page": lastPage, "has_next": meta["has_next"], "has_prev": meta["has_prev"], "input": args, "tool": b.tool.Name, "kind": "table", "resource": b.res.Slug, "title": p.tr(r).L(b.res.Label), "columns": cols, "rows": rows, "total": assistantTotal(output), "url": p.Prefix + "/" + b.res.Slug + "?" + q.Encode()}
 }
 func (p *Panel) handleAssistantConfirm(r *web.Request) *web.Response {
 	var body struct {
@@ -614,7 +628,12 @@ func (p *Panel) handleAssistantConfirm(r *web.Request) *web.Response {
 	if v, ok := output["status"].(string); ok {
 		status = v
 	}
-	return web.JSON(map[string]any{"item": map[string]any{"role": "event", "ok": !result.IsError, "text": message, "status": status}})
+	input, _ := json.Marshal(body.Input)
+	item := map[string]any{"role": "event", "ok": !result.IsError, "text": message, "status": status}
+	if status == "queued" {
+		item["display"] = p.assistantDisplay(r, binding, input, result)
+	}
+	return web.JSON(map[string]any{"item": item})
 }
 
 func assistantTotal(output map[string]any) any {
@@ -641,6 +660,9 @@ func (p *Panel) assistantPageProps(r *web.Request) inertia.Props {
 
 func (p *Panel) assistantResultMessage(r *web.Request, b assistantBinding, result *mcp.CallToolResult) string {
 	output := assistantOutput(result)
+	if output["status"] == "queued" {
+		return p.tr(r).T("actionQueued", "action", p.tr(r).L(b.action.Label), "count", output["total"])
+	}
 	if message, ok := output["message"].(string); ok && message != "" {
 		return message
 	}
@@ -664,4 +686,43 @@ func (p *Panel) assistantResultMessage(r *web.Request, b assistantBinding, resul
 		}
 	}
 	return p.tr(r).T("assistantToolError")
+}
+
+func assistantNumber(v any) int { n, _ := strconv.Atoi(fmt.Sprint(v)); return n }
+
+// handleAssistantPage executes an offered list tool without a model call or transcript.
+func (p *Panel) handleAssistantPage(r *web.Request) *web.Response {
+	var body struct {
+		Tool  string         `json:"tool"`
+		Input map[string]any `json:"input"`
+	}
+	if response := p.assistantBody(r, &body); response != nil {
+		return response
+	}
+	if response := p.assistantLimit(r, false, "page"); response != nil {
+		return response
+	}
+	m := p.assistantTools(r)
+	b, ok := m.tools[body.Tool]
+	if !ok || b.operation != "list" || b.action != nil {
+		return apiErrorResponse(404)
+	}
+	if body.Input == nil {
+		body.Input = map[string]any{}
+	}
+	schema, err := resolveMCPSchema(b.tool.InputSchema)
+	if err != nil {
+		return apiErrorResponse(500)
+	}
+	// Use JSON scalar types for the same schema check the MCP handler performs.
+	input, _ := json.Marshal(body.Input)
+	var args map[string]any
+	if json.Unmarshal(input, &args) != nil || schema.Validate(args) != nil {
+		return apiErrorResponse(422)
+	}
+	result := m.execute(r.Context(), b, input)
+	if result.IsError {
+		return apiErrorResponse(403)
+	}
+	return web.JSON(map[string]any{"display": p.assistantDisplay(r, b, input, result)})
 }

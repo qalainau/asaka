@@ -84,9 +84,12 @@ func (a *asakaPackage) Register(app *laravel.Registrar) error {
 			return err
 		}
 	}
+	// Runs outlive configuration changes: workers must still recognize a run
+	// after its panel, resource, or last queued action was removed.
+	app.Services(a)
+	app.Jobs(RunAction{})
 	if queued {
 		// The queued CSV jobs find their panel and Resource through the package.
-		app.Services(a)
 		app.Jobs(ImportCSV{}, ExportCSV{})
 		app.Schedule(func(_ context.Context, s *schedule.Schedule) {
 			s.Call("asaka-csv-cleanup", func(ctx context.Context) error {
@@ -118,6 +121,9 @@ func (a *asakaPackage) validate() error {
 		if p == nil {
 			errs = append(errs, fmt.Errorf("asaka: panel %d passed to Package is nil", i+1))
 			continue
+		}
+		if err := p.queuedActionError(); err != nil {
+			errs = append(errs, err)
 		}
 		if err := p.apiError(); err != nil {
 			errs = append(errs, err)
@@ -217,6 +223,7 @@ func packageMigrations() []db.Migration {
 	return []db.Migration{
 		{Name: "2026_12_06_000001_create_asaka_notifications_table", Run: execDDL(notificationsDDL)},
 		{Name: "2026_12_06_000002_create_asaka_roles_tables", Run: execDDL(rbacDDL)},
+		{Name: "2026_12_07_000001_create_asaka_action_runs_table", Run: execDDL(actionRunsDDL)},
 	}
 }
 
