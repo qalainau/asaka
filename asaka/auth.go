@@ -81,11 +81,22 @@ func (p *Panel) requestOwner(r *web.Request) string {
 	if p.NotificationRecipient != nil {
 		return p.NotificationRecipient(r)
 	}
+	// API requests have no panel session. Explicit resolvers still take priority.
+	if r != nil && isAPI(r) && (p.RBAC == nil || p.RBAC.ResolveUserID == nil) {
+		if id := auth.ID(r); id != "" {
+			return "api:" + id
+		}
+		return ""
+	}
 	if owner := resolveRBACUserID(p, p.RBAC, r); owner != "" {
 		return owner
 	}
 	if r != nil && !p.hasNotificationAccounts() {
-		return auth.ID(r)
+		id := auth.ID(r)
+		if isAPI(r) && id != "" {
+			return "api:" + id
+		}
+		return id
 	}
 	return ""
 }

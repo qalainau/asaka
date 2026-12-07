@@ -90,6 +90,7 @@ func TestQueuedReviewUnreadableAndStuck(t *testing.T) {
 			case "entries", "form_data":
 				exec(`UPDATE asaka_action_runs SET ` + mode + `='broken'`)
 				c.Attempt(jobs.Pushed[asaka.RunAction]()[0].Job).AssertFailed()
+				c.AssertDatabaseHas("asaka_action_runs", db.Values{mode: "broken", "status": "failed"})
 			case "running":
 				exec(`UPDATE asaka_action_runs SET status='running',started_at=?`, time.Now().Add(-36*time.Minute))
 			case "queued":
@@ -133,6 +134,10 @@ func TestQueuedReviewTools(t *testing.T) {
 				}
 				p.WithAssistant(asaka.AssistantConfig{Model: model})
 			})
+			if mode != "exposed" {
+				c.WithToken("test").Get("/api/admin/action-runs/" + strings.Repeat("a", 32)).AssertStatus(404)
+				c.WithToken("test").PostJSON("/api/admin/action-runs/"+strings.Repeat("a", 32)+"/cancel", nil).AssertStatus(404)
+			}
 			tools := mcpRPC(t, c.WithToken("test"), "tools/list", map[string]any{})["result"].(map[string]any)["tools"].([]any)
 			found := 0
 			for _, tool := range tools {
@@ -246,4 +251,46 @@ func TestQueuedReviewAccountRecipient(t *testing.T) {
 			c.GetJSON("/admin/notifications").AssertOK().AssertSee("Touch").AssertSee(`"tone":"success"`)
 		})
 	}
+}
+
+func TestQueuedSecondReviewSweptDuringEach(t *testing.T) {
+	calls := 0
+	c := mcpClient(t, reviewQueued, func(p *asaka.Panel) {
+		p.EnableActivityLog = true
+		p.Resources[0].BulkActions[0] = p.Resources[0].BulkActions[0].WithEach(func(ctx context.Context, _, _ map[string]any) error {
+			calls++
+			_, err := db.From(ctx).ExecContext(ctx, `UPDATE asaka_action_runs SET status='failed', entries='{"failure_reason":"swept"}'`)
+			if err != nil {
+				return err
+			}
+			_, err = db.From(ctx).ExecContext(ctx, `INSERT INTO asaka_notifications (recipient_id,title,body,tone,icon,actions_json,created_at) VALUES ('','Swept','','danger','','[]',CURRENT_TIMESTAMP)`)
+			return err
+		})
+	})
+	c.Command("migrate").AssertSuccessful()
+	if _, err := db.From(c.Context()).ExecContext(c.Context(), `CREATE TABLE activity_logs (id INTEGER PRIMARY KEY,resource_slug TEXT,record_id BIGINT,action TEXT,summary TEXT,created_at DATETIME)`); err != nil {
+		t.Fatal(err)
+	}
+
+	apiSeed(t, c, 1, "One")
+	apiSeed(t, c, 2, "Two")
+	jobs := queuetest.New(c)
+	out := c.WithToken("test").PostJSON("/api/admin/docs/actions/touch", map[string]any{"ids": []int{1, 2}}).AssertStatus(202).JSON[map[string]any]()
+	c.Attempt(jobs.Pushed[asaka.RunAction]()[0].Job).AssertSucceeded()
+	c.WithToken("test").Get(out["run"].(map[string]any)["status_url"].(string)).AssertOK().AssertJSONPath("run.status", "failed").AssertJSONPath("run.reason", "swept")
+	if calls != 1 {
+		t.Errorf("calls=%d want=1", calls)
+	}
+	c.AssertDatabaseCount("asaka_notifications", 1)
+	c.AssertDatabaseCount("activity_logs", 0)
+}
+
+func TestQueuedSecondReviewUIDispatchFailure(t *testing.T) {
+	c := mcpClientOptions(t, func(o *laravel.Options) {
+		o.QueueConnections = map[string]queue.Connection{"sync": {Driver: reviewFailQueue{}}}
+	}, reviewQueued)
+	c.Command("migrate").AssertSuccessful()
+	apiSeed(t, c, 1, "One")
+	c.WithoutRedirects().PostJSON("/admin/docs/actions/touch", map[string]any{"ids": []int{1}}).AssertStatus(302).AssertSessionHas("flash", "The action failed for this row.")
+	c.AssertDatabaseHas("asaka_action_runs", db.Values{"status": "failed"})
 }

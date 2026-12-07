@@ -14,6 +14,7 @@ All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in
 ### Changed
 
 - On panels without their own accounts (`WithoutAuth` behind an application guard), export, job, and run ownership now falls back to the framework's `auth.ID`, making them user-scoped. Exports created earlier with an empty owner return `404` until cleanup.
+- JSON API requests (without an `RBAC.ResolveUserID`) are owned by `api:<auth.ID>`, separate from panel sessions, so API callers never share an empty owner. Data stored under an earlier API owner value no longer matches. An accounts-enabled panel refuses to queue a run when it cannot tell the owner.
 
 ### Security
 

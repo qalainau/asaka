@@ -292,8 +292,10 @@ func (p *Panel) mountAPI(route *routing.Router) {
 	}
 	route = route.Prefix(prefix).Middleware(apiGuardMiddleware{p}, apiTenantMiddleware{p}, middleware.ThrottlePerMinute(limit).WithBucket("asaka:api:"+prefix))
 	route.Get("/", p.describeAPI)
-	route.Get("/action-runs/{id}", p.apiRunHandler(false))
-	route.Post("/action-runs/{id}/cancel", p.apiRunHandler(true))
+	if p.hasQueuedAPIActions() {
+		route.Get("/action-runs/{id}", p.apiRunHandler(false))
+		route.Post("/action-runs/{id}/cancel", p.apiRunHandler(true))
+	}
 	if p.mcp != nil {
 		p.mountMCP(route)
 	}

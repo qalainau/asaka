@@ -2,6 +2,7 @@ package asaka
 
 import (
 	"context"
+	"fmt"
 	"go.laravel.com/auth"
 	"go.laravel.com/session"
 	"go.laravel.com/web"
@@ -71,7 +72,7 @@ func TestQueuedReviewOwnerFallback(t *testing.T) {
 	type user struct{ ID int64 }
 	hr, _ := http.NewRequest("GET", "/admin", nil)
 	r := web.NewRequest(hr).WithContext(auth.WithUser(context.Background(), &user{ID: 42}))
-	r.SetSession(&session.Session{})
+	r.SetSession(session.New("", nil))
 	for _, accounts := range []bool{false, true} {
 		p := New("Test", "/admin").WithoutAuth()
 		if accounts {
@@ -92,5 +93,51 @@ func TestQueuedReviewReservedNames(t *testing.T) {
 	p.Resources = []*Resource{{Slug: "action_runs", Table: "docs", API: true}}
 	if err := p.toolError(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestQueuedSecondReviewAPIOwner(t *testing.T) {
+	type user struct{ ID int64 }
+	for _, accounts := range []bool{false, true} {
+		p := New("Test", "/admin").WithoutAuth()
+		if accounts {
+			p.Auth = &AuthConfig{Enabled: true}
+		}
+		for _, id := range []int64{42, 43} {
+			hr, _ := http.NewRequest("GET", "/api/admin", nil)
+			ctx := context.WithValue(auth.WithUser(context.Background(), &user{ID: id}), apiRequestKey{}, &apiRequestState{})
+			r := web.NewRequest(hr).WithContext(ctx)
+			if got, want := p.requestOwner(r), fmt.Sprintf("api:%d", id); got != want {
+				t.Errorf("accounts=%v owner=%q want=%q", accounts, got, want)
+			}
+		}
+	}
+}
+
+func TestQueuedSecondReviewEmptyAccountOwner(t *testing.T) {
+	for _, api := range []bool{false, true} {
+		t.Run(fmt.Sprint(api), func(t *testing.T) {
+			p := New("Test", "/admin").WithoutAuth()
+			p.Auth = &AuthConfig{Enabled: true}
+			p.NotificationRecipient = func(*web.Request) string { return "" }
+			hr, _ := http.NewRequest("POST", "/admin/docs/actions/touch", nil)
+			r := web.NewRequest(hr)
+			r.SetSession(session.New("", nil))
+			if api {
+				r = r.WithContext(context.WithValue(r.Context(), apiRequestKey{}, &apiRequestState{}))
+			}
+			b := &bulkRun{p: p, r: r, res: &Resource{Slug: "docs"}}
+			resp := p.queueAction(b, &Action{Name: "touch"}, nil)
+			want := http.StatusFound
+			if api {
+				want = http.StatusForbidden
+			}
+			if resp.Status != want {
+				t.Fatalf("status=%d want=%d", resp.Status, want)
+			}
+			if !api && r.Session().Get("flash") != "You do not have permission." {
+				t.Fatalf("flash=%v", r.Session().Get("flash"))
+			}
+		})
 	}
 }

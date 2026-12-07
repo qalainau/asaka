@@ -372,7 +372,7 @@ func TestQueuedActionSurvivesRemovalAtStartup(t *testing.T) {
 	}
 	c.Attempt(asaka.RunAction{Run: id}).AssertFailed()
 	c.AssertDatabaseHas("asaka_action_runs", db.Values{"id": id, "status": "failed"})
-	c.WithToken("test").Get("/api/admin/action-runs/" + id).AssertOK().AssertSee(`"status":"failed"`)
+	c.WithToken("test").Get("/api/admin/action-runs/" + id).AssertStatus(404)
 	result := mcpRPC(t, c.WithToken("test"), "tools/call", map[string]any{"name": "action_runs_get", "arguments": map[string]any{"id": id}})
 	if result["error"] == nil {
 		t.Fatal("removed queued action still exposes run tools", result)
