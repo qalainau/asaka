@@ -13,10 +13,17 @@ type AssistantConfig = {
     launcher?: boolean;
     endpoint: string;
     confirm_endpoint: string;
+    page_endpoint: string;
 };
 type RecordContext = { resource: string; id: string | number };
 type Display = {
-    kind: 'read' | 'table' | 'confirm' | 'result';
+    kind: 'read' | 'table' | 'confirm' | 'result' | 'run';
+    page?: number;
+    last_page?: number;
+    has_next?: boolean | null;
+    has_prev?: boolean | null;
+    status_url?: string;
+    status?: string;
     label?: string;
     url?: string;
     title?: string;
@@ -38,6 +45,7 @@ type Item = {
     text?: string;
     ok?: boolean;
     status?: string;
+    display?: Display;
     results?: {
         id: string;
         name: string;
@@ -120,6 +128,216 @@ const neutral = 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 
 const danger = 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200';
 const button =
     'inline-flex min-h-10 min-w-10 items-center justify-center rounded-full p-2 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-emerald-500';
+
+// Only these two statuses permit another poll; terminal or unknown states stop.
+function shouldPoll(status?: string): boolean {
+    return status === 'queued' || status === 'running';
+}
+
+function pageInput(input: Record<string, unknown> = {}, page: number, search?: string): Record<string, unknown> {
+    const next: Record<string, unknown> = { ...input, page: Math.max(1, page), pagination: 'page' };
+    delete next.cursor;
+    if (search !== undefined) next.search = search;
+    return next;
+}
+
+type Run = {
+    status?: string;
+    action_label?: string;
+    total?: number | null;
+    done?: number;
+    rejected?: number;
+    failed?: number;
+    skipped?: number;
+    entries?: { id: unknown; label?: string; status: string; reason?: string; code?: string }[];
+};
+
+function RunCard({ display }: { display: Display }) {
+    const { t } = useI18n();
+    const [run, setRun] = useState<Run>(display);
+    const [error, setError] = useState(false);
+    const [retry, setRetry] = useState(0);
+    const [stopping, setStopping] = useState(false);
+    const [stopError, setStopError] = useState(false);
+    const [stopRequested, setStopRequested] = useState(false);
+    const controller = useRef<AbortController | null>(null);
+    const url = safeURL(display.status_url);
+    const active = shouldPoll(run.status);
+    useEffect(() => {
+        if (!active) return;
+        const abort = new AbortController();
+        controller.current = abort;
+        let timer: ReturnType<typeof setTimeout>;
+        const poll = async () => {
+            try {
+                if (!url) throw new Error('Invalid status URL');
+                const response = await fetch(url, { headers: asakaHeaders(), signal: abort.signal });
+                if (!response.ok) throw new Error('Status request failed');
+                const data = await response.json();
+                if (!data.run || typeof data.run.status !== 'string') throw new Error('Invalid run');
+                if (abort.signal.aborted) return;
+                setRun(data.run);
+                setError(false);
+                if (shouldPoll(data.run.status)) timer = setTimeout(poll, 2000);
+            } catch {
+                if (!abort.signal.aborted) setError(true);
+            }
+        };
+        // Retry also waits two seconds, so failures cannot create a fast loop.
+        timer = setTimeout(poll, 2000);
+        return () => { abort.abort(); clearTimeout(timer); };
+    }, [url, retry, active]);
+    const stop = async () => {
+        if (!url || stopping || stopRequested) return;
+        setStopping(true);
+        setStopError(false);
+        const signal = controller.current?.signal;
+        try {
+            const response = await fetch(`${url}/cancel`, { method: 'POST', headers: asakaHeaders(), signal });
+            if (!response.ok) throw new Error('Cancel request failed');
+            if (!signal?.aborted) setStopRequested(true);
+        } catch {
+            if (!signal?.aborted) setStopError(true);
+        } finally {
+            if (!signal?.aborted) setStopping(false);
+        }
+    };
+    const total = run.total ?? 0;
+    const completed = (run.done ?? 0) + (run.rejected ?? 0) + (run.failed ?? 0) + (run.skipped ?? 0);
+    const refused = (run.entries ?? []).filter((row) => row.status === 'rejected').slice(0, 5);
+    const reasonKeys: Record<string, string> = {
+        forbidden: 'bulkReasonForbidden', not_found: 'bulkReasonNotFound', blocked: 'bulkReasonBlocked',
+        stopped: 'bulkReasonStopped', failed: 'bulkReasonFailed', cancelled: 'bulkReasonCancelled',
+        refused: 'bulkReasonRefused', already_deleted: 'bulkReasonAlreadyDeleted',
+    };
+    return (
+        <div className={`rounded-xl border p-3 ${neutral}`}>
+            <div aria-live="polite" aria-atomic="true">
+                <p className="font-semibold">{t(active ? 'asaka.assistant.background' : run.status === 'done' ? 'asaka.assistant.done' : run.status === 'cancelled' ? 'asaka.assistant.cancelled' : 'asaka.assistant.failed')}</p>
+                <p>{run.action_label ?? display.action_label}</p>
+                <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                    <span>{t('bulkCountDone', { count: run.done ?? 0 })}</span>
+                    <span>{t('bulkCountRejected', { count: run.rejected ?? 0 })}</span>
+                    <span>{t('bulkCountFailed', { count: run.failed ?? 0 })}</span>
+                    <span>{t('bulkCountSkipped', { count: run.skipped ?? 0 })}</span>
+                </div>
+            </div>
+            <div role="progressbar" aria-label={run.action_label ?? display.action_label ?? t('asaka.assistant.background')} aria-valuemin={0} aria-valuenow={Math.min(completed, total)} aria-valuemax={total}
+                className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                <div className="h-full bg-emerald-500" style={{ width: `${total > 0 ? Math.min(100, completed / total * 100) : 0}%` }} />
+            </div>
+            {!active && refused.length > 0 && <ul className="mt-2 space-y-1 text-xs">{refused.map((row, i) => (
+                <li key={i}>{valueText(row.label || row.id)}: {row.code && reasonKeys[row.code] ? t(reasonKeys[row.code]) : row.reason || t('bulkReasonRefused')}</li>
+            ))}</ul>}
+            {active && <button type="button" className={`${button} mt-2 border px-3`} disabled={stopping || stopRequested || !url} onClick={() => void stop()}>{t('asaka.assistant.stop')}</button>}
+            {stopError && <p role="status" className="mt-2 text-xs">{t('asaka.assistant.couldNotStop')}</p>}
+            {error && <div role="status" className="mt-2 text-xs">
+                {t('asaka.assistant.statusError')}
+                <button type="button" className={`${button} ms-2 border px-3`} onClick={() => {setError(false); setRetry((value) => value + 1);}}>{t('asaka.assistant.retry')}</button>
+            </div>}
+        </div>
+    );
+}
+
+function TableCard({ display, endpoint }: { display: Display; endpoint: string }) {
+    const { t } = useI18n();
+    // Paging never changes the transcript or its saved original display.
+    const [d, setDisplay] = useState(display);
+    const [search, setSearch] = useState(valueText(display.input?.search));
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState<number | null>(null);
+    const controller = useRef<AbortController | null>(null);
+    useEffect(() => () => controller.current?.abort(), []);
+    const load = async (page: number, query?: string) => {
+        if (controller.current && !controller.current.signal.aborted) return;
+        const abort = new AbortController();
+        controller.current = abort;
+        setLoading(true);
+        setError(null);
+        try {
+            const response = await fetch(endpoint, {
+                method: 'POST', headers: asakaHeaders(), signal: abort.signal,
+                body: JSON.stringify({ tool: d.tool, input: pageInput(d.input, page, query) }),
+            });
+            if (!response.ok) throw { status: response.status };
+            const data = await response.json();
+            if (data.display?.kind !== 'table') throw new Error('Invalid page');
+            if (!abort.signal.aborted) setDisplay(data.display);
+        } catch (error) {
+            if (!abort.signal.aborted) setError((error as Failure)?.status ?? 0);
+        } finally {
+            if (!abort.signal.aborted) setLoading(false);
+            abort.abort();
+        }
+    };
+    const page = d.page || 1;
+    const columns = (d.columns ?? []).slice(0, 6);
+    return (
+        <div className={`min-w-0 overflow-hidden rounded-xl border ${neutral}`}>
+            <p className="p-3 font-semibold">{d.title}</p>
+            <div className="overflow-x-auto">
+                <table className="w-full text-start text-xs">
+                    <thead>
+                        <tr>
+                            {columns.map((c) => (
+                                <th
+                                    key={c.name}
+                                    scope="col"
+                                    className="whitespace-nowrap border-y border-slate-200 p-2 text-start dark:border-slate-700"
+                                >
+                                    {c.label}
+                                </th>
+                            ))}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {(d.rows ?? []).map((row, i) => (
+                            <tr key={i}>
+                                {columns.map((c) => (
+                                    <td
+                                        key={c.name}
+                                        className="max-w-64 truncate border-b border-slate-100 p-2 dark:border-slate-800"
+                                        title={valueText(row[c.name])}
+                                    >
+                                        {valueText(row[c.name])}
+                                    </td>
+                                ))}
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 p-3 text-xs">
+                <button type="button" className={`${button} border px-3`} disabled={loading || !(d.has_prev ?? (page > 1))} onClick={() => void load(page - 1)}>
+                    {t('asaka.assistant.previous')}
+                </button>
+                <span aria-live="polite">{t('asaka.assistant.page', {page, total: d.last_page ?? 1})}</span>
+                <button type="button" className={`${button} border px-3`} disabled={loading || !(d.has_next ?? (page < (d.last_page ?? 1)))} onClick={() => void load(page + 1)}>
+                    {t('asaka.assistant.next')}
+                </button>
+                <form onSubmit={(e) => {e.preventDefault(); void load(1, search);}}>
+                    <input type="search" aria-label={t('asaka.assistant.search')} placeholder={t('asaka.assistant.search')} value={search} onChange={(e) => setSearch(e.target.value)} disabled={loading}
+                        className="min-h-10 w-36 rounded-lg border border-slate-200 bg-slate-50 px-3 dark:border-slate-700 dark:bg-slate-950" />
+                </form>
+                {error !== null && <p role="status">{t(error === 429 ? 'asaka.assistant.slowDown' : 'asaka.assistant.error')}</p>}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3 text-xs">
+                <span>
+                    {t('asaka.assistant.count', {
+                        count: (d.rows ?? []).length,
+                        total: d.total ?? (d.rows ?? []).length,
+                    })}
+                </span>
+                <a
+                    href={safeURL(d.url)}
+                    className="inline-flex min-h-10 items-center text-emerald-700 underline dark:text-emerald-400"
+                >
+                    {t('asaka.assistant.openIn', { title: d.title ?? '' })}
+                </a>
+            </div>
+        </div>
+    );
+}
 
 function Chat({
     config,
@@ -353,60 +571,8 @@ function Chat({
                     <p className="whitespace-pre-wrap">{d.message}</p>
                 </div>
             );
-        if (d.kind === 'table') {
-            const columns = (d.columns ?? []).slice(0, 6);
-            return (
-                <div key={key} className={`min-w-0 overflow-hidden rounded-xl border ${neutral}`}>
-                    <p className="p-3 font-semibold">{d.title}</p>
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-start text-xs">
-                            <thead>
-                                <tr>
-                                    {columns.map((c) => (
-                                        <th
-                                            key={c.name}
-                                            scope="col"
-                                            className="whitespace-nowrap border-y border-slate-200 p-2 text-start dark:border-slate-700"
-                                        >
-                                            {c.label}
-                                        </th>
-                                    ))}
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {(d.rows ?? []).map((row, i) => (
-                                    <tr key={i}>
-                                        {columns.map((c) => (
-                                            <td
-                                                key={c.name}
-                                                className="max-w-64 truncate border-b border-slate-100 p-2 dark:border-slate-800"
-                                                title={valueText(row[c.name])}
-                                            >
-                                                {valueText(row[c.name])}
-                                            </td>
-                                        ))}
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 p-3 text-xs">
-                        <span>
-                            {t('asaka.assistant.count', {
-                                count: (d.rows ?? []).length,
-                                total: d.total ?? (d.rows ?? []).length,
-                            })}
-                        </span>
-                        <a
-                            href={safeURL(d.url)}
-                            className="inline-flex min-h-10 items-center text-emerald-700 underline dark:text-emerald-400"
-                        >
-                            {t('asaka.assistant.openIn', { title: d.title ?? '' })}
-                        </a>
-                    </div>
-                </div>
-            );
-        }
+        if (d.kind === 'run') return <RunCard key={key} display={d} />;
+        if (d.kind === 'table') return <TableCard key={key} display={d} endpoint={config.page_endpoint} />;
         if (d.kind !== 'confirm') return null;
         const available = tokens.current.has(key) && !d.state;
         const data = d.input?.data;
@@ -519,7 +685,10 @@ function Chat({
             >
                 {items.map((item, i) =>
                     item.role === 'event' ? (
-                        event(item, `event:${i}`)
+                        <Fragment key={`event:${i}`}>
+                            {event(item, `event:${i}`)}
+                            {item.display && renderDisplay(item.display, `event-display:${i}`)}
+                        </Fragment>
                     ) : (
                         <Fragment key={i}>
                             {item.text && (

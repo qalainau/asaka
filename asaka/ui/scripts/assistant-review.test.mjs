@@ -64,8 +64,105 @@ test('already used confirmation stays neutral', async () => {
 });
 
 test('model error events remain in the transcript and use the failure card', () => {
-    assert.match(source, /item.role === 'event' \? \(\s*event\(item,/);
+    assert.match(source, /item.role === 'event' \? \(\s*<Fragment[^>]*>\s*\{event\(item,/);
     const event = source.slice(source.indexOf('    const event ='), source.indexOf('    const renderDisplay'));
     assert.match(event, /item.ok \|\| cancelled \? neutral : danger/);
     assert.match(event, /item.text/);
+});
+
+const pollBody = source.slice(source.indexOf('function shouldPoll('), source.indexOf('\nfunction pageInput('))
+    .replace('status?: string', 'status').replace(': boolean', '');
+const shouldPoll = new Function(`${pollBody}; return shouldPoll;`)();
+test('only queued and running actions keep polling', () => {
+    for (const status of ['queued', 'running']) assert.equal(shouldPoll(status), true);
+    for (const status of ['done', 'failed', 'cancelled', 'unknown', undefined]) assert.equal(shouldPoll(status), false);
+});
+const pageBody = source.slice(source.indexOf('function pageInput('), source.indexOf('\ntype Run ='))
+    .replace('input: Record<string, unknown> = {}', 'input = {}')
+    .replace('page: number', 'page').replace('search?: string', 'search')
+    .replace('): Record<string, unknown>', ')').replace('next: Record<string, unknown>', 'next');
+const pageInput = new Function(`${pageBody}; return pageInput;`)();
+test('paging preserves filters, sorting and search without mutating transcript input', () => {
+    const input = {search: 'open', filters: {status: 'active'}, sort: 'name', dir: 'desc', per_page: 5, cursor: 'old', pagination: 'cursor'};
+    const next = pageInput(input, 2);
+    assert.deepEqual(next, {search: 'open', filters: {status: 'active'}, sort: 'name', dir: 'desc', per_page: 5, pagination: 'page', page: 2});
+    assert.equal(input.cursor, 'old');
+    assert.equal(input.pagination, 'cursor');
+    assert.equal(input.page, undefined);
+});
+test('search resets to the first page and allows clearing the query', () => {
+    assert.deepEqual(pageInput({search: 'old', cursor: 'old'}, 1, 'new'), {search: 'new', page: 1, pagination: 'page'});
+    assert.equal(pageInput({search: 'old'}, 1, '').search, '');
+    assert.equal(pageInput({}, 0).page, 1);
+});
+test('polling waits two seconds, aborts requests and clears the timer on unmount', () => {
+    const card = source.slice(source.indexOf('function RunCard('), source.indexOf('function TableCard('));
+    assert.match(card, /if \(shouldPoll\(data.run.status\)\) timer = setTimeout\(poll, 2000\)/);
+    assert.match(card, /return \(\) => \{ abort.abort\(\); clearTimeout\(timer\); \}/);
+});
+test('queued confirmations render the event run display', () => {
+    assert.match(source, /item.display && renderDisplay\(item.display,/);
+});
+
+const runCard = source.slice(source.indexOf('function RunCard('), source.indexOf('function TableCard('));
+const pollEffect = runCard.slice(runCard.indexOf('    useEffect(() => {') + '    useEffect(() => {'.length, runCard.indexOf('    }, [url, retry, active]);'))
+    .replace('let timer: ReturnType<typeof setTimeout>;', 'let timer;');
+function pollingHarness(request, active = true) {
+    const timers = new Map();
+    const runs = [];
+    const errors = [];
+    const controller = {current: null};
+    let id = 0;
+    const cleanup = new Function('active', 'url', 'controller', 'fetch', 'setRun', 'setError', 'shouldPoll', 'setTimeout', 'clearTimeout', 'asakaHeaders', pollEffect)(
+        active, '/admin/action-runs/run', controller, request, run => runs.push(run), error => errors.push(error), shouldPoll,
+        (callback, delay) => { assert.equal(delay, 2000); timers.set(++id, callback); return id; },
+        timer => timers.delete(timer), () => ({Accept: 'application/json'}),
+    );
+    const tick = async () => {
+        const entry = timers.entries().next().value;
+        assert.ok(entry, 'a poll was scheduled');
+        timers.delete(entry[0]);
+        await entry[1]();
+    };
+    return {timers, runs, errors, controller, cleanup, tick};
+}
+for (const status of ['done', 'failed', 'cancelled', 'unknown']) {
+    test(`polling stops after receiving ${status}`, async () => {
+        const h = pollingHarness(async () => ({ok: true, json: async () => ({run: {status}})}));
+        await h.tick();
+        assert.equal(h.runs.at(-1).status, status);
+        assert.equal(h.timers.size, 0);
+        h.cleanup();
+    });
+}
+test('running polls schedule one delayed request, and unmount clears it', async () => {
+    const h = pollingHarness(async () => ({ok: true, json: async () => ({run: {status: 'running'}})}));
+    await h.tick();
+    assert.equal(h.timers.size, 1);
+    h.cleanup();
+    assert.equal(h.timers.size, 0);
+    assert.equal(h.controller.current.signal.aborted, true);
+});
+test('unmount aborts an in-flight poll without updating the card', async () => {
+    let resolve;
+    const h = pollingHarness(() => new Promise(done => {resolve = done;}));
+    const pending = h.tick();
+    h.cleanup();
+    resolve({ok: true, json: async () => ({run: {status: 'running'}})});
+    await pending;
+    assert.equal(h.runs.length, 0);
+    assert.equal(h.timers.size, 0);
+});
+for (const request of [async () => {throw new TypeError('network');}, async () => ({ok: false, status: 429})]) {
+    test('poll errors pause requests until a delayed retry', async () => {
+        const h = pollingHarness(request);
+        await h.tick();
+        assert.equal(h.errors.at(-1), true);
+        assert.equal(h.timers.size, 0);
+        h.cleanup();
+    });
+}
+test('terminal initial state schedules no poll', () => {
+    const h = pollingHarness(() => assert.fail('unexpected poll'), false);
+    assert.equal(h.timers.size, 0);
 });
