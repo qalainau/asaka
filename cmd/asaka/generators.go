@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/qalainau/asaka/asaka"
 )
 
 func toSnakeCase(s string) string {
@@ -255,9 +257,10 @@ func %sPage() *asaka.Page {
 
 func runMakeWidget(args []string) error {
 	fsFlags := flag.NewFlagSet("make:widget", flag.ContinueOnError)
-	var kind, dir string
+	var kind, dir, chart string
 	var force bool
 	fsFlags.StringVar(&kind, "type", "stats", "widget type: stats, chart, or table")
+	fsFlags.StringVar(&chart, "chart", asaka.ChartLine, "chart type: line, bar, area, pie, doughnut, scatter, bubble, radar, or polarArea")
 	fsFlags.StringVar(&dir, "dir", "admin", "target package directory")
 	fsFlags.BoolVar(&force, "force", false, "overwrite existing file")
 
@@ -268,7 +271,7 @@ func runMakeWidget(args []string) error {
 		return err
 	}
 	if fsFlags.NArg() < 1 {
-		return fmt.Errorf("usage: asaka make:widget <Name> [--type=stats|chart|table] [--dir=admin]")
+		return fmt.Errorf("usage: asaka make:widget <Name> [--type=stats|chart|table] [--chart=line|bar|area|pie|doughnut|scatter|bubble|radar|polarArea] [--dir=admin]")
 	}
 
 	rawName := fsFlags.Arg(0)
@@ -279,16 +282,23 @@ func runMakeWidget(args []string) error {
 	var body string
 	switch kind {
 	case "chart":
+		if chart == "" || !asaka.IsChartType(chart) {
+			return fmt.Errorf("unknown chart type %q (want line, bar, area, pie, doughnut, scatter, bubble, radar or polarArea)", chart)
+		}
+		sample := `{Label: "Volume", Data: []float64{12, 19, 15, 27, 34}}`
+		if chart == asaka.ChartScatter || chart == asaka.ChartBubble {
+			sample = `{Label: "Volume", Points: []asaka.ChartPoint{{X: 1, Y: 12, R: 4, Label: "Mon"}, {X: 2, Y: 19, R: 9, Label: "Tue"}}}`
+		}
 		body = fmt.Sprintf(`func %sWidget() asaka.Widget {
-	return asaka.ChartWidget(%q, %q, "line", func(ctx context.Context, filters map[string]string) (asaka.ChartData, error) {
+	return asaka.ChartWidget(%q, %q, %q, func(ctx context.Context, filters map[string]string) (asaka.ChartData, error) {
 		return asaka.ChartData{
 			Labels: []string{"Mon", "Tue", "Wed", "Thu", "Fri"},
 			Datasets: []asaka.ChartDataset{
-				{Label: "Volume", Data: []float64{12, 19, 15, 27, 34}},
+				%s,
 			},
 		}, nil
 	})
-}`, pascal, id, pascal)
+}`, pascal, id, pascal, chart, sample)
 	case "table":
 		body = fmt.Sprintf(`func %sWidget() asaka.Widget {
 	cols := []asaka.Column{

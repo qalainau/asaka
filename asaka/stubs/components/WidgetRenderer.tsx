@@ -2,8 +2,10 @@ import { Link } from '@inertiajs/react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight } from 'lucide-react';
 import type { ComponentType } from 'react';
 
-import { useFormat } from '@/lib/format';
+import { ChartView, type ChartData, type ChartType } from '@/components/ChartView';
 import { useI18n } from '@/lib/i18n';
+
+export type { ChartDataset } from '@/components/ChartView';
 
 export type AsakaCustomWidgetComponent = ComponentType<{ widget: WidgetPayload }>;
 
@@ -26,13 +28,7 @@ export type WidgetStat = {
     tone?: string;
     icon?: string;
     url?: string;
-    sparkline?: number[];
-};
-
-export type ChartDataset = {
-    label: string;
-    data: number[];
-    color?: string;
+    sparkline?: (number | null)[];
 };
 
 export type WidgetPayload = {
@@ -43,39 +39,31 @@ export type WidgetPayload = {
     column_span?: number;
     footer?: boolean;
     poll_interval_sec?: number;
-    chart_type?: 'line' | 'bar' | 'doughnut' | 'pie' | 'area' | string;
+    chart_type?: ChartType;
     stats?: WidgetStat[];
-    chart?: {
-        labels: string[];
-        datasets: ChartDataset[];
-    };
+    chart?: ChartData;
     columns?: { name: string; label: string; type?: string }[];
     rows?: Record<string, unknown>[];
     action_url?: string;
     action_label?: string;
 };
 
-const PALETTE = ['#06b6d4', '#6366f1', '#10b981', '#f59e0b', '#f43f5e', '#8b5cf6'];
-
-function Sparkline({ data, color = '#06b6d4' }: { data: number[]; color?: string }) {
-    if (!data || data.length < 2) return null;
-    const min = Math.min(...data);
-    const max = Math.max(...data);
-    const range = max - min || 1;
-    const w = 96;
-    const h = 28;
-    const pts = data
-        .map((v, i) => {
-            const x = (i / (data.length - 1)) * w;
-            const y = h - ((v - min) / range) * (h - 4) - 2;
-            return `${x.toFixed(1)},${y.toFixed(1)}`;
-        })
-        .join(' ');
-    return (
-        <svg viewBox={`0 0 ${w} ${h}`} className="h-7 w-24 shrink-0 overflow-visible">
-            <polyline fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" points={pts} />
-        </svg>
-    );
+function Sparkline({ data, color = '#06b6d4' }: { data: (number | null)[]; color?: string }) {
+    const values = data.filter((v): v is number => v !== null && Number.isFinite(v));
+    if (values.length < 2) return null;
+    const min = Math.min(...values), max = Math.max(...values);
+    const segments: string[][] = [];
+    let segment: string[] = [];
+    data.forEach((v, i) => {
+        if (v === null || !Number.isFinite(v)) {
+            if (segment.length) segments.push(segment);
+            segment = [];
+        } else segment.push(`${i / (data.length - 1) * 96},${26 - (v - min) / (max - min || 1) * 24}`);
+    });
+    if (segment.length) segments.push(segment);
+    return <svg viewBox="0 0 96 28" className="h-7 w-24 shrink-0 overflow-visible">
+        {segments.map((ps, i) => <polyline key={i} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" points={ps.join(' ')} />)}
+    </svg>;
 }
 
 // Size the grid to the card count so a 2- or 3-card widget fills the row.
@@ -163,13 +151,8 @@ function StatsWidgetView({ widget }: { widget: WidgetPayload }) {
 
 function ChartWidgetView({ widget }: { widget: WidgetPayload }) {
     const { t, tLabel } = useI18n();
-    const fmt = useFormat();
     const chart = widget.chart;
-    if (!chart || chart.labels.length === 0 || chart.datasets.length === 0) return null;
-
-    const ds = chart.datasets[0];
-    const maxVal = Math.max(1, ...chart.datasets.flatMap((d) => d.data));
-    const kind = widget.chart_type || 'bar';
+    if (!chart || !chart.datasets?.length) return null;
 
     return (
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
@@ -197,109 +180,7 @@ function ChartWidgetView({ widget }: { widget: WidgetPayload }) {
                 )}
             </div>
 
-            {kind === 'doughnut' || kind === 'pie' ? (
-                <div className="flex flex-col items-center gap-4 sm:flex-row">
-                    {(() => {
-                        const total = ds.data.reduce((a, b) => a + Math.max(0, b), 0) || 1;
-                        let cum = 0;
-                        const r = 40;
-                        const circ = 2 * Math.PI * r;
-                        return (
-                            <svg viewBox="0 0 100 100" className="h-36 w-36 shrink-0 -rotate-90">
-                                {ds.data.map((val, i) => {
-                                    const frac = Math.max(0, val) / total;
-                                    const dash = frac * circ;
-                                    const offset = -cum * circ;
-                                    cum += frac;
-                                    return (
-                                        <circle
-                                            key={i}
-                                            cx="50"
-                                            cy="50"
-                                            r={r}
-                                            fill="transparent"
-                                            stroke={PALETTE[i % PALETTE.length]}
-                                            strokeWidth={kind === 'pie' ? 40 : 16}
-                                            strokeDasharray={`${dash} ${circ}`}
-                                            strokeDashoffset={offset}
-                                        />
-                                    );
-                                })}
-                            </svg>
-                        );
-                    })()}
-                    <div className="flex-1 space-y-1.5">
-                        {chart.labels.map((lbl, i) => (
-                            <div key={i} className="flex items-center justify-between text-xs">
-                                <span className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
-                                    <span
-                                        className="h-2.5 w-2.5 rounded-full"
-                                        style={{ backgroundColor: PALETTE[i % PALETTE.length] }}
-                                    />
-                                    {tLabel(lbl)}
-                                </span>
-                                <span className="font-semibold tabular-nums text-slate-900 dark:text-white">
-                                    {ds.data[i] === undefined ? '' : fmt.number(ds.data[i], { maximumFractionDigits: 3 })}
-                                </span>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            ) : kind === 'line' || kind === 'area' ? (
-                <div>
-                    <svg viewBox="0 0 400 140" className="h-40 w-full overflow-visible">
-                        {chart.datasets.map((series, sIdx) => {
-                            const color = series.color || PALETTE[sIdx % PALETTE.length];
-                            const pts = series.data.map((v, i) => {
-                                const x = series.data.length === 1 ? 200 : (i / (series.data.length - 1)) * 380 + 10;
-                                const y = 125 - (v / maxVal) * 105;
-                                return { x, y };
-                            });
-                            const linePts = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-                            const areaPts = `10,125 ${linePts} 390,125`;
-                            return (
-                                <g key={sIdx}>
-                                    {kind === 'area' && <polygon points={areaPts} fill={color} fillOpacity="0.14" />}
-                                    <polyline fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" points={linePts} />
-                                    {pts.map((p, i) => (
-                                        <circle key={i} cx={p.x} cy={p.y} r="3" fill={color} />
-                                    ))}
-                                </g>
-                            );
-                        })}
-                    </svg>
-                    <div className="mt-1 flex justify-between px-2 text-[11px] text-slate-400">
-                        {chart.labels.map((lbl, i) => (
-                            <span key={i} className="truncate">
-                                {tLabel(lbl)}
-                            </span>
-                        ))}
-                    </div>
-                </div>
-            ) : (
-                <div className="space-y-2.5">
-                    {chart.labels.map((lbl, i) => {
-                        const val = ds.data[i] ?? 0;
-                        const pct = Math.min(100, Math.round((val / maxVal) * 100));
-                        return (
-                            <div key={i} className="space-y-1">
-                                <div className="flex items-center justify-between text-xs">
-                                    <span className="truncate font-medium text-slate-700 dark:text-slate-300">{tLabel(lbl)}</span>
-                                    <span className="font-semibold tabular-nums text-slate-900 dark:text-white">
-                                        {fmt.number(val, { maximumFractionDigits: 3 })}
-                                    </span>
-                                </div>
-                                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                                    <div
-                                        className="h-full rounded-full transition-all"
-                                        style={{ width: `${pct}%`, backgroundColor: ds.color || PALETTE[i % PALETTE.length] }}
-                                    />
-                                </div>
-                            </div>
-                        );
-                    })}
-                </div>
-            )}
+            <ChartView chart={chart} chartType={widget.chart_type} title={tLabel(widget.heading ?? '')} />
         </div>
     );
 }

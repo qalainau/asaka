@@ -72,7 +72,7 @@ Commands:
   make:resource <Name> [--from-db] [--table=...] [--dsn=...] [--dir=admin]
                                                Generate a new asaka.Resource Go file (optionally from PostgreSQL)
   make:page <Name>                             Generate a new custom asaka.Page Go file
-  make:widget <Name> [--type=stats|chart|table] Generate a new asaka.Widget Go file
+  make:widget <Name> [--type=stats|chart|table] [--chart=line|bar|area|pie|doughnut|scatter|bubble|radar|polarArea] Generate a new asaka.Widget Go file
   make:relation-manager <Resource> <Relation>  Generate a new CRUD asaka.RelationTab Go file
   serve --sqlite=<path> [--port=8090]          Start a zero-config SQLite admin UI in one command
 

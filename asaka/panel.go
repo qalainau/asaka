@@ -494,6 +494,9 @@ func (p *Panel) accessControlError() error {
 // It panics if the panel has no Guard, no enabled Auth and WithoutAuth was not called,
 // and if the panel uses WithQueuedCSV, which needs asaka.Package to register its jobs.
 func (p *Panel) Mount(route *routing.Router) {
+	if err := p.chartWidgetError(); err != nil {
+		panic(err.Error())
+	}
 	if err := p.queuedActionError(); err != nil {
 		panic(err.Error())
 	}

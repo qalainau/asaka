@@ -2,8 +2,41 @@ package asaka
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"math"
 	"sync"
 )
+
+// Supported chart types. An empty type defaults to ChartBar.
+const (
+	ChartLine      = "line"
+	ChartBar       = "bar"
+	ChartArea      = "area"
+	ChartPie       = "pie"
+	ChartDoughnut  = "doughnut"
+	ChartScatter   = "scatter"
+	ChartBubble    = "bubble"
+	ChartRadar     = "radar"
+	ChartPolarArea = "polarArea"
+)
+
+// IsChartType reports whether kind is a supported chart type (including the default).
+func IsChartType(kind string) bool {
+	switch kind {
+	case "", ChartLine, ChartBar, ChartArea, ChartPie, ChartDoughnut, ChartScatter, ChartBubble, ChartRadar, ChartPolarArea:
+		return true
+	}
+	return false
+}
+
+// ChartPoint represents a scatter or bubble point; R is the bubble size in data units.
+type ChartPoint struct {
+	X     float64 `json:"x"`
+	Y     float64 `json:"y"`
+	R     float64 `json:"r,omitempty"`
+	Label string  `json:"label,omitempty"`
+}
 
 // WidgetStat represents a single KPI card inside a StatsOverviewWidget.
 type WidgetStat struct {
@@ -20,13 +53,16 @@ type WidgetStat struct {
 
 // ChartDataset represents a single data series inside a ChartWidget.
 type ChartDataset struct {
-	Label string    `json:"label"`
-	Data  []float64 `json:"data"`
-	Color string    `json:"color,omitempty"`
+	Label  string       `json:"label"`
+	Data   []float64    `json:"data"`
+	Color  string       `json:"color,omitempty"`
+	Points []ChartPoint `json:"points,omitempty"`
 }
 
 // ChartData is returned by ChartWidget.Resolve.
 type ChartData struct {
+	XLabel   string         `json:"x_label,omitempty"`
+	YLabel   string         `json:"y_label,omitempty"`
 	Labels   []string       `json:"labels"`
 	Datasets []ChartDataset `json:"datasets"`
 }
@@ -40,7 +76,7 @@ type WidgetPayload struct {
 	ColumnSpan      int              `json:"column_span,omitempty"` // 1 or 2 (full)
 	Footer          bool             `json:"footer,omitempty"`      // dashboard: render below the built-in cards and charts
 	PollIntervalSec int              `json:"poll_interval_sec,omitempty"`
-	ChartType       string           `json:"chart_type,omitempty"` // line, bar, doughnut, pie, area
+	ChartType       string           `json:"chart_type,omitempty"` // one of the Chart* constants
 	Stats           []WidgetStat     `json:"stats,omitempty"`
 	Chart           *ChartData       `json:"chart,omitempty"`
 	Columns         []Column         `json:"columns,omitempty"`
@@ -59,7 +95,7 @@ type Widget struct {
 	Sort            int
 	Footer          bool
 	PollIntervalSec int
-	ChartType       string // line, bar, doughnut, pie, area
+	ChartType       string // one of the Chart* constants
 	Columns         []Column
 	ActionURL       string
 	ActionLabel     string
@@ -80,7 +116,7 @@ func StatsWidget(id, heading string, resolve func(ctx context.Context, filters m
 
 func ChartWidget(id, heading, chartType string, resolve func(ctx context.Context, filters map[string]string) (ChartData, error)) Widget {
 	if chartType == "" {
-		chartType = "bar"
+		chartType = ChartBar
 	}
 	return Widget{
 		ID:           id,
@@ -179,4 +215,97 @@ func resolveSingleWidget(ctx context.Context, w Widget, filters map[string]strin
 		}
 	}
 	return wp
+}
+
+// MarshalJSON keeps non-finite resolver values out of the page JSON without
+// changing the public resolver API or mutating its backing slices.
+func (wp WidgetPayload) MarshalJSON() ([]byte, error) {
+	type payload WidgetPayload
+	type statPayload struct {
+		WidgetStat
+		Sparkline []*float64 `json:"sparkline,omitempty"`
+	}
+	type datasetPayload struct {
+		ChartDataset
+		Data   []*float64   `json:"data"`
+		Points []ChartPoint `json:"points,omitempty"`
+	}
+	type chartPayload struct {
+		ChartData
+		Datasets []datasetPayload `json:"datasets"`
+	}
+	var stats []statPayload
+	for _, s := range wp.Stats {
+		stats = append(stats, statPayload{WidgetStat: s, Sparkline: finiteValues(s.Sparkline)})
+	}
+	var chart *chartPayload
+	if wp.Chart != nil {
+		chart = &chartPayload{ChartData: *wp.Chart}
+		for _, ds := range wp.Chart.Datasets {
+			var points []ChartPoint
+			for _, pt := range ds.Points {
+				if !finite(pt.X) || !finite(pt.Y) {
+					continue
+				}
+				if !finite(pt.R) || pt.R < 0 {
+					pt.R = 0
+				}
+				points = append(points, pt)
+			}
+			chart.Datasets = append(chart.Datasets, datasetPayload{ChartDataset: ds, Data: finiteValues(ds.Data), Points: points})
+		}
+	}
+	return json.Marshal(struct {
+		payload
+		Stats []statPayload `json:"stats,omitempty"`
+		Chart *chartPayload `json:"chart,omitempty"`
+	}{payload: payload(wp), Stats: stats, Chart: chart})
+}
+
+func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
+func finiteValues(values []float64) []*float64 {
+	if values == nil {
+		return nil
+	}
+	out := make([]*float64, len(values))
+	for i, v := range values {
+		if finite(v) {
+			out[i] = &v
+		}
+	}
+	return out
+}
+
+func (p *Panel) chartWidgetError() error {
+	check := func(widgets []Widget) error {
+		for _, w := range widgets {
+			if w.Type == "chart" && !IsChartType(w.ChartType) {
+				return fmt.Errorf("asaka: chart widget %q has unknown type %q (want line, bar, area, pie, doughnut, scatter, bubble, radar or polarArea)", w.ID, w.ChartType)
+			}
+		}
+		return nil
+	}
+	if err := check(p.Widgets); err != nil {
+		return err
+	}
+	for _, res := range p.Resources {
+		if res == nil {
+			continue
+		}
+		if err := check(res.HeaderWidgets); err != nil {
+			return err
+		}
+		if err := check(res.FooterWidgets); err != nil {
+			return err
+		}
+	}
+	for _, page := range p.Pages {
+		if page == nil {
+			continue
+		}
+		if err := check(page.Widgets); err != nil {
+			return err
+		}
+	}
+	return nil
 }

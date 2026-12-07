@@ -125,6 +125,9 @@ func (a *asakaPackage) validate() error {
 			errs = append(errs, fmt.Errorf("asaka: panel %d passed to Package is nil", i+1))
 			continue
 		}
+		if err := p.chartWidgetError(); err != nil {
+			errs = append(errs, err)
+		}
 		if err := p.queuedActionError(); err != nil {
 			errs = append(errs, err)
 		}

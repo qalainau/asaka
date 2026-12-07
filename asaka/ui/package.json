@@ -3,6 +3,7 @@
     "type": "module",
     "description": "Builds the UI bundle that Asaka serves from /vendor/asaka/ (asaka/ui/dist). Not needed to use Asaka.",
     "scripts": {
+        "test": "node --test scripts/*.test.mjs",
         "build:asaka-ui": "vite build --config vite.config.ts && node scripts/record.mjs"
     },
     "dependencies": {

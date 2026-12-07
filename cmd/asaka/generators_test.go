@@ -41,7 +41,7 @@ func TestGenerators(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read generated widget: %v", err)
 	}
-	if !strings.Contains(string(widBytes), "asaka.ChartWidget(") {
+	if !strings.Contains(string(widBytes), `asaka.ChartWidget("revenue-trend", "RevenueTrend", "line"`) {
 		t.Fatalf("unexpected widget output: %s", string(widBytes))
 	}
 
@@ -160,5 +160,38 @@ func TestResolveDSN(t *testing.T) {
 	}
 	if got := readEnvKey(envPath, "DATABASE_URL"); got != "postgres://dotenv-host/db" {
 		t.Fatalf("expected dotenv DSN, got %q", got)
+	}
+}
+
+func TestMakeWidgetChartFlag(t *testing.T) {
+	for _, kind := range []string{"line", "bar", "area", "pie", "doughnut", "scatter", "bubble", "radar", "polarArea"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "admin")
+			if err := runMakeWidget([]string{"--dir=" + dir, "--type=chart", "--chart=" + kind, "Chart"}); err != nil {
+				t.Fatal(err)
+			}
+			b, err := os.ReadFile(filepath.Join(dir, "chart_widget.go"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(b), `asaka.ChartWidget("chart", "Chart", "`+kind+`"`) {
+				t.Fatal(string(b))
+			}
+			if (kind == "scatter" || kind == "bubble") && !strings.Contains(string(b), "Points: []asaka.ChartPoint") {
+				t.Fatal(string(b))
+			}
+			if _, err := parser.ParseFile(token.NewFileSet(), "chart_widget.go", b, parser.AllErrors); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	if err := runMakeWidget([]string{"--dir=" + t.TempDir(), "--type=chart", "--chart=invalid", "Broken"}); err == nil || !strings.Contains(err.Error(), `unknown chart type "invalid"`) {
+		t.Fatal(err)
+	}
+}
+
+func TestMakeWidgetChartUsage(t *testing.T) {
+	if err := runMakeWidget(nil); err == nil || !strings.Contains(err.Error(), "[--chart=line|bar|area|pie|doughnut|scatter|bubble|radar|polarArea]") {
+		t.Fatal(err)
 	}
 }
