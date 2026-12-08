@@ -614,3 +614,12 @@ go test ./asaka/stubs
 - Every chart has `role="img"` + summary and a **Show data** table; no extra work needed for accessibility.
 - `make:widget <Name> --type=chart --chart=<type>`. Reuse the drawing with `ChartView` from `components/ChartView.tsx`.
 
+### Widgets in the assistant chat (v0.35+)
+
+- `AssistantConfig.Widgets []asaka.Widget` → tools `widget_<id>`; `AssistantConfig.Charts` → `show_chart` (model-drawn, marked not live).
+- `Widget.WithFilters(asaka.SelectFilter(...))` only (non-select filters fail startup). IDs/filter names: ASCII letters, digits, `_`, `-` (filters also `.`), tool name ≤ 64 chars.
+- The model receives only `{"shown","heading","filters"}`; never put figures in the heading. Tell the model in `Instructions` not to invent numbers.
+- Refresh: `POST {prefix}/assistant/widget {tool,input}` (no model call; bucket "widget").
+- `Widget.WithVisible(func(ctx) bool)` applies to dashboards, resource widgets, pages and the assistant.
+- `asaka.CustomWidget(id, heading, kind, resolve)` → payload `data` for `registerAsakaWidget(kind, Component)`; kinds `stats`, `chart`, `table` are reserved.
+

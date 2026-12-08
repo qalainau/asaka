@@ -2,6 +2,27 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.35.0] - 2026-12-08
+
+### Added
+
+- The assistant can show application widgets in the chat: `AssistantConfig.Widgets` become tools `widget_<id>` with one enum input per select filter (`Widget.WithFilters`). The resolver reads the data; the model receives only `{"shown","heading","filters"}`. Changing a filter in the card refreshes it through `POST {prefix}/assistant/widget` without a model call (own rate bucket; 404 when hidden, 422 for an unknown option).
+- `AssistantConfig.Charts` offers `show_chart`: a chart the model draws from numbers in the conversation (limits 100 labels, 8 datasets, 500 points, finite numbers, 80-character labels), labelled as not live data.
+- `Widget.WithVisible(func(ctx) bool)` hides a widget on dashboards, resource header/footer widgets, custom pages and in the assistant. A panic in it counts as hidden.
+- `CustomWidget(id, heading, kind, resolve)` sends `data` to a React widget registered with `registerAsakaWidget(kind, …)`, on dashboards and in the chat.
+- Startup checks for assistant widgets: empty or duplicate IDs, tool names outside `^[a-zA-Z0-9_-]{1,64}$`, filter names outside `^[a-zA-Z0-9_.-]{1,64}$`, non-select filters, reserved custom kinds and tool-name collisions.
+- MCP implementation version now reports `0.35.0`.
+
+### Changed
+
+- A widget whose resolver returns an error, or whose custom `data` or table rows cannot be encoded as JSON, is sent without data instead of failing the page. Previously a NaN in such data returned 500.
+- The launcher stores the transcript in `sessionStorage` per panel and tenant, without widget payloads, and sends only the model-relevant parts back (result displays are stripped).
+- Assistant user bubbles and confirm buttons use `emerald-700` for AA text contrast.
+
+### Fixed
+
+- A record context whose resource name matched a widget tool could call a missing handler (500); only resource `get` tools are used for context.
+
 ## [v0.34.0] - 2026-12-08
 
 ### Added
