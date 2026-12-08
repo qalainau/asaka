@@ -20,6 +20,13 @@ function nodes(tree, type) {
     if (!tree || typeof tree !== 'object') return [];
     return [...(tree.type === type ? [tree] : []), ...tree.children.flatMap(child => nodes(child, type))];
 }
+// Body cells in reading order: the row header (th scope=row) then the data cells.
+function cells(tree) {
+    if (!tree || typeof tree !== 'object') return [];
+    if (tree.type === 'thead') return [];
+    return [...((tree.type === 'td' || (tree.type === 'th' && tree.props.scope === 'row')) ? [tree] : []), ...tree.children.flatMap(cells)];
+}
+const colHeaders = tree => nodes(tree, 'th').filter(n => n.props.scope === 'col');
 function text(tree) {
     return typeof tree === 'object' ? tree.children.map(text).join('') : String(tree);
 }
@@ -32,7 +39,7 @@ test('data button toggles its controlled table, caption and null cells', () => {
     assert.equal(button.props['aria-expanded'], false);
     assert.equal(nodes(tree, 'div').find(n => n.props.id === button.props['aria-controls']).props.hidden, true);
     assert.equal(text(nodes(tree, 'caption')[0]), 'Monthly sales');
-    assert.deepEqual(nodes(tree, 'td').map(text), ['January', '2', 'February', '—', 'March', '-3']);
+    assert.deepEqual(cells(tree).map(text), ['January', '2', 'February', '—', 'March', '-3']);
     button.props.onClick();
     tree = render();
     assert.equal(nodes(tree, 'button')[0].props['aria-expanded'], true);
@@ -49,8 +56,8 @@ test('scatter and bubble use points without categories and expose axis headers a
     ] };
     for (const chartType of ['scatter', 'bubble']) {
         const tree = harness({ chart, chartType, title: 'Locations' })();
-        assert.deepEqual(nodes(tree, 'th').map(text), ['chartDataset', 'chartLabel', 'Time', 'Revenue', ...(chartType === 'bubble' ? ['chartSize'] : [])]);
-        assert.deepEqual(nodes(tree, 'td').map(text), ['North', 'Store', '1', '-2', ...(chartType === 'bubble' ? ['9'] : []), 'South', '—', '-3', '4', ...(chartType === 'bubble' ? ['0'] : [])]);
+        assert.deepEqual(colHeaders(tree).map(text), ['chartDataset', 'chartLabel', 'Time', 'Revenue', ...(chartType === 'bubble' ? ['chartSize'] : [])]);
+        assert.deepEqual(cells(tree).map(text), ['North', 'Store', '1', '-2', ...(chartType === 'bubble' ? ['9'] : []), 'South', '—', '-3', '4', ...(chartType === 'bubble' ? ['0'] : [])]);
         assert.deepEqual(nodes(tree, 'circle').map(n => n.props.r), chartType === 'bubble' ? [24, 4] : [4, 4]);
         assert.equal(nodes(tree, 'li').length, 2);
     }
@@ -70,9 +77,25 @@ test('all types have an accessible SVG and table; grouped bars include every ser
     for (const chartType of ['line', 'bar', 'area', 'pie', 'doughnut', 'scatter', 'bubble', 'radar', 'polarArea']) {
         const tree = harness({ chart: { ...chart, datasets: [...chart.datasets, { label: 'Costs', data: [-1, 1, 3] }] }, chartType })();
         assert.equal(nodes(tree, 'svg')[0].props.role, 'img');
+        assert.equal(nodes(tree, 'svg')[0].props.direction, 'ltr');
         assert.ok(nodes(tree, 'svg')[0].props['aria-label'].includes(`chartType_${chartType}`));
         assert.equal(nodes(tree, 'table').length, 1);
-        assert.equal(nodes(tree, 'th').length, chartType === 'bubble' ? 5 : chartType === 'scatter' ? 4 : 3);
+        assert.equal(colHeaders(tree).length, chartType === 'bubble' ? 5 : chartType === 'scatter' ? 4 : 3);
         if (chartType === 'bar') assert.equal(nodes(tree, 'rect').length, 5);
     }
+});
+
+test('single-point line segments and title-aware accessibility are preserved', () => {
+    const tree = harness({ chart: { labels: ['Only'], datasets: [{ label: 'Sales', data: [4] }] }, chartType: 'line', title: 'Daily sales' })();
+    assert.equal(nodes(tree, 'svg')[0].props['aria-label'], 'Daily sales: chartSummary: chartType_line, 1, 1');
+    assert.equal(nodes(tree, 'circle').length, 1);
+    assert.equal(nodes(tree, 'button')[0].props['aria-label'], 'chartShowData: Daily sales');
+    assert.equal(nodes(tree, 'th').filter(n => n.props.scope === 'row').length, 1);
+    assert.equal(nodes(tree, 'th').filter(n => n.props.scope === 'col').length, 2);
+});
+
+test('first data column uses row headers and untitled charts omit captions', () => {
+    const tree = harness({ chart: { labels: ['A'], datasets: [{ label: 'Sales', data: [2] }] } })();
+    assert.equal(nodes(tree, 'caption').length, 0);
+    assert.equal(nodes(tree, 'th').find(n => n.props.scope === 'row') !== undefined, true);
 });

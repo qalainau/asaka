@@ -241,6 +241,9 @@ func (wp WidgetPayload) MarshalJSON() ([]byte, error) {
 	var chart *chartPayload
 	if wp.Chart != nil {
 		chart = &chartPayload{ChartData: *wp.Chart}
+		if wp.Chart.Datasets != nil {
+			chart.Datasets = make([]datasetPayload, 0, len(wp.Chart.Datasets))
+		}
 		for _, ds := range wp.Chart.Datasets {
 			var points []ChartPoint
 			for _, pt := range ds.Points {

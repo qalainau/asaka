@@ -97,3 +97,20 @@ func TestChartPayloadFiniteJSON(t *testing.T) {
 		t.Fatal("resolver data mutated")
 	}
 }
+
+func TestChartPayloadEmptyDatasetsMarshalAsArray(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		datasets []ChartDataset
+		want     string
+	}{
+		{name: "empty", datasets: []ChartDataset{}, want: `"datasets":[]`},
+		{name: "nil", datasets: nil, want: `"datasets":null`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := json.Marshal(WidgetPayload{Chart: &ChartData{Datasets: tc.datasets}})
+			if err != nil { t.Fatal(err) }
+			if !strings.Contains(string(data), tc.want) { t.Fatalf("JSON %s does not contain %s", data, tc.want) }
+		})
+	}
+}

@@ -39,7 +39,7 @@ export type WidgetPayload = {
     column_span?: number;
     footer?: boolean;
     poll_interval_sec?: number;
-    chart_type?: ChartType;
+    chart_type?: ChartType | string;
     stats?: WidgetStat[];
     chart?: ChartData;
     columns?: { name: string; label: string; type?: string }[];
@@ -50,19 +50,24 @@ export type WidgetPayload = {
 
 function Sparkline({ data, color = '#06b6d4' }: { data: (number | null)[]; color?: string }) {
     const values = data.filter((v): v is number => v !== null && Number.isFinite(v));
-    if (values.length < 2) return null;
-    const min = Math.min(...values), max = Math.max(...values);
+    if (values.length === 0) return null;
+    let min = values[0], max = values[0];
+    for (const value of values) { min = Math.min(min, value); max = Math.max(max, value); }
+    const span = max - min;
+    const scaleMin = Number.isFinite(span) ? min : -Number.MAX_VALUE / 2;
+    const scaleMax = Number.isFinite(span) ? max : Number.MAX_VALUE / 2;
+    const scaleSpan = scaleMax - scaleMin || 1;
     const segments: string[][] = [];
     let segment: string[] = [];
     data.forEach((v, i) => {
         if (v === null || !Number.isFinite(v)) {
             if (segment.length) segments.push(segment);
             segment = [];
-        } else segment.push(`${i / (data.length - 1) * 96},${26 - (v - min) / (max - min || 1) * 24}`);
+        } else segment.push(`${data.length === 1 ? 48 : i / (data.length - 1) * 96},${26 - (v - scaleMin) / scaleSpan * 24}`);
     });
     if (segment.length) segments.push(segment);
-    return <svg viewBox="0 0 96 28" className="h-7 w-24 shrink-0 overflow-visible">
-        {segments.map((ps, i) => <polyline key={i} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" points={ps.join(' ')} />)}
+    return <svg direction="ltr" viewBox="0 0 96 28" className="h-7 w-24 shrink-0 overflow-visible">
+        {segments.map((ps, i) => <g key={i}>{ps.length === 1 ? <circle cx={Number(ps[0].split(',')[0])} cy={Number(ps[0].split(',')[1])} r={1.5} fill={color} /> : <polyline fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" points={ps.join(' ')} />}</g>)}
     </svg>;
 }
 
