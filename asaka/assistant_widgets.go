@@ -13,6 +13,8 @@ import (
 	"go.laravel.com/web"
 )
 
+var assistantWidgetFilterName = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
+
 var assistantWidgetNameChars = regexp.MustCompile(`[^a-z0-9_]`)
 
 func assistantWidgetName(id string) string {
@@ -23,14 +25,14 @@ func (p *Panel) assistantWidgetError() error {
 	ids, names := map[string]bool{}, map[string]bool{}
 	for _, w := range p.assistant.Widgets {
 		name := assistantWidgetName(w.ID)
-		if strings.TrimSpace(w.ID) == "" || ids[w.ID] || names[name] {
-			return fmt.Errorf("asaka: empty or duplicate assistant widget ID/tool %q", w.ID)
+		if strings.TrimSpace(w.ID) == "" || !mcpToolName.MatchString(name) || ids[w.ID] || names[name] {
+			return fmt.Errorf("asaka: invalid or duplicate assistant widget %q tool %q", w.ID, name)
 		}
 		ids[w.ID], names[name] = true, true
 		filters := map[string]bool{}
 		for _, f := range w.Filters {
-			if f.Name == "" || filters[f.Name] {
-				return fmt.Errorf("asaka: widget %q has empty or duplicate filter %q", w.ID, f.Name)
+			if !assistantWidgetFilterName.MatchString(f.Name) || filters[f.Name] {
+				return fmt.Errorf("asaka: widget %q has invalid or duplicate filter %q", w.ID, f.Name)
 			}
 			filters[f.Name] = true
 		}
@@ -42,13 +44,13 @@ func (p *Panel) assistantWidgetError() error {
 		}
 		for _, op := range []string{"list", "get"} {
 			if names[res.Slug+"_"+op] || p.assistant.Charts && res.Slug+"_"+op == "show_chart" {
-				return fmt.Errorf("asaka: assistant tool name collision")
+				return fmt.Errorf("asaka: assistant tool name collision %q", res.Slug+"_"+op)
 			}
 		}
 		for _, group := range [][]Action{res.HeaderActions, res.RowActions, res.BulkActions} {
 			for _, a := range group {
 				if a.API && (names[res.Slug+"_"+a.Name] || p.assistant.Charts && res.Slug+"_"+a.Name == "show_chart") {
-					return fmt.Errorf("asaka: assistant tool name collision")
+					return fmt.Errorf("asaka: assistant tool name collision %q", res.Slug+"_"+a.Name)
 				}
 			}
 		}
@@ -131,6 +133,9 @@ func (m *mcpRequest) executeAssistant(ctx context.Context, b assistantBinding, i
 	_ = json.Unmarshal(input, &values)
 	w := b.widget
 	payload := resolveSingleWidget(request, *w, maps.Clone(values))
+	if payload.resolveError == errWidgetUnavailable {
+		return mcpFailure("not available"), nil
+	}
 	if payload.resolveError != nil {
 		return mcpFailure("Widget could not be shown"), nil
 	}
@@ -203,7 +208,7 @@ func (p *Panel) handleAssistantWidget(r *web.Request) *web.Response {
 	if response := p.assistantBody(r, &body); response != nil {
 		return response
 	}
-	if response := p.assistantLimit(r, false, "page"); response != nil {
+	if response := p.assistantLimit(r, false, "widget"); response != nil {
 		return response
 	}
 	m := p.assistantTools(r)
@@ -219,6 +224,9 @@ func (p *Panel) handleAssistantWidget(r *web.Request) *web.Response {
 	}
 	result, display := m.executeAssistant(r.Context(), b, body.Input)
 	if result.IsError {
+		if assistantContent(result) == "not available" {
+			return apiErrorResponse(404)
+		}
 		return apiErrorResponse(500)
 	}
 	return web.JSON(map[string]any{"display": display})

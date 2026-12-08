@@ -171,3 +171,50 @@ func TestAssistantWidgetVisibilityIsRechecked(t *testing.T) {
 		t.Fatal(result, display, calls)
 	}
 }
+
+func TestWidgetReviewNames(t *testing.T) {
+	for _, tc := range []struct{ id, filter, want string }{
+		{strings.Repeat("x", 58), "ok", "widget_" + strings.Repeat("x", 58)},
+		{"sales", "bad name", "bad name"},
+		{"sales", strings.Repeat("x", 65), strings.Repeat("x", 65)},
+	} {
+		p := New("Widgets", "/admin").WithAssistant(AssistantConfig{Model: internalAssistant{}, Widgets: []Widget{StatsWidget(tc.id, "", nil).WithFilters(SelectFilter(tc.filter, "", []Option{{Value: "a"}}))}})
+		if err := p.assistantWidgetError(); err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), tc.id) {
+			t.Fatalf("error: %v", err)
+		}
+	}
+	p := New("Widgets", "/admin").WithAssistant(AssistantConfig{Model: internalAssistant{}, Widgets: []Widget{StatsWidget("sales", "", nil).WithFilters(SelectFilter("a.b-c_d", "", []Option{{Value: "a"}}))}})
+	if err := p.assistantWidgetError(); err != nil {
+		t.Fatal(err)
+	}
+	p.Resources = []*Resource{{API: true, Slug: "widget", HeaderActions: []Action{{API: true, Name: "sales"}}}}
+	if err := p.assistantWidgetError(); err == nil || !strings.Contains(err.Error(), "widget_sales") {
+		t.Fatal(err)
+	}
+}
+
+func TestWidgetReviewVisibility(t *testing.T) {
+	for _, count := range []int{1, 2} {
+		calls := 0
+		widgets := make([]Widget, count)
+		for i := range widgets {
+			widgets[i] = StatsWidget("stats", "", nil).WithVisible(func(context.Context) bool { calls++; return true })
+		}
+		if got := resolveWidgets(context.Background(), widgets, nil); len(got) != count || calls != count {
+			t.Fatal(got, calls)
+		}
+	}
+	w := StatsWidget("panic", "", nil).WithVisible(func(context.Context) bool { panic("private") })
+	if got := resolveWidgets(context.Background(), []Widget{w}, nil); len(got) != 0 {
+		t.Fatal(got)
+	}
+	r := i18nRequest("en")
+	m := &mcpRequest{p: New("Widgets", "/admin").WithAssistant(AssistantConfig{Model: internalAssistant{}, Widgets: []Widget{w}}), r: r}
+	m.addAssistantWidgets()
+	if len(m.tools) != 0 {
+		t.Fatal(m.tools)
+	}
+	if got := resolveSingleWidget(r, w, nil); got.resolveError != errWidgetUnavailable {
+		t.Fatal(got)
+	}
+}

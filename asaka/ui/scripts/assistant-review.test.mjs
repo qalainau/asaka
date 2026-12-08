@@ -169,10 +169,10 @@ test('terminal initial state schedules no poll', () => {
 
 const tokenBody = source.slice(source.indexOf('function withoutTokens'), source.indexOf('\n// Displays stay'))
     .replace('withoutTokens<T>(value: T): T', 'withoutTokens(value)').replace(/ as T/g, '');
-const transcriptBody = source.slice(source.indexOf('function modelTranscript'), source.indexOf('\nfunction safeURL'))
+const transcriptBody = source.slice(source.indexOf('function modelTranscript'), source.indexOf('\nfunction mergeTurn'))
     .replace('items: Item[]', 'items').replace('): Item[]', ')').replace(/ as Item\[\]/g, '');
 const modelTranscript = new Function(`${tokenBody}\n${transcriptBody}; return modelTranscript;`)();
-test('transcript strips displays at every level while local transcript retains live and generated widgets', () => {
+test('transcript strips result displays while local transcript retains live and generated widgets', () => {
     const items = [
         {role: 'tool', results: [{id: 'live', name: 'widget_pivot', content: '{"shown":"pivot"}', display: {kind: 'widget', widget: {data: 'PRIVATE_WIDGET'}, values: {period: 'week'}}}]},
         {role: 'tool', results: [{id: 'chart', name: 'show_chart', content: '{"shown":"chart"}', display: {kind: 'chart', generated: true, chart: {labels: ['One'], datasets: []}}}]},
@@ -183,7 +183,8 @@ test('transcript strips displays at every level while local transcript retains l
     const transcript = modelTranscript(items);
     const json = JSON.stringify(transcript);
     assert.ok(!json.includes('PRIVATE_WIDGET'));
-    assert.ok(!json.includes('display'));
+    assert.equal(transcript[0].results[0].display, undefined);
+    assert.equal(transcript[3].display.kind, 'run');
     assert.ok(!json.includes('SECRET'));
     assert.equal(transcript[0].results[0].content, '{"shown":"pivot"}');
     assert.equal(transcript[2].tool_calls[0].input.period, 'week');

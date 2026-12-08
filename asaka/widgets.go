@@ -3,6 +3,7 @@ package asaka
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"sync"
@@ -151,7 +152,14 @@ func CustomWidget(id, heading, kind string, resolve func(context.Context, map[st
 }
 func (w Widget) WithFilters(filters ...Filter) Widget                  { w.Filters = filters; return w }
 func (w Widget) WithVisible(visible func(context.Context) bool) Widget { w.Visible = visible; return w }
-func (w Widget) available(ctx context.Context) bool                    { return w.Visible == nil || w.Visible(ctx) }
+func (w Widget) available(ctx context.Context) (visible bool) {
+	defer func() {
+		if recover() != nil {
+			visible = false
+		}
+	}()
+	return w.Visible == nil || w.Visible(ctx)
+}
 
 func (w Widget) WithDescription(d string) Widget { w.Description = d; return w }
 func (w Widget) WithColumnSpan(span int) Widget  { w.ColumnSpan = span; return w }
@@ -181,7 +189,7 @@ func resolveWidgets(ctx context.Context, widgets []Widget, filters map[string]st
 	}
 	out := make([]WidgetPayload, len(widgets))
 	if len(widgets) == 1 {
-		out[0] = resolveSingleWidget(ctx, widgets[0], filters)
+		out[0] = resolveVisibleWidget(ctx, widgets[0], filters)
 		return out
 	}
 
@@ -194,17 +202,23 @@ func resolveWidgets(ctx context.Context, widgets []Widget, filters map[string]st
 			defer func() {
 				_ = recover()
 			}()
-			out[i] = resolveSingleWidget(ctx, w, filters)
+			out[i] = resolveVisibleWidget(ctx, w, filters)
 		}()
 	}
 	wg.Wait()
 	return out
 }
 
+var errWidgetUnavailable = errors.New("not available")
+
 func resolveSingleWidget(ctx context.Context, w Widget, filters map[string]string) WidgetPayload {
 	if !w.available(ctx) {
-		return WidgetPayload{resolveError: fmt.Errorf("not available")}
+		return WidgetPayload{resolveError: errWidgetUnavailable}
 	}
+	return resolveVisibleWidget(ctx, w, filters)
+}
+
+func resolveVisibleWidget(ctx context.Context, w Widget, filters map[string]string) WidgetPayload {
 	wp := WidgetPayload{
 		ID:              w.ID,
 		Type:            w.Type,
@@ -232,6 +246,14 @@ func resolveSingleWidget(ctx context.Context, w Widget, filters map[string]strin
 		}
 	case w.Type == "table" && w.ResolveTable != nil:
 		wp.Rows, err = w.ResolveTable(ctx, filters)
+	}
+	if err == nil {
+		if _, marshalErr := json.Marshal(wp.Data); marshalErr != nil {
+			err = marshalErr
+		}
+		if _, marshalErr := json.Marshal(wp.Rows); marshalErr != nil {
+			err = marshalErr
+		}
 	}
 	wp.resolveError = err
 	if err != nil {

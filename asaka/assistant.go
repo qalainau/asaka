@@ -419,11 +419,17 @@ func (p *Panel) handleAssistant(r *web.Request) *web.Response {
 	for _, name := range names {
 		tools = append(tools, m.tools[name].tool)
 	}
-	system := assistantSystem + "\nUse widget_* tools to show charts and tables the app provides; you do not see their data.\n" + p.assistant.Instructions
+	system := assistantSystem + "\n" + p.assistant.Instructions
+	if len(p.assistant.Widgets) > 0 {
+		system += "\nUse widget_* tools to show charts and tables the app provides; you do not see their data."
+	}
+	if p.assistant.Charts {
+		system += "\nUse show_chart to draw charts from the conversation; these are not live data."
+	}
 	if body.Context != nil {
 		name := body.Context.Resource
 		binding, ok := m.tools[name+"_get"]
-		if ok {
+		if ok && binding.res != nil && binding.operation == "get" {
 			input, _ := json.Marshal(map[string]any{"id": body.Context.ID})
 			result := m.execute(ctx, binding, input)
 			if !result.IsError {

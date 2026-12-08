@@ -23,6 +23,8 @@ type RecordContext = { resource: string; id: string | number };
 type Display = {
     kind: 'read' | 'table' | 'confirm' | 'result' | 'run' | 'widget' | 'chart';
     widget?: WidgetPayload;
+    heading?: string;
+    unavailable?: boolean;
     filters?: { name: string; label: string; options?: { value: string; label: string }[] }[];
     values?: Record<string, string>;
     generated?: boolean;
@@ -124,9 +126,48 @@ function withoutTokens<T>(value: T): T {
     return JSON.parse(JSON.stringify(value, (key, entry) => (key === 'confirmation' ? undefined : entry))) as T;
 }
 
-// Displays stay in local storage, but never travel in the model transcript.
+// Displays stay out of model results; provider payloads and tool inputs are opaque.
 function modelTranscript(items: Item[]): Item[] {
-    return JSON.parse(JSON.stringify(withoutTokens(items), (key, value) => key === 'display' ? undefined : value)) as Item[];
+    return withoutTokens(items).map(item => ({
+        ...item,
+        results: item.results?.map(({ display: _display, ...result }) => result),
+    })) as Item[];
+}
+
+function mergeTurn(current: Item[], length: number, returned: Item[] = []): Item[] {
+    return [...current.slice(0, length), ...withoutTokens(returned)];
+}
+
+function storedDisplay(display: Display): Display {
+    if (!display || display.kind !== 'widget') return display;
+    return { kind: display.kind, tool: display.tool, input: display.input, values: display.values, heading: display.heading ?? display.widget?.heading };
+}
+
+function storageTranscript(items: Item[]): Item[] {
+    return withoutTokens(items).map(item => ({
+        ...item,
+        ...(item.display ? { display: storedDisplay(item.display) } : {}),
+        ...(item.results ? { results: item.results.map(result => ({ ...result, ...(result.display ? { display: storedDisplay(result.display) } : {}) })) } : {}),
+    }));
+}
+
+function saveTranscript(storage: Pick<Storage, 'setItem'>, key: string, items: Item[]): void {
+    const saved = storageTranscript(items);
+    try {
+        storage.setItem(key, JSON.stringify(saved));
+    } catch {
+        try { storage.setItem(key, JSON.stringify(saved.slice(Math.max(1, Math.floor(saved.length / 2))))); } catch { /* Storage unavailable. */ }
+    }
+}
+
+function validWidgetDisplay(value: unknown): value is Display {
+    if (!value || typeof value !== 'object') return false;
+    const display = value as Display;
+    return display.kind === 'widget' && !!display.widget && typeof display.widget === 'object' && !Array.isArray(display.widget) && typeof display.widget.type === 'string' && display.widget.type.length > 0;
+}
+
+function unavailableWidget(display: Display): Display {
+    return { ...storedDisplay(display), unavailable: true };
 }
 
 function safeURL(url?: string): string | undefined {
@@ -358,14 +399,18 @@ function WidgetCard({ display, endpoint, onChange }: { display: Display; endpoin
     const { t, tLabel } = useI18n();
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<number | null>(null);
+    const [updated, setUpdated] = useState(false);
     const controller = useRef<AbortController | null>(null);
-    useEffect(() => () => controller.current?.abort(), []);
-    const load = async (name: string, value: string | undefined) => {
+    useEffect(() => {
+        void load();
+        return () => controller.current?.abort();
+    }, []);
+    const load = async (name?: string, value?: string) => {
         if (controller.current && !controller.current.signal.aborted) return;
         const abort = new AbortController();
         controller.current = abort;
         const values = { ...display.values };
-        if (value === undefined) delete values[name]; else values[name] = value;
+        if (name !== undefined) { if (value === undefined) delete values[name]; else values[name] = value; }
         setLoading(true);
         setError(null);
         try {
@@ -375,10 +420,14 @@ function WidgetCard({ display, endpoint, onChange }: { display: Display; endpoin
             });
             if (!response.ok) throw { status: response.status };
             const data = await response.json();
-            if (data.display?.kind !== 'widget') throw new Error('Invalid widget');
-            if (!abort.signal.aborted) onChange(data.display);
+            if (!validWidgetDisplay(data.display)) throw new Error('Invalid widget');
+            if (!abort.signal.aborted) { onChange(data.display); setUpdated(true); }
         } catch (error) {
-            if (!abort.signal.aborted) setError((error as Failure)?.status ?? 0);
+            if (!abort.signal.aborted) {
+                const status = (error as Failure)?.status ?? 0;
+                setError(status);
+                if (status === 403 || status === 404) onChange(unavailableWidget(display));
+            }
         } finally {
             if (!abort.signal.aborted) setLoading(false);
             abort.abort();
@@ -396,8 +445,19 @@ function WidgetCard({ display, endpoint, onChange }: { display: Display; endpoin
         </div>
         {display.widget && <WidgetRenderer widgets={[{ ...display.widget, column_span: 2 }]} />}
         <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{t('asaka.assistant.liveData')}</p>
-        {loading && <p role="status" className="text-xs">{t('asaka.assistant.running')}</p>}
-        {error !== null && <p role="status" className="text-xs">{t(error === 429 ? 'asaka.assistant.slowDown' : 'asaka.assistant.error')}</p>}
+        <p role="status" aria-live="polite" className="text-xs">{t(loading ? 'asaka.assistant.running' : display.unavailable ? 'asaka.assistant.noLongerAvailable' : error !== null ? (error === 429 ? 'asaka.assistant.slowDown' : 'asaka.assistant.error') : updated ? 'asaka.assistant.updated' : 'asaka.assistant.liveData')}</p>
+    </div>;
+}
+
+function GeneratedChartCard({ display }: { display: Display }) {
+    const { t } = useI18n();
+    const noteID = useId();
+    return <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3 dark:border-amber-800 dark:bg-amber-950/20">
+        {display.title && <p className="font-semibold">{display.title}</p>}
+        <div role="region" aria-label={display.title ?? t('asaka.assistant.generatedChart')} aria-describedby={noteID}>
+            {display.chart && <ChartView chart={display.chart} chartType={display.chart_type} title={display.title} />}
+        </div>
+        <p id={noteID} className="mt-2 text-xs text-amber-800 dark:text-amber-200">{t('asaka.assistant.generatedChart')}</p>
     </div>;
 }
 
@@ -409,6 +469,7 @@ function Chat({
     prefix,
     embedded = false,
     hideTitle = false,
+    tenant,
 }: {
     config: AssistantConfig;
     title: string;
@@ -417,9 +478,10 @@ function Chat({
     prefix: string;
     embedded?: boolean;
     hideTitle?: boolean;
+    tenant?: string;
 }) {
     const { t } = useI18n();
-    const storageKey = `asaka:assistant:${prefix}`;
+    const storageKey = `asaka:assistant:${prefix}:${tenant ?? ''}`;
     const [items, setItems] = useState<Item[]>(() => {
         if (!launcher || typeof sessionStorage === 'undefined') return [];
         try {
@@ -450,7 +512,7 @@ function Chat({
     useEffect(() => {
         if (launcher) {
             try {
-                sessionStorage.setItem(storageKey, JSON.stringify(withoutTokens(items)));
+                saveTranscript(sessionStorage, storageKey, items);
             } catch {
                 /* Storage may be unavailable. */
             }
@@ -510,10 +572,10 @@ function Chat({
                         tokens.current.set(`${base + i}:${j}`, result.display.confirmation);
                 }),
             );
-            setItems([...transcript, ...withoutTokens(data.items as Item[])]);
+            setItems(current => mergeTurn(current, transcript.length, data.items as Item[]));
         } catch (error) {
             if (alive.current) {
-                setItems(transcript);
+                setItems(current => mergeTurn(current, transcript.length));
                 setMessage(text);
                 failed(error);
             }
@@ -635,13 +697,10 @@ function Chat({
             );
         if (d.kind === 'widget') return <WidgetCard key={key} display={d} endpoint={config.widget_endpoint ?? `${config.endpoint}/widget`} onChange={display => setItems(current => current.map((item, i) => ({
             ...item,
+            ...(key === `event-display:${i}` ? { display } : {}),
             results: item.results?.map((result, j) => `${i}:${j}` === key ? { ...result, display } : result),
         })))} />;
-        if (d.kind === 'chart' && d.generated && d.chart) return <div key={key} className="rounded-xl border border-amber-200 bg-amber-50/40 p-3 dark:border-amber-800 dark:bg-amber-950/20">
-            {d.title && <p className="font-semibold">{d.title}</p>}
-            <ChartView chart={d.chart} chartType={d.chart_type} title={d.title} />
-            <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">{t('asaka.assistant.generatedChart')}</p>
-        </div>;
+        if (d.kind === 'chart' && d.generated && d.chart) return <GeneratedChartCard key={key} display={d} />;
         if (d.kind === 'run') return <RunCard key={key} display={d} />;
         if (d.kind === 'table') return <TableCard key={key} display={d} endpoint={config.page_endpoint} />;
         if (d.kind !== 'confirm') return null;
@@ -895,7 +954,7 @@ export default function AssistantChat({ label, launcher = false }: { label?: str
     const { t, tLabel } = useI18n();
     const props = page.props as {
         asaka?: { assistant?: AssistantConfig };
-        panel?: { prefix?: string };
+        panel?: { prefix?: string; tenancy?: { current_id?: string } | null };
         resource?: { slug?: string };
         record?: { id?: unknown };
     };
@@ -910,7 +969,7 @@ export default function AssistantChat({ label, launcher = false }: { label?: str
     const title = label ? tLabel(label) : (launcher && config.title && tLabel(config.title)) || t('asaka.assistant.title');
     return (
         <Chat
-            key={launcher ? prefix : page.url}
+            key={`${launcher ? prefix : page.url}:${props.panel?.tenancy?.current_id ?? ''}`}
             config={config}
             title={title}
             embedded={!launcher && section !== null}
@@ -918,6 +977,7 @@ export default function AssistantChat({ label, launcher = false }: { label?: str
             context={context}
             launcher={launcher}
             prefix={prefix}
+            tenant={props.panel?.tenancy?.current_id}
         />
     );
 }

@@ -79,6 +79,8 @@ export function registerPanelI18n(cfg?: PanelI18nConfig | null) {
 const MESSAGES: Record<string, Record<string, string>> = {
     en: {
         'asaka.assistant.liveData': 'Live data',
+        'asaka.assistant.updated': 'Updated',
+        'asaka.assistant.noLongerAvailable': 'No longer available',
         'asaka.assistant.generatedChart': 'Drawn by the assistant from the conversation — not live data',
         'asaka.assistant.defaultFilter': 'Default',
         'asaka.assistant.title': 'Assistant',
@@ -573,6 +575,8 @@ const MESSAGES: Record<string, Record<string, string>> = {
     },
     ja: {
         'asaka.assistant.liveData': 'ライブデータ',
+        'asaka.assistant.updated': '更新しました',
+        'asaka.assistant.noLongerAvailable': '現在は利用できません',
         'asaka.assistant.generatedChart': '会話の内容をもとにアシスタントが作成 — ライブデータではありません',
         'asaka.assistant.defaultFilter': '既定値',
         'asaka.assistant.title': 'アシスタント',
@@ -1067,6 +1071,8 @@ const MESSAGES: Record<string, Record<string, string>> = {
     },
     ar: {
         'asaka.assistant.liveData': 'بيانات مباشرة',
+        'asaka.assistant.updated': 'تم التحديث',
+        'asaka.assistant.noLongerAvailable': 'لم يعد متاحًا',
         'asaka.assistant.generatedChart': 'رسمه المساعد من المحادثة — ليست بيانات مباشرة',
         'asaka.assistant.defaultFilter': 'الافتراضي',
         'asaka.assistant.title': 'المساعد',

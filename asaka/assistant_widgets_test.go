@@ -3,6 +3,8 @@ package asaka_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -124,5 +126,92 @@ func TestAssistantWidgetEnumFailureAndTableCap(t *testing.T) {
 	display := c.PostJSON("/admin/assistant/widget", map[string]any{"tool": "widget_rows", "input": map[string]any{}}).AssertOK().JSON[map[string]any]()["display"].(map[string]any)
 	if len(display["widget"].(map[string]any)["rows"].([]any)) != 200 {
 		t.Fatal(display)
+	}
+}
+
+func TestWidgetReviewDashboardNonJSON(t *testing.T) {
+	for _, kind := range []string{"custom", "table"} {
+		t.Run(kind, func(t *testing.T) {
+			var w asaka.Widget
+			if kind == "custom" {
+				w = asaka.CustomWidget("invalid", "Invalid", "pivot", func(context.Context, map[string]string) (any, error) {
+					return map[string]any{"number": math.NaN()}, nil
+				})
+			} else {
+				w = asaka.TableWidget("invalid", "Invalid", nil, func(context.Context, map[string]string) ([]map[string]any, error) {
+					return []map[string]any{{"number": math.NaN()}}, nil
+				})
+			}
+			c := mcpClient(t, func(p *asaka.Panel) {
+				p.Widgets = []asaka.Widget{w}
+				p.WithAssistant(asaka.AssistantConfig{Model: &scriptedAssistant{}, Widgets: []asaka.Widget{w}})
+			})
+			response := c.WithHeader("X-Inertia", "true").WithHeader("X-Inertia-Version", "test").Get("/admin").AssertOK()
+			if strings.Contains(response.Body, `"number"`) {
+				t.Fatal(response.Body)
+			}
+			c.PostJSON("/admin/assistant/widget", map[string]any{"tool": "widget_invalid"}).AssertStatus(500)
+		})
+	}
+}
+
+func TestWidgetReviewContextAndPrompt(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprint(enabled), func(t *testing.T) {
+			model := &scriptedAssistant{}
+			calls := 0
+			c := mcpClient(t, func(p *asaka.Panel) {
+				cfg := asaka.AssistantConfig{Model: model, Charts: enabled}
+				if enabled {
+					cfg.Widgets = []asaka.Widget{asaka.StatsWidget("orders-get", "", func(context.Context, map[string]string) ([]asaka.WidgetStat, error) { calls++; return nil, nil })}
+				}
+				p.WithAssistant(cfg)
+			})
+			c.PostJSON("/admin/assistant", map[string]any{"message": "Hello", "context": map[string]any{"resource": "widget_orders", "id": 1}}).AssertOK()
+			if calls != 0 {
+				t.Fatal("widget used as resource get")
+			}
+			system := model.requests[0].System
+			if strings.Contains(system, "widget_*") != enabled || strings.Contains(system, "show_chart") != enabled {
+				t.Fatal(system)
+			}
+		})
+	}
+}
+
+func TestWidgetReviewRefreshBuckets(t *testing.T) {
+	for _, first := range []string{"page", "widget"} {
+		t.Run(first, func(t *testing.T) {
+			c := mcpClient(t, func(p *asaka.Panel) {
+				p.Resources[0].Policy = asaka.Policy{}
+				p.WithAssistant(asaka.AssistantConfig{Model: &scriptedAssistant{}, PerMinute: 1, Widgets: []asaka.Widget{asaka.StatsWidget("stats", "", nil)}})
+			})
+			bodies := map[string]any{"page": map[string]any{"tool": "docs_list", "input": map[string]any{}}, "widget": map[string]any{"tool": "widget_stats", "input": map[string]any{}}}
+			other := "page"
+			if first == "page" {
+				other = "widget"
+			}
+			c.PostJSON("/admin/assistant/"+first, bodies[first]).AssertOK()
+			c.PostJSON("/admin/assistant/"+first, bodies[first]).AssertStatus(429)
+			c.PostJSON("/admin/assistant/"+other, bodies[other]).AssertOK()
+		})
+	}
+}
+
+func TestWidgetReviewRefreshVisibilityRace(t *testing.T) {
+	for _, panicVisible := range []bool{false, true} {
+		t.Run(fmt.Sprint(panicVisible), func(t *testing.T) {
+			checks := 0
+			c := mcpClient(t, func(p *asaka.Panel) {
+				p.WithAssistant(asaka.AssistantConfig{Model: &scriptedAssistant{}, Widgets: []asaka.Widget{asaka.StatsWidget("stats", "", nil).WithVisible(func(context.Context) bool {
+					checks++
+					if panicVisible {
+						panic("private")
+					}
+					return checks < 3
+				})}})
+			})
+			c.PostJSON("/admin/assistant/widget", map[string]any{"tool": "widget_stats"}).AssertStatus(404)
+		})
 	}
 }
