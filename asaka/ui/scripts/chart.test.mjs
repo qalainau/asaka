@@ -99,3 +99,11 @@ test('first data column uses row headers and untitled charts omit captions', () 
     assert.equal(nodes(tree, 'caption').length, 0);
     assert.equal(nodes(tree, 'th').find(n => n.props.scope === 'row') !== undefined, true);
 });
+
+test('the scrollable data table can be reached by keyboard', () => {
+    const tree = harness({ chart, chartType: 'bar', title: 'Monthly sales' })();
+    const region = nodes(tree, 'div').find(n => n.props.id === 'chart-table');
+    assert.equal(region.props.tabIndex, 0);
+    assert.equal(region.props.role, 'region');
+    assert.ok(region.props['aria-label'].startsWith('Monthly sales: '));
+});

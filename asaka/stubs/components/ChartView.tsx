@@ -196,7 +196,7 @@ export function ChartView({ chart, chartType = 'bar', title = '' }: { chart: Cha
             </li>)}
         </ul>}
         <button type="button" aria-label={`${t(showData ? 'chartHideData' : 'chartShowData')}${title ? `: ${title}` : ''}`} aria-expanded={showData} aria-controls={tableId} onClick={() => setShowData(v => !v)} className="mt-3 rounded text-xs font-medium text-cyan-700 hover:underline focus-visible:outline-2 dark:text-cyan-400">{t(showData ? 'chartHideData' : 'chartShowData')}</button>
-        <div id={tableId} hidden={!showData} className="mt-2 overflow-x-auto rounded border border-slate-200 dark:border-slate-700">
+        <div id={tableId} hidden={!showData} role="region" aria-label={accessibleTitle} tabIndex={0} className="mt-2 overflow-x-auto focus-visible:outline-2 rounded border border-slate-200 dark:border-slate-700">
             <table className="w-full whitespace-nowrap text-start text-xs">
                 {title && <caption className="sr-only">{title}</caption>}
                 <thead className="bg-slate-50 dark:bg-slate-800"><tr>{headers.map((h, i) => <th key={i} scope="col" className="px-3 py-2 text-start font-semibold">{h}</th>)}</tr></thead>
