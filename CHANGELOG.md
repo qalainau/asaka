@@ -2,6 +2,26 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.34.0] - 2026-12-08
+
+### Added
+
+- Chart widgets draw scatter, bubble, radar and polar area in addition to line, bar, area, pie and doughnut, with constants `asaka.ChartLine` … `asaka.ChartPolarArea`. Scatter and bubble read the new `ChartDataset.Points` (`asaka.ChartPoint{X, Y, R, Label}`); `ChartData.XLabel`/`YLabel` title the axes.
+- Every chart has an accessible summary (`role="img"`), tooltips on marks, text legends, and a **Show data** button that opens the numbers as a keyboard-reachable table.
+- `make:widget --type=chart --chart=<type>`.
+- The chart drawing is a separate stub, `components/ChartView.tsx`, which `asaka install` copies.
+- MCP implementation version now reports `0.34.0`.
+
+### Changed
+
+- Bar charts draw every dataset (grouped) instead of only the first; bar, line and area handle negative values from a zero line; axes show tick labels.
+- A chart widget with an unknown type stops startup (Mount and `asaka.Package`) with an error naming the widget. Previously it was drawn as a bar chart.
+- Chart text stays left-to-right inside the SVG in RTL layouts; the surrounding legends and tables follow the page direction.
+
+### Fixed
+
+- A NaN or ±Inf in chart data, points or stat sparklines made the page's JSON encoding fail. Such values are now sent as `null` (a gap) and points with a non-finite X or Y are dropped.
+
 ## [v0.33.0] - 2026-12-07
 
 ### Added

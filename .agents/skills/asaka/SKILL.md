@@ -452,7 +452,7 @@ asaka.RelationTab{
 Register on `panel.RegisterWidgets(...)`, `Resource.HeaderWidgets`, `Resource.FooterWidgets`, or `Page.Widgets`:
 
 - `asaka.StatsWidget(id, heading, func(ctx context.Context, filters map[string]string) ([]asaka.WidgetStat, error))` — `WidgetStat{Label, Value, Description, Trend, TrendUp, Tone, Icon, URL, Sparkline}`
-- `asaka.ChartWidget(id, heading, chartType, func(ctx context.Context, filters map[string]string) (asaka.ChartData, error))` — `chartType`: `"line"`, `"bar"`, `"doughnut"`, `"pie"`, `"area"`
+- `asaka.ChartWidget(id, heading, chartType, func(ctx context.Context, filters map[string]string) (asaka.ChartData, error))` — `chartType`: `asaka.ChartLine`, `ChartBar`, `ChartArea`, `ChartPie`, `ChartDoughnut`, `ChartScatter`, `ChartBubble`, `ChartRadar`, `ChartPolarArea` (v0.34+; see "Charts (v0.34+)")
 - `asaka.TableWidget(id, heading, columns, func(ctx context.Context, filters map[string]string) ([]map[string]any, error))`
 - Modifiers: `.WithDescription(d)`, `.WithColumnSpan(1|2)`, `.WithSort(n)`, `.WithPolling(sec)`, `.WithAction(label, url)`.
 
@@ -604,3 +604,13 @@ go test ./asaka/stubs
 - **Status/cancel**: `GET {prefix}/action-runs/{id}` + `POST …/cancel` (session), `/api/<panel>/action-runs/{id}` (API), MCP `action_runs_get` / `action_runs_cancel` (registered only when a queued action has `WithAPI()`). Owner and tenant must match (else 404). Cancel stops between rows; done rows stay done. Statuses queued/running/done/failed/cancelled; runs stuck running past timeout+5 min or queued 24 h are failed by the sweeper.
 - **Chat-table paging**: the assistant's table card pages and searches via `POST {prefix}/assistant/page {tool,input}` — only the user's `<resource>_list` tools, no model call, own rate bucket.
 - **Owner change**: on panels without their own accounts, the owner of exports/jobs/runs falls back to the framework `auth.ID` (per user behind an app guard).
+
+### Charts (v0.34+)
+
+- Nine types (constants above); an unknown `chartType` panics at Mount / fails `asaka.Package` startup.
+- Scatter/bubble: `ChartDataset.Points []asaka.ChartPoint{X, Y, R, Label}` (R = bubble size, data units); the other types use `Data` aligned with `ChartData.Labels`. `ChartData.XLabel`/`YLabel` are axis titles.
+- Several datasets: grouped bars; one series per dataset in line/area/radar/scatter/bubble; pie/doughnut/polarArea use the first dataset.
+- NaN/±Inf become JSON `null` (gaps; radar draws 0); points with non-finite X/Y are dropped; negative/non-finite R → 0. Don't pre-filter for the page's sake.
+- Every chart has `role="img"` + summary and a **Show data** table; no extra work needed for accessibility.
+- `make:widget <Name> --type=chart --chart=<type>`. Reuse the drawing with `ChartView` from `components/ChartView.tsx`.
+

@@ -1032,3 +1032,26 @@ The UI shows a flash message. With `WithAPI()`, the action returns `202` with `{
 Use `asaka.Package(panel)` to register the job and `asaka_action_runs` migration; `Mount` does not support queued actions. In production, run a queue worker with `queue:work`. With `QUEUE_CONNECTION=sync`, the job runs inside the request, though the API response is still `202`.
 
 The panel status and cancel endpoints are `{prefix}/action-runs/{id}` and `{prefix}/action-runs/{id}/cancel`. The API status and cancel endpoints are `/api/<panel>/action-runs/{id}` and `/api/<panel>/action-runs/{id}/cancel`. MCP clients use the tools above.
+
+## Charts (v0.34+)
+
+`ChartWidget` draws nine types: `asaka.ChartLine`, `ChartBar`, `ChartArea`, `ChartPie`, `ChartDoughnut`, `ChartScatter`, `ChartBubble`, `ChartRadar` and `ChartPolarArea` (`""` is bar). An unknown type stops the panel at startup with an error naming the widget.
+
+```go
+asaka.ChartWidget("delivery", "Order value vs delivery days", asaka.ChartScatter,
+    func(ctx context.Context, _ map[string]string) (asaka.ChartData, error) {
+        return asaka.ChartData{
+            XLabel: "Order value (USD)", YLabel: "Days",
+            Datasets: []asaka.ChartDataset{{Label: "Orders", Points: []asaka.ChartPoint{
+                {X: 1250, Y: 7, Label: "ORD-001"},
+            }}},
+        }, nil
+    })
+```
+
+- **Data**: line, bar, area, pie, doughnut, radar and polar area read `Data` against `Labels`; scatter and bubble read `Points` (`R` is the bubble size in data units). `XLabel`/`YLabel` name the axes.
+- **Several series**: bar draws grouped bars, line/area/radar/scatter/bubble one colour per dataset, with a text legend. Pie, doughnut and polar area use the first dataset.
+- **Negative values and gaps**: bar, line and area grow from a zero line. A NaN or ±Inf value is sent as `null` (a gap in line/area, "—" in the table; radar draws 0) and a point with a non-finite X or Y is dropped, so one bad number never breaks the page.
+- **Accessible**: every chart is an SVG with `role="img"` and a localized summary, marks have tooltips, and **Show data** opens the same numbers as a table (keyboard reachable, row and column headers).
+- **Generator**: `asaka make:widget Delivery --type=chart --chart=scatter`.
+- The drawing lives in `components/ChartView.tsx` (`ChartView({chart, chartType, title})`) for your own pages.
