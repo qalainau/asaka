@@ -22,7 +22,8 @@ function extent(values: number[], padded = false): [number, number] {
         const span = max - min;
         if (!Number.isFinite(span)) return [-Number.MAX_VALUE / 2, Number.MAX_VALUE / 2];
         const pad = (span || Math.abs(max) || 1) * 0.05;
-        const lo = min - pad, hi = max + pad;
+        // Padding never pushes a scale of non-negative values below zero.
+        const lo = min >= 0 ? Math.max(0, min - pad) : min - pad, hi = max + pad;
         return [Number.isFinite(lo) ? lo : min, Number.isFinite(hi) ? hi : max];
     }
     if (max === min) max = min + 1;
@@ -44,6 +45,11 @@ export function ChartView({ chart, chartType = 'bar', title = '' }: { chart: Cha
     const [showData, setShowData] = useState(false);
     const tableId = useId();
     const number = (v: number | null | undefined) => numeric(v) ? fmt.number(v, { maximumFractionDigits: 3 }) : '—';
+    // Axis ticks get as few decimals as the scale needs ("27,641", not "27,641.75").
+    const tick = (v: number, lo: number, hi: number) => {
+        const span = Math.abs(hi - lo);
+        return fmt.number(v, { maximumFractionDigits: span >= 20 ? 0 : span >= 2 ? 1 : 3 });
+    };
     const labels = chart.labels ?? [];
     const datasets = chart.datasets ?? [];
     const pointChart = chartType === 'scatter' || chartType === 'bubble';
@@ -69,7 +75,7 @@ export function ChartView({ chart, chartType = 'bar', title = '' }: { chart: Cha
     const yAxis = <>
         {ticks(min, max).map((v, i) => <g key={i}>
             <line x1={left} x2={right} y1={y(v)} y2={y(v)} stroke="currentColor" opacity="0.12" />
-            <text x={left - 8} y={y(v) + 4} textAnchor="end">{number(v)}</text>
+            <text x={left - 8} y={y(v) + 4} textAnchor="end">{tick(v, min, max)}</text>
         </g>)}
         <line x1={left} x2={right} y1={y(0)} y2={y(0)} stroke="currentColor" opacity="0.4" />
     </>;
@@ -83,8 +89,8 @@ export function ChartView({ chart, chartType = 'bar', title = '' }: { chart: Cha
     const maxR = all.reduce((max, p) => Math.max(max, numeric(p.r) ? Math.max(0, p.r) : 0), 0);
         drawing = <>
             <path d={`M${left},${top} V${bottom} H${right}`} fill="none" stroke="currentColor" opacity="0.4" />
-            {ticks(xmin, xmax).map((v, i) => <text key={i} x={px(v)} y={bottom + 18} textAnchor="middle">{number(v)}</text>)}
-            {ticks(ymin, ymax).map((v, i) => <text key={i} x={left - 8} y={py(v) + 4} textAnchor="end">{number(v)}</text>)}
+            {ticks(xmin, xmax).map((v, i) => <text key={i} x={px(v)} y={bottom + 18} textAnchor="middle">{tick(v, xmin, xmax)}</text>)}
+            {ticks(ymin, ymax).map((v, i) => <text key={i} x={left - 8} y={py(v) + 4} textAnchor="end">{tick(v, ymin, ymax)}</text>)}
             {points.map((ps, d) => ps.map((p, i) => {
                 const size = numeric(p.r) ? Math.max(0, p.r) : 0;
                 const radius = chartType === 'bubble' && maxR > 0 ? 4 + 20 * Math.sqrt(size / maxR) : 4;
@@ -175,7 +181,7 @@ export function ChartView({ chart, chartType = 'bar', title = '' }: { chart: Cha
                     </g>;
                 })}
             </g>)}
-            {ticks(min, max).map((v, i) => <text key={i} x={bx(v)} y={height - 32} textAnchor="middle">{number(v)}</text>)}
+            {ticks(min, max).map((v, i) => <text key={i} x={bx(v)} y={height - 32} textAnchor="middle">{tick(v, min, max)}</text>)}
             {chart.x_label && <text x={260} y={height - 10} textAnchor="middle">{tLabel(chart.x_label)}</text>}
             {chart.y_label && <text transform={`translate(13 ${height / 2}) rotate(-90)`} textAnchor="middle">{tLabel(chart.y_label)}</text>}
         </>;

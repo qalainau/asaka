@@ -12,7 +12,7 @@ function harness(props) {
     const useI18n = () => ({ t: (key, vars) => vars ? `${key}: ${Object.values(vars).join(', ')}` : key, tLabel: text => text });
     const ChartView = new Function('chartTestElement', 'Fragment', 'useState', 'useId', 'useFormat', 'useI18n', `${body}; return ChartView;`)(
         h, 'fragment', () => [state, update => { state = update(state); }], () => 'chart-table',
-        () => ({ number: n => String(n) }), useI18n,
+        () => ({ number: (n, o) => String(o ? Number(n.toFixed(o.maximumFractionDigits)) : n) }), useI18n,
     );
     return () => ChartView(props);
 }
@@ -106,4 +106,14 @@ test('the scrollable data table can be reached by keyboard', () => {
     assert.equal(region.props.tabIndex, 0);
     assert.equal(region.props.role, 'region');
     assert.ok(region.props['aria-label'].startsWith('Monthly sales: '));
+});
+
+test('scatter ticks use few decimals and a non-negative scale stays at or above zero', () => {
+    const tree = harness({ chart: { labels: null, datasets: [{ label: 'Orders', data: null, points: [{ x: 0, y: 3 }, { x: 1000, y: 41 }] }] }, chartType: 'scatter' })();
+    const ticks = nodes(tree, 'text').map(text).filter(t => /^-?[0-9.]+$/.test(t));
+    assert.ok(ticks.length >= 6);
+    for (const t of ticks) {
+        assert.ok(Number(t) >= 0, `negative tick ${t}`);
+        assert.ok(!t.includes('.') || t.split('.')[1].length <= 1, `too many decimals ${t}`);
+    }
 });
