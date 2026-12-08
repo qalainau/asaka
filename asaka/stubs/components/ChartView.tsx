@@ -106,7 +106,7 @@ export function ChartView({ chart, chartType = 'bar', title = '' }: { chart: Cha
             if (v <= 0) return null;
             const radius = chartType === 'polarArea' ? v / peak * 105 : 105;
             return <path key={i} d={wedge(260, 130, radius, start, cumulative, chartType === 'doughnut' ? 65 : 0)} fill={PALETTE[i % PALETTE.length]}>
-                <title>{markTitle(labels[i], first, first.data[i])}</title>
+                <title>{markTitle(labels[i], first, first.data?.[i])}</title>
             </path>;
         });
     } else if (chartType === 'radar') {
@@ -148,9 +148,9 @@ export function ChartView({ chart, chartType = 'bar', title = '' }: { chart: Cha
                 return <g key={d}>{segments.map((ps, s) => {
                     const coords = ps.map(p => `${p.x},${p.y}`).join(' ');
                     return <g key={s}>
-                        {chartType === 'area' && <polygon points={`${ps[0].x},${y(0)} ${coords} ${ps[ps.length - 1].x},${y(0)}`} fill={color(ds, d)} fillOpacity="0.15"><title>{ps.map(p => markTitle(labels[p.i], ds, ds.data[p.i])).join('; ')}</title></polygon>}
-                        <polyline points={coords} fill="none" stroke={color(ds, d)} strokeWidth="2"><title>{ps.map(p => markTitle(labels[p.i], ds, ds.data[p.i])).join('; ')}</title></polyline>
-                        {ps.map(p => <circle key={p.i} cx={p.x} cy={p.y} r={3} fill={color(ds, d)}><title>{markTitle(labels[p.i], ds, ds.data[p.i])}</title></circle>)}
+                        {chartType === 'area' && <polygon points={`${ps[0].x},${y(0)} ${coords} ${ps[ps.length - 1].x},${y(0)}`} fill={color(ds, d)} fillOpacity="0.15"><title>{ps.map(p => markTitle(labels[p.i], ds, ds.data?.[p.i])).join('; ')}</title></polygon>}
+                        <polyline points={coords} fill="none" stroke={color(ds, d)} strokeWidth="2"><title>{ps.map(p => markTitle(labels[p.i], ds, ds.data?.[p.i])).join('; ')}</title></polyline>
+                        {ps.map(p => <circle key={p.i} cx={p.x} cy={p.y} r={3} fill={color(ds, d)}><title>{markTitle(labels[p.i], ds, ds.data?.[p.i])}</title></circle>)}
                     </g>;
                 })}</g>;
             })}
