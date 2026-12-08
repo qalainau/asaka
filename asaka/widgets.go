@@ -83,6 +83,8 @@ type WidgetPayload struct {
 	Rows            []map[string]any `json:"rows,omitempty"`
 	ActionURL       string           `json:"action_url,omitempty"`
 	ActionLabel     string           `json:"action_label,omitempty"`
+	Data            any              `json:"data,omitempty"`
+	resolveError    error
 }
 
 // Widget defines a pluggable Dashboard or Resource Header/Footer widget.
@@ -99,6 +101,10 @@ type Widget struct {
 	Columns         []Column
 	ActionURL       string
 	ActionLabel     string
+	custom          bool
+	Filters         []Filter
+	Visible         func(context.Context) bool
+	ResolveCustom   func(context.Context, map[string]string) (any, error)
 	ResolveStats    func(ctx context.Context, filters map[string]string) ([]WidgetStat, error)
 	ResolveChart    func(ctx context.Context, filters map[string]string) (ChartData, error)
 	ResolveTable    func(ctx context.Context, filters map[string]string) ([]map[string]any, error)
@@ -139,6 +145,14 @@ func TableWidget(id, heading string, columns []Column, resolve func(ctx context.
 	}
 }
 
+// CustomWidget uses an application-registered React widget kind.
+func CustomWidget(id, heading, kind string, resolve func(context.Context, map[string]string) (any, error)) Widget {
+	return Widget{ID: id, Heading: heading, Type: kind, custom: true, ResolveCustom: resolve, ColumnSpan: 2}
+}
+func (w Widget) WithFilters(filters ...Filter) Widget                  { w.Filters = filters; return w }
+func (w Widget) WithVisible(visible func(context.Context) bool) Widget { w.Visible = visible; return w }
+func (w Widget) available(ctx context.Context) bool                    { return w.Visible == nil || w.Visible(ctx) }
+
 func (w Widget) WithDescription(d string) Widget { w.Description = d; return w }
 func (w Widget) WithColumnSpan(span int) Widget  { w.ColumnSpan = span; return w }
 func (w Widget) WithSort(s int) Widget           { w.Sort = s; return w }
@@ -155,6 +169,13 @@ func (w Widget) AtBottom() Widget { w.Footer = true; return w }
 // resolveWidgets executes all widget resolvers concurrently using goroutines
 // while preserving the original widget order.
 func resolveWidgets(ctx context.Context, widgets []Widget, filters map[string]string) []WidgetPayload {
+	visible := make([]Widget, 0, len(widgets))
+	for _, w := range widgets {
+		if w.available(ctx) {
+			visible = append(visible, w)
+		}
+	}
+	widgets = visible
 	if len(widgets) == 0 {
 		return nil
 	}
@@ -181,6 +202,9 @@ func resolveWidgets(ctx context.Context, widgets []Widget, filters map[string]st
 }
 
 func resolveSingleWidget(ctx context.Context, w Widget, filters map[string]string) WidgetPayload {
+	if !w.available(ctx) {
+		return WidgetPayload{resolveError: fmt.Errorf("not available")}
+	}
 	wp := WidgetPayload{
 		ID:              w.ID,
 		Type:            w.Type,
@@ -194,25 +218,24 @@ func resolveSingleWidget(ctx context.Context, w Widget, filters map[string]strin
 		ActionURL:       w.ActionURL,
 		ActionLabel:     w.ActionLabel,
 	}
-	switch w.Type {
-	case "stats":
-		if w.ResolveStats != nil {
-			if stats, err := w.ResolveStats(ctx, filters); err == nil {
-				wp.Stats = stats
-			}
+	var err error
+	switch {
+	case w.ResolveCustom != nil:
+		wp.Data, err = w.ResolveCustom(ctx, filters)
+	case w.Type == "stats" && w.ResolveStats != nil:
+		wp.Stats, err = w.ResolveStats(ctx, filters)
+	case w.Type == "chart" && w.ResolveChart != nil:
+		var data ChartData
+		data, err = w.ResolveChart(ctx, filters)
+		if err == nil {
+			wp.Chart = &data
 		}
-	case "chart":
-		if w.ResolveChart != nil {
-			if data, err := w.ResolveChart(ctx, filters); err == nil {
-				wp.Chart = &data
-			}
-		}
-	case "table":
-		if w.ResolveTable != nil {
-			if rows, err := w.ResolveTable(ctx, filters); err == nil {
-				wp.Rows = rows
-			}
-		}
+	case w.Type == "table" && w.ResolveTable != nil:
+		wp.Rows, err = w.ResolveTable(ctx, filters)
+	}
+	wp.resolveError = err
+	if err != nil {
+		wp.Stats, wp.Chart, wp.Rows, wp.Data = nil, nil, nil, nil
 	}
 	return wp
 }
@@ -282,11 +305,27 @@ func finiteValues(values []float64) []*float64 {
 func (p *Panel) chartWidgetError() error {
 	check := func(widgets []Widget) error {
 		for _, w := range widgets {
+			if (w.custom || w.ResolveCustom != nil) && (w.Type == "stats" || w.Type == "chart" || w.Type == "table" || w.Type == "") {
+				return fmt.Errorf("asaka: custom widget %q has reserved or empty kind %q", w.ID, w.Type)
+			}
+			for _, f := range w.Filters {
+				if (f.Type != "select" && f.Type != "") || len(f.Options) == 0 {
+					return fmt.Errorf("asaka: widget %q requires select filters with options", w.ID)
+				}
+			}
 			if w.Type == "chart" && !IsChartType(w.ChartType) {
 				return fmt.Errorf("asaka: chart widget %q has unknown type %q (want line, bar, area, pie, doughnut, scatter, bubble, radar or polarArea)", w.ID, w.ChartType)
 			}
 		}
 		return nil
+	}
+	if p.assistant != nil {
+		if err := check(p.assistant.Widgets); err != nil {
+			return err
+		}
+		if err := p.assistantWidgetError(); err != nil {
+			return err
+		}
 	}
 	if err := check(p.Widgets); err != nil {
 		return err

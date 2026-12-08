@@ -166,3 +166,26 @@ test('terminal initial state schedules no poll', () => {
     const h = pollingHarness(() => assert.fail('unexpected poll'), false);
     assert.equal(h.timers.size, 0);
 });
+
+const tokenBody = source.slice(source.indexOf('function withoutTokens'), source.indexOf('\n// Displays stay'))
+    .replace('withoutTokens<T>(value: T): T', 'withoutTokens(value)').replace(/ as T/g, '');
+const transcriptBody = source.slice(source.indexOf('function modelTranscript'), source.indexOf('\nfunction safeURL'))
+    .replace('items: Item[]', 'items').replace('): Item[]', ')').replace(/ as Item\[\]/g, '');
+const modelTranscript = new Function(`${tokenBody}\n${transcriptBody}; return modelTranscript;`)();
+test('transcript strips displays at every level while local transcript retains live and generated widgets', () => {
+    const items = [
+        {role: 'tool', results: [{id: 'live', name: 'widget_pivot', content: '{"shown":"pivot"}', display: {kind: 'widget', widget: {data: 'PRIVATE_WIDGET'}, values: {period: 'week'}}}]},
+        {role: 'tool', results: [{id: 'chart', name: 'show_chart', content: '{"shown":"chart"}', display: {kind: 'chart', generated: true, chart: {labels: ['One'], datasets: []}}}]},
+        {role: 'assistant', tool_calls: [{input: {confirmation: 'SECRET', period: 'week'}}]},
+        {role: 'event', display: {kind: 'run', confirmation: 'SECRET'}, text: 'Started'},
+    ];
+    const copy = JSON.parse(JSON.stringify(items));
+    const transcript = modelTranscript(items);
+    const json = JSON.stringify(transcript);
+    assert.ok(!json.includes('PRIVATE_WIDGET'));
+    assert.ok(!json.includes('display'));
+    assert.ok(!json.includes('SECRET'));
+    assert.equal(transcript[0].results[0].content, '{"shown":"pivot"}');
+    assert.equal(transcript[2].tool_calls[0].input.period, 'week');
+    assert.deepEqual(items, copy);
+});

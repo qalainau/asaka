@@ -562,6 +562,7 @@ func (p *Panel) mount(route *routing.Router) {
 		route.Post(p.Prefix+"/assistant", p.withGuard(p.handleAssistant))
 		route.Post(p.Prefix+"/assistant/confirm", p.withGuard(p.handleAssistantConfirm))
 		route.Post(p.Prefix+"/assistant/page", p.withGuard(p.handleAssistantPage))
+		route.Post(p.Prefix+"/assistant/widget", p.withGuard(p.handleAssistantWidget))
 	}
 	route.Get(p.Prefix+"/action-runs/{id}", p.withGuard(p.handleActionRunGet))
 	route.Post(p.Prefix+"/action-runs/{id}/cancel", p.withGuard(p.handleActionRunCancel))

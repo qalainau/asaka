@@ -32,6 +32,7 @@ export type WidgetStat = {
 };
 
 export type WidgetPayload = {
+    data?: unknown;
     id: string;
     type: 'stats' | 'chart' | 'table' | string;
     heading?: string;

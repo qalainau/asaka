@@ -78,6 +78,9 @@ export function registerPanelI18n(cfg?: PanelI18nConfig | null) {
 
 const MESSAGES: Record<string, Record<string, string>> = {
     en: {
+        'asaka.assistant.liveData': 'Live data',
+        'asaka.assistant.generatedChart': 'Drawn by the assistant from the conversation — not live data',
+        'asaka.assistant.defaultFilter': 'Default',
         'asaka.assistant.title': 'Assistant',
         'asaka.assistant.background': 'Running in the background',
         'asaka.assistant.stop': 'Stop',
@@ -569,6 +572,9 @@ const MESSAGES: Record<string, Record<string, string>> = {
         'sys:on': 'on',
     },
     ja: {
+        'asaka.assistant.liveData': 'ライブデータ',
+        'asaka.assistant.generatedChart': '会話の内容をもとにアシスタントが作成 — ライブデータではありません',
+        'asaka.assistant.defaultFilter': '既定値',
         'asaka.assistant.title': 'アシスタント',
         'asaka.assistant.background': 'バックグラウンドで実行中',
         'asaka.assistant.stop': '停止',
@@ -1060,6 +1066,9 @@ const MESSAGES: Record<string, Record<string, string>> = {
         customFieldMissing: 'カスタムフィールド {name} が登録されていません。registerAsakaField(...) を呼び出してください。',
     },
     ar: {
+        'asaka.assistant.liveData': 'بيانات مباشرة',
+        'asaka.assistant.generatedChart': 'رسمه المساعد من المحادثة — ليست بيانات مباشرة',
+        'asaka.assistant.defaultFilter': 'الافتراضي',
         'asaka.assistant.title': 'المساعد',
         'asaka.assistant.background': 'يعمل في الخلفية',
         'asaka.assistant.stop': 'إيقاف',

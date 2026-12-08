@@ -60,6 +60,8 @@ type AssistantReply struct {
 	Raw       json.RawMessage
 }
 type AssistantConfig struct {
+	Widgets                     []Widget
+	Charts                      bool
 	Model                       AssistantModel
 	Title, Instructions         string
 	Launcher                    bool
@@ -172,7 +174,7 @@ func (p *Panel) assistantError(configs ...*config.Config) error {
 
 // assistantProps sends the title untranslated: the browser translates it with tLabel, like every other panel label.
 func (p *Panel) assistantProps(r *web.Request) map[string]any {
-	return map[string]any{"title": p.assistant.Title, "launcher": p.assistant.Launcher, "endpoint": p.Prefix + "/assistant", "confirm_endpoint": p.Prefix + "/assistant/confirm", "page_endpoint": p.Prefix + "/assistant/page"}
+	return map[string]any{"title": p.assistant.Title, "launcher": p.assistant.Launcher, "endpoint": p.Prefix + "/assistant", "confirm_endpoint": p.Prefix + "/assistant/confirm", "page_endpoint": p.Prefix + "/assistant/page", "widget_endpoint": p.Prefix + "/assistant/widget"}
 }
 func (p *Panel) apiActions(r *web.Request, res *Resource, record map[string]any) []string {
 	names := []string{}
@@ -209,6 +211,8 @@ type assistantBinding struct {
 	res       *Resource
 	action    *Action
 	operation string
+	widget    *Widget
+	generated bool
 	call      mcp.ToolHandler
 }
 
@@ -238,6 +242,7 @@ func toolDescription(res *Resource, op string, a *Action) string {
 func (p *Panel) assistantTools(r *web.Request) *mcpRequest {
 	m := &mcpRequest{p: p, r: r}
 	m.server()
+	m.addAssistantWidgets()
 	return m
 }
 
@@ -414,7 +419,7 @@ func (p *Panel) handleAssistant(r *web.Request) *web.Response {
 	for _, name := range names {
 		tools = append(tools, m.tools[name].tool)
 	}
-	system := assistantSystem + "\n" + p.assistant.Instructions
+	system := assistantSystem + "\nUse widget_* tools to show charts and tables the app provides; you do not see their data.\n" + p.assistant.Instructions
 	if body.Context != nil {
 		name := body.Context.Resource
 		binding, ok := m.tools[name+"_get"]
@@ -464,11 +469,14 @@ func (p *Panel) handleAssistant(r *web.Request) *web.Response {
 			}
 			binding, ok := m.tools[call.Name]
 			result := mcpFailure(p.tr(r).T("assistantToolError"))
+			var visible any
 			if ok {
-				result = m.execute(ctx, binding, call.Input)
+				result, visible = m.executeAssistant(ctx, binding, call.Input)
 				toolRan = true
 			}
-			visible := p.assistantDisplay(r, binding, call.Input, result)
+			if visible == nil {
+				visible = p.assistantDisplay(r, binding, call.Input, result)
+			}
 			content := assistantContent(result)
 			if d, ok := visible.(map[string]any); ok && d["kind"] == "confirm" {
 				content = "Shown to the user for confirmation in the UI. Do not call this tool again; ask the user to review and press the button."

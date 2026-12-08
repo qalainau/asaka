@@ -2,6 +2,9 @@ import { usePage } from '@inertiajs/react';
 import { Check, Plus, Send, X } from 'lucide-react';
 import { createContext, Fragment, useContext, useEffect, useId, useRef, useState } from 'react';
 
+import { ChartView, type ChartData } from '@/components/ChartView';
+import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer';
+
 import { asakaHeaders } from '@/lib/csrf';
 import { useI18n } from '@/lib/i18n';
 import { useDialogFocus } from '@/lib/useDialogFocus';
@@ -14,10 +17,17 @@ type AssistantConfig = {
     endpoint: string;
     confirm_endpoint: string;
     page_endpoint: string;
+    widget_endpoint?: string;
 };
 type RecordContext = { resource: string; id: string | number };
 type Display = {
-    kind: 'read' | 'table' | 'confirm' | 'result' | 'run';
+    kind: 'read' | 'table' | 'confirm' | 'result' | 'run' | 'widget' | 'chart';
+    widget?: WidgetPayload;
+    filters?: { name: string; label: string; options?: { value: string; label: string }[] }[];
+    values?: Record<string, string>;
+    generated?: boolean;
+    chart_type?: string;
+    chart?: ChartData;
     page?: number;
     last_page?: number;
     has_next?: boolean | null;
@@ -112,6 +122,11 @@ function AssistantText({ text }: { text: string }) {
 // them or send them back in a model transcript, including nested tool-call inputs.
 function withoutTokens<T>(value: T): T {
     return JSON.parse(JSON.stringify(value, (key, entry) => (key === 'confirmation' ? undefined : entry))) as T;
+}
+
+// Displays stay in local storage, but never travel in the model transcript.
+function modelTranscript(items: Item[]): Item[] {
+    return JSON.parse(JSON.stringify(withoutTokens(items), (key, value) => key === 'display' ? undefined : value)) as Item[];
 }
 
 function safeURL(url?: string): string | undefined {
@@ -339,6 +354,53 @@ function TableCard({ display, endpoint }: { display: Display; endpoint: string }
     );
 }
 
+function WidgetCard({ display, endpoint, onChange }: { display: Display; endpoint: string; onChange: (display: Display) => void }) {
+    const { t, tLabel } = useI18n();
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState<number | null>(null);
+    const controller = useRef<AbortController | null>(null);
+    useEffect(() => () => controller.current?.abort(), []);
+    const load = async (name: string, value: string | undefined) => {
+        if (controller.current && !controller.current.signal.aborted) return;
+        const abort = new AbortController();
+        controller.current = abort;
+        const values = { ...display.values };
+        if (value === undefined) delete values[name]; else values[name] = value;
+        setLoading(true);
+        setError(null);
+        try {
+            const response = await fetch(endpoint, {
+                method: 'POST', headers: asakaHeaders(), signal: abort.signal,
+                body: JSON.stringify({ tool: display.tool, input: values }),
+            });
+            if (!response.ok) throw { status: response.status };
+            const data = await response.json();
+            if (data.display?.kind !== 'widget') throw new Error('Invalid widget');
+            if (!abort.signal.aborted) onChange(data.display);
+        } catch (error) {
+            if (!abort.signal.aborted) setError((error as Failure)?.status ?? 0);
+        } finally {
+            if (!abort.signal.aborted) setLoading(false);
+            abort.abort();
+        }
+    };
+    return <div aria-busy={loading} className={`min-w-0 overflow-hidden rounded-xl border p-3 ${neutral}`}>
+        <div className="mb-3 flex flex-wrap gap-3">
+            {(display.filters ?? []).map(filter => <label key={filter.name} className="flex flex-col gap-1 text-xs">
+                {tLabel(filter.label)}
+                <select value={display.values?.[filter.name] === undefined ? '' : `value:${display.values[filter.name]}`} disabled={loading} onChange={e => void load(filter.name, e.target.value === '' ? undefined : e.target.value.slice(6))} className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 dark:border-slate-700 dark:bg-slate-950">
+                    <option value="">{t('asaka.assistant.defaultFilter')}</option>
+                    {(filter.options ?? []).map(option => <option key={option.value} value={`value:${option.value}`}>{tLabel(option.label)}</option>)}
+                </select>
+            </label>)}
+        </div>
+        {display.widget && <WidgetRenderer widgets={[{ ...display.widget, column_span: 2 }]} />}
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{t('asaka.assistant.liveData')}</p>
+        {loading && <p role="status" className="text-xs">{t('asaka.assistant.running')}</p>}
+        {error !== null && <p role="status" className="text-xs">{t(error === 429 ? 'asaka.assistant.slowDown' : 'asaka.assistant.error')}</p>}
+    </div>;
+}
+
 function Chat({
     config,
     title,
@@ -436,7 +498,7 @@ function Chat({
             const data = await request(config.endpoint, {
                 message: text,
                 ...(context ? { context } : {}),
-                transcript: withoutTokens(transcript),
+                transcript: modelTranscript(transcript),
             });
             if (!Array.isArray(data.items)) throw new Error('Invalid assistant response');
             if (!alive.current) return;
@@ -571,6 +633,15 @@ function Chat({
                     <p className="whitespace-pre-wrap">{d.message}</p>
                 </div>
             );
+        if (d.kind === 'widget') return <WidgetCard key={key} display={d} endpoint={config.widget_endpoint ?? `${config.endpoint}/widget`} onChange={display => setItems(current => current.map((item, i) => ({
+            ...item,
+            results: item.results?.map((result, j) => `${i}:${j}` === key ? { ...result, display } : result),
+        })))} />;
+        if (d.kind === 'chart' && d.generated && d.chart) return <div key={key} className="rounded-xl border border-amber-200 bg-amber-50/40 p-3 dark:border-amber-800 dark:bg-amber-950/20">
+            {d.title && <p className="font-semibold">{d.title}</p>}
+            <ChartView chart={d.chart} chartType={d.chart_type} title={d.title} />
+            <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">{t('asaka.assistant.generatedChart')}</p>
+        </div>;
         if (d.kind === 'run') return <RunCard key={key} display={d} />;
         if (d.kind === 'table') return <TableCard key={key} display={d} endpoint={config.page_endpoint} />;
         if (d.kind !== 'confirm') return null;
