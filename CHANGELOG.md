@@ -2,6 +2,23 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.36.0] - 2026-12-09
+
+### Added
+
+- `Panel.PageProps(r)` returns the props every panel page shares (`panel`, `nav`, `flash`, `notifications` and, with `WithAssistant`, `asaka.assistant`) for an application's own Inertia page inside `AdminLayout`. Such pages previously had no way to show the assistant launcher, flash messages or queued notifications. Call it inside `panel.WithGuard`.
+- MCP implementation version now reports `0.36.0`.
+
+### Changed
+
+- Requires Laravel for Go `v0.3.0` (was `v0.2.0`). **Breaking:** the user type of `Accounts`/`WithAccounts` must implement `auth.MustVerifyEmail` (and `auth.Authenticatable`), as Laravel for Go v0.3.0 requires.
+- **Breaking:** a verification link is sent only when the users table has an `email_verified_at` column. Previously a user type with an `EmailVerified` field but no such column also got one.
+- The UI treats a `403` with `X-CSRF-Error: token-mismatch` like `419` (expired page) in action modals and the resource table, as Laravel for Go v0.3.0 reports a CSRF mismatch that way.
+
+### Fixed
+
+- The README section on widgets in the assistant chat (v0.35) was placed above the title; it is now at the end with the other version sections.
+
 ## [v0.35.0] - 2026-12-08
 
 ### Added

@@ -314,7 +314,7 @@ For actions without a form, use `.WithConfirm("Are you sure?")` and `.WithRun(fu
 
 ### Accounts, tenants and per-user notifications (v0.28+)
 
-- **`asaka.WithAccounts[U](panel, asaka.Accounts[U]{...})`** is the sign-in path: it sits on the framework's `auth.Session[U]` (startup fails without it in the web middleware) and uses `auth.Attempt`, `Login`, `Logout`, `SendResetLink`, `ResetPassword`, `SendVerificationLink`, `VerifyEmail` and `UpdatePassword`. Do not write a second login with raw SQL; the old `WithAuth` is deprecated and only kept working. One `WithAccounts` panel per `Package` (the framework's reset and verification route names are global).
+- **`asaka.WithAccounts[U](panel, asaka.Accounts[U]{...})`** is the sign-in path: it sits on the framework's `auth.Session[U]` (startup fails without it in the web middleware) and uses `auth.Attempt`, `Login`, `Logout`, `SendResetLink`, `ResetPassword`, `SendVerificationLink`, `VerifyEmail` and `UpdatePassword`. Do not write a second login with raw SQL; the old `WithAuth` is deprecated and only kept working. One `WithAccounts` panel per `Package` (the framework's reset and verification route names are global). Since v0.36 `U` must implement `auth.Authenticatable` and `auth.MustVerifyEmail`; verification links need an `email_verified_at` column.
 - **Rate limits** are reserved before the password check (`rate.Attempt`): 5/min per email+IP and per found user id+IP, 60/min per IP. A success clears only the email+IP and user+IP keys, never the IP key; never key a limit on the user id alone (anyone could lock the user out). Behind nginx or a load balancer the app must trust the proxy (`m.Proxies`), or every visitor shares one IP.
 - **Answers that tell nothing**: one failure text for unknown email and wrong password; forgot-password answers the same for any address; every hash error (non-bcrypt hashes included) is a failed sign-in, only a DB error is 500. Emails compare case-insensitively.
 - **JSON clients get `200 {"redirect": url}`**, not a 302, on every account and tenant form (fetch replays a 302 to a PUT with the same method and body). Browser form posts keep the 302. The bundled pages navigate with `router.visit` or `window.location`; never `?redirect=` from the client: the target is the panel prefix or the framework's intended URL.
@@ -623,3 +623,6 @@ go test ./asaka/stubs
 - `Widget.WithVisible(func(ctx) bool)` applies to dashboards, resource widgets, pages and the assistant.
 - `asaka.CustomWidget(id, heading, kind, resolve)` → payload `data` for `registerAsakaWidget(kind, Component)`; kinds `stats`, `chart`, `table` are reserved.
 
+### Your own pages inside AdminLayout (v0.36+)
+
+- An app route that renders its own Inertia page inside `AdminLayout` starts from `props := panel.PageProps(r)` (shared `panel`, `nav`, `flash`, `notifications`, and `asaka.assistant` with `WithAssistant`), then adds its own top-level keys (not `asaka`; never mutate nested values). Only inside `panel.WithGuard` (nav counts and tenant list are in the props). Without it the assistant launcher, flash and queued toasts are missing on that page. `PanelMeta(r)` gives only `panel`.

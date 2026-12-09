@@ -1,30 +1,3 @@
-
-## Widgets in the assistant chat (v0.35+)
-
-The assistant can show your widgets (stats, charts, tables, your own React widgets) in the conversation. You choose which ones; the data is read by your resolver and never passes through the model.
-
-```go
-period := asaka.SelectFilter("period", "Period", []asaka.Option{
-    {Value: "1", Label: "Last 24 hours"}, {Value: "7", Label: "Last 7 days"},
-})
-panel.WithAssistant(asaka.AssistantConfig{
-    Model:  model,
-    Charts: true, // offer show_chart
-    Widgets: []asaka.Widget{
-        asaka.ChartWidget("revenue", "Revenue by product", asaka.ChartBar, revenueByProduct).
-            WithFilters(period).
-            WithVisible(func(ctx context.Context) bool { return canSeeRevenue(ctx) }),
-    },
-})
-```
-
-- **Tools**: each widget becomes the tool `widget_<id>`; its input is one enum per filter. Filters must be select filters with options; tool and filter names are checked at startup (a bad name would make the provider refuse every request).
-- **What the model sees**: only `{"shown": id, "heading": …, "filters": …}` — not the numbers, so it can say what it showed but cannot comment on figures it was not given. Errors are generic.
-- **Changing a filter** in the card calls `POST {prefix}/assistant/widget {tool, input}`: no model call, its own rate bucket, 404 for a hidden widget, 422 for a value not in the options.
-- **`WithVisible(func(ctx) bool)`** hides a widget everywhere: dashboards, resource header/footer, pages, the assistant's tool list and the refresh. A panic in it counts as hidden.
-- **`show_chart`** (`Charts: true`) draws a chart from numbers already in the conversation (≤ 100 labels, ≤ 8 datasets, ≤ 500 points, finite numbers). The card says it is not live data.
-- **`CustomWidget(id, heading, kind, resolve)`** sends the resolver's value as `data` to the React component registered with `registerAsakaWidget(kind, Component)`, on dashboards and in the chat. A value that cannot be encoded as JSON drops that widget's data instead of failing the page.
-- The launcher keeps the transcript in `sessionStorage` per panel and tenant, without widget data; a shown widget is fetched again when the page reloads.
 # Asaka
 
 [![CI](https://github.com/qalainau/asaka/actions/workflows/ci.yml/badge.svg)](https://github.com/qalainau/asaka/actions/workflows/ci.yml)
@@ -148,7 +121,7 @@ func OrdersResource() *asaka.Resource {
 
 After upgrading from v0.27, run `asaka install --force` to re-copy `resources/js/pages/Admin/Auth/` and `resources/js/components/AdminLayout.tsx` (back up and reapply application customizations). The new Auth pages include `current_password`, required to change email or password in both auth modes; `WithAccounts` requires the new pages and layout.
 
-`asaka.WithAccounts` wires panel authentication, password reset, email verification, and profile management onto Laravel for Go's `auth.Session[U]` web middleware. If matching `auth.Session[U]` middleware is not registered, startup stops immediately. Only one `WithAccounts` panel is supported per `asaka.Package`: a second is refused at startup because password-reset and verification route names are shared.
+`asaka.WithAccounts` wires panel authentication, password reset, email verification, and profile management onto Laravel for Go's `auth.Session[U]` web middleware. If matching `auth.Session[U]` middleware is not registered, startup stops immediately. Only one `WithAccounts` panel is supported per `asaka.Package`: a second is refused at startup because password-reset and verification route names are shared. Since v0.36 (Laravel for Go v0.3.0) the user type must implement `auth.Authenticatable` and `auth.MustVerifyEmail` (`HasVerifiedEmail()`, `EmailForVerification()`); verification links are sent only when the users table has an `email_verified_at` column.
 
 ```go
 // Register auth.Session[models.User] in your application's web middleware.
@@ -1082,3 +1055,44 @@ asaka.ChartWidget("delivery", "Order value vs delivery days", asaka.ChartScatter
 - **Accessible**: every chart is an SVG with `role="img"` and a localized summary, marks have tooltips, and **Show data** opens the same numbers as a table (keyboard reachable, row and column headers).
 - **Generator**: `asaka make:widget Delivery --type=chart --chart=scatter`.
 - The drawing lives in `components/ChartView.tsx` (`ChartView({chart, chartType, title})`) for your own pages.
+
+## Widgets in the assistant chat (v0.35+)
+
+The assistant can show your widgets (stats, charts, tables, your own React widgets) in the conversation. You choose which ones; the data is read by your resolver and never passes through the model.
+
+```go
+period := asaka.SelectFilter("period", "Period", []asaka.Option{
+    {Value: "1", Label: "Last 24 hours"}, {Value: "7", Label: "Last 7 days"},
+})
+panel.WithAssistant(asaka.AssistantConfig{
+    Model:  model,
+    Charts: true, // offer show_chart
+    Widgets: []asaka.Widget{
+        asaka.ChartWidget("revenue", "Revenue by product", asaka.ChartBar, revenueByProduct).
+            WithFilters(period).
+            WithVisible(func(ctx context.Context) bool { return canSeeRevenue(ctx) }),
+    },
+})
+```
+
+- **Tools**: each widget becomes the tool `widget_<id>`; its input is one enum per filter. Filters must be select filters with options; tool and filter names are checked at startup (a bad name would make the provider refuse every request).
+- **What the model sees**: only `{"shown": id, "heading": …, "filters": …}` — not the numbers, so it can say what it showed but cannot comment on figures it was not given. Errors are generic.
+- **Changing a filter** in the card calls `POST {prefix}/assistant/widget {tool, input}`: no model call, its own rate bucket, 404 for a hidden widget, 422 for a value not in the options.
+- **`WithVisible(func(ctx) bool)`** hides a widget everywhere: dashboards, resource header/footer, pages, the assistant's tool list and the refresh. A panic in it counts as hidden.
+- **`show_chart`** (`Charts: true`) draws a chart from numbers already in the conversation (≤ 100 labels, ≤ 8 datasets, ≤ 500 points, finite numbers). The card says it is not live data.
+- **`CustomWidget(id, heading, kind, resolve)`** sends the resolver's value as `data` to the React component registered with `registerAsakaWidget(kind, Component)`, on dashboards and in the chat. A value that cannot be encoded as JSON drops that widget's data instead of failing the page.
+- The launcher keeps the transcript in `sessionStorage` per panel and tenant, without widget data; a shown widget is fetched again when the page reloads.
+
+## Your own pages inside the admin layout (v0.36+)
+
+A page your app renders itself (its own route and Inertia component inside `AdminLayout`) gets the props every panel page shares from `panel.PageProps(r)`: `panel`, `nav`, `flash`, `notifications` and, with `WithAssistant`, the assistant launcher. Add the page's own props to the map:
+
+```go
+route.Get("/admin/reports/pivot", panel.WithGuard(func(r *web.Request) *web.Response {
+    props := panel.PageProps(r)
+    props["widgets"] = widgets
+    return inertia.Render("Admin/ReportsPivot", props)
+}))
+```
+
+Wrap the route in `panel.WithGuard`, as above: the props include navigation counts and the tenant list, and the guard also applies the user's language and the tenant picker. Add your props as new top-level keys (do not change nested values, which can be the panel's own state, and do not use `asaka`, which carries the assistant). Without `PageProps` the page still renders, but the assistant launcher, flash messages and notifications queued for the next page (toasts) are missing there. `panel.PanelMeta(r)` still returns only the `panel` prop.
