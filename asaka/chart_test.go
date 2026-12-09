@@ -109,8 +109,12 @@ func TestChartPayloadEmptyDatasetsMarshalAsArray(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data, err := json.Marshal(WidgetPayload{Chart: &ChartData{Datasets: tc.datasets}})
-			if err != nil { t.Fatal(err) }
-			if !strings.Contains(string(data), tc.want) { t.Fatalf("JSON %s does not contain %s", data, tc.want) }
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(data), tc.want) {
+				t.Fatalf("JSON %s does not contain %s", data, tc.want)
+			}
 		})
 	}
 }

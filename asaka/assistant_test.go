@@ -411,3 +411,18 @@ func TestAssistantRejectsDiscardCacheOverride(t *testing.T) {
 		t.Fatalf("logged %d times: %s", got, logs.String())
 	}
 }
+
+// The "forbidden" case above only shows that a hidden record stays out of the
+// prompt; this one shows that a visible record's context reaches it.
+func TestAssistantReadsTheRecordContext(t *testing.T) {
+	m := &scriptedAssistant{}
+	c := mcpClient(t, func(p *asaka.Panel) {
+		p.WithAssistant(asaka.AssistantConfig{Model: m})
+		p.Resources[0].Policy = asaka.Policy{}
+	})
+	apiSeed(t, c, 1, "Alpha")
+	c.PostJSON("/admin/assistant", map[string]any{"message": "Hi", "context": map[string]any{"resource": "docs", "id": 1}}).AssertOK()
+	if !strings.Contains(m.requests[0].System, "looking at") {
+		t.Fatal(m.requests[0].System)
+	}
+}

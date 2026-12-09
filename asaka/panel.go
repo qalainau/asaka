@@ -730,6 +730,19 @@ func (p *Panel) panelMeta(r *web.Request) map[string]any {
 	return meta
 }
 
+// PageProps returns the props every panel page shares (`panel`, `nav`, `flash`,
+// `notifications` and, with WithAssistant, `asaka.assistant`), for an
+// application's own Inertia page rendered inside AdminLayout. Add the page's
+// own props as new top-level keys (do not change the nested values: some are
+// the panel's own state, and `asaka` is set when the assistant is on);
+// without them the assistant launcher, notifications and flash messages are
+// missing on that page. Call it only inside panel.WithGuard: the props include
+// navigation counts and the tenant list, which the guard keeps from visitors
+// the panel would refuse.
+func (p *Panel) PageProps(r *web.Request) map[string]any {
+	return p.sharedPageProps(r)
+}
+
 func (p *Panel) sharedPageProps(r *web.Request) map[string]any {
 	var flash any
 	if r != nil && r.Session() != nil {
