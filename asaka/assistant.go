@@ -391,9 +391,7 @@ func (p *Panel) handleAssistant(r *web.Request) *web.Response {
 		Context *struct {
 			Resource string          `json:"resource"`
 			ID       json.RawMessage `json:"id"`
-		} `json:"context"
-"crypto/rand"
-"log/slog"`
+		} `json:"context"`
 		Transcript []assistantItem `json:"transcript"`
 	}
 	if response := p.assistantBody(r, &body); response != nil {
