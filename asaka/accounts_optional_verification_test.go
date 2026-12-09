@@ -2,6 +2,7 @@ package asaka_test
 
 import (
 	"encoding/base64"
+	"strconv"
 	"testing"
 
 	"github.com/qalainau/asaka/asaka"
@@ -29,6 +30,16 @@ type NvUser struct {
 
 func (NvUser) TableName() string           { return "nv_users" }
 func (u NvUser) MailAddress() mail.Address { return mail.Address{Name: u.Name, Email: u.Email} }
+func (u NvUser) AuthIdentifier() string    { return strconv.FormatInt(u.ID, 10) }
+func (u NvUser) AuthPassword() string      { return u.Password }
+func (u NvUser) AuthRememberToken() string {
+	if u.RememberToken == nil {
+		return ""
+	}
+	return *u.RememberToken
+}
+func (u NvUser) HasVerifiedEmail() bool       { return false }
+func (u NvUser) EmailForVerification() string { return u.Email }
 
 func TestAccountsNoVerifiedColumn(t *testing.T) {
 	p := asaka.WithAccounts(asaka.New("A", "/a").WithDialect(asaka.DialectSQLite), asaka.Accounts[NvUser]{})
@@ -65,6 +76,16 @@ func (ColumnUser) TableName() string { return "column_users" }
 func (u ColumnUser) MailAddress() mail.Address {
 	return mail.Address{Name: u.DisplayName, Email: u.Contact}
 }
+func (u ColumnUser) AuthIdentifier() string { return strconv.FormatInt(u.ID, 10) }
+func (u ColumnUser) AuthPassword() string   { return u.Password }
+func (u ColumnUser) AuthRememberToken() string {
+	if u.RememberToken == nil {
+		return ""
+	}
+	return *u.RememberToken
+}
+func (u ColumnUser) HasVerifiedEmail() bool       { return false }
+func (u ColumnUser) EmailForVerification() string { return u.Contact }
 func TestAccountsConfiguredViewColumns(t *testing.T) {
 	p := asaka.WithAccounts(asaka.New("Columns", "/columns").WithDialect(asaka.DialectSQLite), asaka.Accounts[ColumnUser]{NameColumn: "display_name", EmailColumn: "contact_email"})
 	c := laraveltest.New(t, laravel.Options{

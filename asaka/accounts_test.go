@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +39,16 @@ type AcUser struct {
 
 func (AcUser) TableName() string           { return "ac_users" }
 func (u AcUser) MailAddress() mail.Address { return mail.Address{Name: u.Name, Email: u.Email} }
+func (u AcUser) AuthIdentifier() string    { return strconv.FormatInt(u.ID, 10) }
+func (u AcUser) AuthPassword() string      { return u.Password }
+func (u AcUser) AuthRememberToken() string {
+	if u.RememberToken == nil {
+		return ""
+	}
+	return *u.RememberToken
+}
+func (u AcUser) HasVerifiedEmail() bool       { return u.EmailVerifiedAt != nil }
+func (u AcUser) EmailForVerification() string { return u.Email }
 
 func acSetup(t *testing.T, legacy bool, change func(*asaka.Panel), configure ...func(*laravel.Options)) (*laraveltest.Client, *asaka.Panel, AcUser) {
 	t.Helper()

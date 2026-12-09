@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/web"
 	"go.laravel.com/workflow"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -68,10 +69,15 @@ func TestActionRunMigrationDialects(t *testing.T) {
 	}
 }
 
+type testQueuedAuthUser struct{ ID int64 }
+
+func (u testQueuedAuthUser) AuthIdentifier() string    { return strconv.FormatInt(u.ID, 10) }
+func (u testQueuedAuthUser) AuthPassword() string      { return "" }
+func (u testQueuedAuthUser) AuthRememberToken() string { return "" }
+
 func TestQueuedReviewOwnerFallback(t *testing.T) {
-	type user struct{ ID int64 }
 	hr, _ := http.NewRequest("GET", "/admin", nil)
-	r := web.NewRequest(hr).WithContext(auth.WithUser(context.Background(), &user{ID: 42}))
+	r := web.NewRequest(hr).WithContext(auth.WithUser(context.Background(), &testQueuedAuthUser{ID: 42}))
 	r.SetSession(session.New("", nil))
 	for _, accounts := range []bool{false, true} {
 		p := New("Test", "/admin").WithoutAuth()
@@ -97,7 +103,6 @@ func TestQueuedReviewReservedNames(t *testing.T) {
 }
 
 func TestQueuedSecondReviewAPIOwner(t *testing.T) {
-	type user struct{ ID int64 }
 	for _, accounts := range []bool{false, true} {
 		p := New("Test", "/admin").WithoutAuth()
 		if accounts {
@@ -105,7 +110,7 @@ func TestQueuedSecondReviewAPIOwner(t *testing.T) {
 		}
 		for _, id := range []int64{42, 43} {
 			hr, _ := http.NewRequest("GET", "/api/admin", nil)
-			ctx := context.WithValue(auth.WithUser(context.Background(), &user{ID: id}), apiRequestKey{}, &apiRequestState{})
+			ctx := context.WithValue(auth.WithUser(context.Background(), &testQueuedAuthUser{ID: id}), apiRequestKey{}, &apiRequestState{})
 			r := web.NewRequest(hr).WithContext(ctx)
 			if got, want := p.requestOwner(r), fmt.Sprintf("api:%d", id); got != want {
 				t.Errorf("accounts=%v owner=%q want=%q", accounts, got, want)

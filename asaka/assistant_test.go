@@ -228,7 +228,7 @@ func assistantOnlyClient(t *testing.T, m *scriptedAssistant) *laraveltest.Client
 	})}
 	c := laraveltest.New(t, laravel.Options{Drivers: []db.Driver{sqlite.Driver}, Packages: []laravel.Package{asaka.Package(p)}, Middleware: func(m *laravel.Middleware, _ *config.Config) {
 		m.Web.Append(inertia.Middleware{Version: func(*web.Request) string { return "test" }})
-	}}, laraveltest.Env(map[string]string{"DATABASE_URL": "sqlite::memory:", "APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}))
+	}}, laraveltest.Env(map[string]string{"DATABASE_URL": "sqlite::memory:", "SESSION_DRIVER": "memory", "APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}))
 	_, err := db.From(c.Context()).ExecContext(c.Context(), `CREATE TABLE rs_docs (id INTEGER PRIMARY KEY,title TEXT,owner_id BIGINT,group_id BIGINT,amount BIGINT,sort_order BIGINT,tenant_id BIGINT,deleted_at DATETIME,created_at DATETIME,updated_at DATETIME)`)
 	if err != nil {
 		t.Fatal(err)

@@ -29,7 +29,7 @@ type Registration struct{ Name, Email, Password string }
 type ProfileChange struct{ Name, Email string }
 
 // Accounts configures pages backed by the application's auth.Session[U].
-type Accounts[U any] struct {
+type Accounts[U auth.MustVerifyEmail] struct {
 	RequireVerifiedEmail bool
 	NameColumn           string
 	EmailColumn          string
@@ -42,8 +42,9 @@ type accountRoutes struct {
 	user  func(*web.Request) map[string]any
 }
 
-// WithAccounts installs account pages. U must be the application's auth.Session user model.
-func WithAccounts[U any, P interface {
+// WithAccounts installs account pages. U must be the application's auth.Session user model
+// and implement auth.MustVerifyEmail.
+func WithAccounts[U auth.MustVerifyEmail, P interface {
 	*U
 	mail.Recipient
 }](p *Panel, cfg Accounts[U]) *Panel {
@@ -63,7 +64,7 @@ func WithAccounts[U any, P interface {
 // WithLogoutURL supplies the POST logout endpoint of a custom WithAuthGuard.
 func (p *Panel) WithLogoutURL(url string) *Panel { p.logoutURL = url; return p }
 
-type accounts[U any, P interface {
+type accounts[U auth.MustVerifyEmail, P interface {
 	*U
 	mail.Recipient
 }] struct {
@@ -148,9 +149,7 @@ func readAccountBody(r *web.Request) (map[string]any, error) {
 }
 func (a *accounts[U, P]) sendVerification(r *web.Request, u *U) error {
 	if _, has := accountColumn(u, "email_verified_at"); !has {
-		if _, ok := reflect.TypeFor[U]().FieldByName("EmailVerified"); !ok {
-			return nil
-		}
+		return nil
 	}
 	return auth.SendVerificationLink[U, P](r, P(u))
 }

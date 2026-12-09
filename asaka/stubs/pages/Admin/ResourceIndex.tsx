@@ -1082,7 +1082,7 @@ export default function ResourceIndex({
                 );
                 return false;
             }
-            if (res.status === 419) {
+            if (res.status === 419 || res.headers.get('x-csrf-error') === 'token-mismatch') {
                 setBulkError(t('bulkExpired'));
                 return false;
             }

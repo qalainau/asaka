@@ -363,7 +363,7 @@ func wpSetup(t *testing.T, mutate ...func(e *wpEnv, p *asaka.Panel)) *wpEnv {
 		Middleware: func(m *laravel.Middleware, _ *config.Config) {
 			m.Web.Append(inertia.Middleware{Version: func(*web.Request) string { return "test" }})
 		},
-	}, laraveltest.Env(map[string]string{"DATABASE_URL": dsn, "APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}))
+	}, laraveltest.Env(map[string]string{"DATABASE_URL": dsn, "SESSION_DRIVER": "memory", "APP_KEY": "base64:" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))}))
 	e.ctx = e.client.Context()
 	return e
 }

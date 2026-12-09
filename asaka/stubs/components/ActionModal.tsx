@@ -111,7 +111,7 @@ export default function ActionModal({
                 setErrors(errs);
                 return;
             }
-            if (res.status === 419) {
+            if (res.status === 419 || res.headers.get('x-csrf-error') === 'token-mismatch') {
                 setErrors({ _form: t('bulkExpired') });
                 return;
             }
