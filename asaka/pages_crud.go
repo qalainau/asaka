@@ -52,6 +52,7 @@ func (p *Panel) fetchRecordByID(r *web.Request, res *Resource, id any, includeTr
 // Authorize refuses is left out, as a row or bulk action that it refuses is.
 func (res *Resource) toSchemaFor(r *web.Request) ResourceSchema {
 	s := res.toSchema()
+	s.RowActions = requestFormActions(r, s.RowActions)
 	if len(s.HeaderActions) == 0 {
 		return s
 	}
@@ -62,7 +63,7 @@ func (res *Resource) toSchemaFor(r *web.Request) ResourceSchema {
 		}
 		shown = append(shown, a)
 	}
-	s.HeaderActions = shown
+	s.HeaderActions = requestFormActions(r, shown)
 	return s
 }
 

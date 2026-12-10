@@ -593,7 +593,7 @@ FormSchema: asaka.Schema(
 - A section save writes only the section's fields: a value that `BeforeUpdate` returns for another column is not written (a full save writes it).
 - The answer is JSON, not a redirect: `{"version": "<new version>", "values": {"price": 120}, "record": {...}}`. `values` holds the section's fields as the edit page shows them (passwords and hidden-type fields are left out); `record` holds every field the user may see, as the edit page props do (a field hidden with `VisibleFor` is never in it). The page adopts the new version, the saved values, and the stored values of every field the user has not edited (so a value changed by another save or a hook outside the section is not written back by the next full save). It keeps what was typed in the other sections (the unsaved-changes warning stays for them) and shows a toast; if a field that the user edited outside the section was also changed in the database, the page keeps the old version, so the next full save gets the `409` and its stale banner. When the save moved the row out of the user's Scope (a `ModelPolicy` `Scope`), the row is saved all the same: the answer is `200` with `{"version": "", "values": {}, "record": null, "out_of_scope": true}`, a flash message is set, and the page goes back to the list. On `409` it shows the stale banner (its "Save mine anyway" saves the section again); on `422` it shows the field errors.
 - An unknown key, a section without the button, or a section that VisibleFor emptied is a `422`.
-- Conditions (`RequiredWhen`, `VisibleWhen`) are evaluated by the page; the server does not evaluate them, so a section save validates its fields exactly as a full save does.
+- Conditions (`RequiredWhen`, `VisibleWhen`) are evaluated on the page and, since v0.37, on the server against the submitted values: a field the condition makes required must be filled, and a field `VisibleWhen` hides is not required. A section save applies them exactly as a full save does.
 
 ## Languages, number and date formats
 
@@ -1096,3 +1096,27 @@ route.Get("/admin/reports/pivot", panel.WithGuard(func(r *web.Request) *web.Resp
 ```
 
 Wrap the route in `panel.WithGuard`, as above: the props include navigation counts and the tenant list, and the guard also applies the user's language and the tenant picker. Add your props as new top-level keys (do not change nested values, which can be the panel's own state, and do not use `asaka`, which carries the assistant). Without `PageProps` the page still renders, but the assistant launcher, flash messages and notifications queued for the next page (toasts) are missing there. `panel.PanelMeta(r)` still returns only the `panel` prop.
+
+## Visual tests with Loupe (v0.37+)
+
+[Loupe](https://github.com/qalainau/loupe) is a browser test CLI. Turn on its manifest for a panel and Loupe can check every admin page, and the forms on them, without hand-written tests:
+
+```go
+panel.WithLoupe(asaka.LoupeConfig{
+    Enabled:       os.Getenv("ASAKA_LOUPE") == "1",
+    FormScenarios: true, // optional: generated form scenarios that never submit
+})
+```
+
+```sh
+loupe check --url http://localhost:8080/admin --read-only        # reads /admin/_loupe/manifest.json
+loupe generate --url http://localhost:8080/admin --out loupe.yaml  # writes the form scenarios to a file
+```
+
+- `GET {prefix}/_loupe/manifest.json` sits behind the panel guard and describes what **the signed-in user** sees: run Loupe once per role with that role's session cookie. Hidden fields are left out by name, read-only fields are `editable: false`, and a create page the role may not use is expected to answer `403`.
+- With `APP_ENV=production` the manifest is off unless `AllowInProduction` is set.
+- Create, edit and custom-page routes describe each field (type, required, min/max, length, step, options), its `VisibleWhen`/`RequiredWhen`/`DisabledWhen`, the clicks that reveal it inside tabs or a wizard, the wizard order and each action's expected state after cancel or confirm. Only declarative values are exported: closures, option resolvers and data behind them are not.
+- Fields Asaka cannot describe yet are listed under `asaka_form.unsupported` with a reason (searchable or multiple select, `belongs_to`, repeater, builder, key-value, editors, file upload, custom fields, option resolvers, `AfterStateUpdated`), so a gap is visible instead of silently untested.
+- Each route has a `hash` of its schema; `loupe check --affected` re-checks only the routes whose fields, constraints, conditions or actions changed.
+- Form scenarios (`FormScenarios: true`) flip conditions and check that typed values survive, check required-when rules, walk the wizard back and forth, cancel actions, and open every tab to confirm that a field hidden from the role never appears. They do not submit, so they are safe to run against shared data; an action's confirmed state is described but not executed.
+- The bundled pages render stable hooks for your own tests too: `data-asaka-field="<name>"`, `data-asaka-error="<name>"`, `data-asaka-wizard`, `data-asaka-step`, `data-asaka-tab`, and `name` on inputs. Projects with copied pages need `asaka install --force` to get them.

@@ -479,6 +479,10 @@ panel.RegisterPages(&asaka.Page{
 
 ---
 
+### Loupe manifest (v0.37+)
+
+`panel.WithLoupe(asaka.LoupeConfig{Enabled: os.Getenv("ASAKA_LOUPE") == "1", FormScenarios: true})` serves `GET {prefix}/_loupe/manifest.json` (behind the guard, per signed-in role; off in production unless `AllowInProduction`). It describes fields, `VisibleWhen`/`RequiredWhen`/`DisabledWhen`, wizard order and action cancel/confirm states, lists fields it cannot describe under `asaka_form.unsupported`, and hashes each route for `loupe check --affected`. Keep conditions declarative (`VisibleWhen(field, op, value)` with `==`, `!=`, `in`, `not_in`, `truthy`, `falsy`, `>`, `<`, `>=`, `<=`): an unknown operator such as `=` is treated as always true (the field always shows) and is reported as `unknown_condition_op`. Since v0.37 the server enforces `RequiredWhen`, and a field hidden by `VisibleWhen` is not required. In tests, select form parts by `data-asaka-field`, `data-asaka-error`, `data-asaka-step` and `data-asaka-tab`, not by generated ids.
+
 ## 8. CLI Generators, Schema Doctor, Testing, CSRF & Stub Parity
 
 ### CLI Generators (`cmd/asaka`) & `asaka:doctor`

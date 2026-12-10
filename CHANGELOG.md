@@ -2,6 +2,28 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.37.0] - 2026-12-10
+
+### Added
+
+- `Panel.WithLoupe(asaka.LoupeConfig{Enabled: true})` serves `GET {prefix}/_loupe/manifest.json` for the [Loupe](https://github.com/qalainau/loupe) visual test CLI: the dashboard, each resource's index, create, edit and view routes, and custom pages, with expected components, columns and fields for the signed-in user's role. Off by default; with `APP_ENV=production` it stays off unless `AllowInProduction` is set. The route sits behind the panel guard.
+- Each route carries a `hash` built from its schema (fields, constraints, conditions, wizard and tab order, actions), so `loupe check --affected` re-checks a route when any of them change, and the manifest carries an `assets_hash` of the bundled UI.
+- Create, edit and custom-page routes carry `field_validation` (type, required, min/max, length, step, options, editable) and `form` (wizard steps and actions) in Loupe's manifest format, plus an `asaka_form` block: `visible_when`, `required_when` and `disabled_when` per field, the steps that reveal a field inside tabs or a wizard, the expected state after an action is cancelled or confirmed, and an `unsupported` list with a reason per field (for example `searchable_select`, `belongs_to`, `repeater`, `options_resolver`). Only declarative conditions are exported: closures and option resolvers are never run or serialised, and a condition with an unknown operator stops the field instead of guessing.
+- `LoupeConfig.FormScenarios` adds generated scenarios that never submit: condition flips and value retention, required-when checks, wizard back and forth, action cancel, and per-role checks that a hidden field does not appear on any tab.
+- Forms render stable test hooks: `data-asaka-field`, `data-asaka-error`, `data-asaka-wizard`, `data-asaka-step`, `data-asaka-tabs`, `data-asaka-tab`, `data-asaka-tab-panel`, `data-asaka-wizard-previous`/`-next`, and `name` on inputs, plus `minlength`/`maxlength` from the field rules.
+- MCP implementation version now reports `0.37.0`.
+
+### Changed
+
+- A role that may not create records gets the create route with `expect_status: 403` and no form contract.
+- The edit and view routes pick a sample record the role can read (through the resource's read scope), so they no longer point at a record that returns `404` for that role.
+
+### Fixed
+
+- `RequiredWhen` is now enforced on the server for resource forms, section saves, custom pages and action forms, and a field hidden by `VisibleWhen` is no longer required. **Breaking:** a field marked `Required()` that a `VisibleWhen` condition hides is now accepted empty; before, the server rejected it although the page did not show it.
+- `RequiredWhen` and `DisabledWhen` now take effect in the bundled pages (a required marker that follows the condition, and a disabled input). Before, they were sent to the page but ignored. Projects with copied pages need `asaka install --force` (or re-copy `components/SchemaRenderer.tsx`, `components/ActionModal.tsx`, `pages/Admin/ResourceCreate.tsx`, `pages/Admin/ResourceEdit.tsx` and `pages/Admin/CustomPage.tsx`).
+- Custom pages drop fields hidden from the user (`VisibleFor`) from the state they send, and reject changes to `NotEditable` fields with `422`, as resource forms do.
+
 ## [v0.36.0] - 2026-12-09
 
 ### Added

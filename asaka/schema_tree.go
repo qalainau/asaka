@@ -1,5 +1,13 @@
 package asaka
 
+import (
+	"fmt"
+	"math"
+	"reflect"
+	"strconv"
+	"strings"
+)
+
 // Condition controls client-side reactive visibility, required, or disabled state of a schema node.
 type Condition struct {
 	Field  string   `json:"field"`
@@ -250,4 +258,99 @@ func (n SchemaNode) WithSaveButton() SchemaNode {
 func (n SchemaNode) WithKey(key string) SchemaNode {
 	n.Key = key
 	return n
+}
+
+// Matches evaluates the same declarative conditions as SchemaRenderer.
+func (c *Condition) Matches(state map[string]any) bool {
+	if c == nil {
+		return true
+	}
+	raw, exists := state[c.Field]
+	actual := ""
+	if raw != nil {
+		actual = fmt.Sprint(raw)
+	}
+	switch c.Op {
+	case "==":
+		return actual == c.Value
+	case "!=":
+		return actual != c.Value
+	case "in", "not_in":
+		found := false
+		for _, v := range c.Values {
+			if actual == v {
+				found = true
+			}
+		}
+		return found == (c.Op == "in")
+	case "truthy", "falsy":
+		truth := raw != nil
+		if truth {
+			switch v := raw.(type) {
+			case string:
+				truth = v != "" && v != "false" && v != "0"
+			case bool:
+				truth = v
+			default:
+				k := reflect.ValueOf(raw).Kind()
+				if k >= reflect.Int && k <= reflect.Float64 {
+					n, err := strconv.ParseFloat(actual, 64)
+					truth = err == nil && n != 0 && !math.IsNaN(n)
+				}
+			}
+		}
+		return truth == (c.Op == "truthy")
+	case ">", "<", ">=", "<=":
+		number := func(v string) float64 {
+			if strings.TrimSpace(v) == "" {
+				return 0
+			}
+			n, e := strconv.ParseFloat(strings.TrimSpace(v), 64)
+			if e != nil {
+				return math.NaN()
+			}
+			return n
+		}
+		a, b := number(actual), number(c.Value)
+		if boolean, ok := raw.(bool); ok {
+			a = 0
+			if boolean {
+				a = 1
+			}
+		}
+		if !exists {
+			a = math.NaN()
+		}
+		switch c.Op {
+		case ">":
+			return a > b
+		case "<":
+			return a < b
+		case ">=":
+			return a >= b
+		default:
+			return a <= b
+		}
+	default:
+		return true
+	}
+}
+
+// schemaValidationFields applies reactive required rules without changing the schema.
+func schemaValidationFields(nodes []SchemaNode, state map[string]any) []Field {
+	var out []Field
+	var walk func([]SchemaNode, bool)
+	walk = func(nodes []SchemaNode, visible bool) {
+		for _, n := range nodes {
+			shown := visible && n.Visibility.Matches(state)
+			if n.Field != nil && n.Kind == "field" {
+				f := *n.Field
+				f.Required = shown && (f.Required || n.RequiredCond != nil && n.RequiredCond.Matches(state))
+				out = append(out, f)
+			}
+			walk(n.Children, shown)
+		}
+	}
+	walk(nodes, true)
+	return out
 }

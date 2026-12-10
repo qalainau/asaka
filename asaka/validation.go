@@ -497,6 +497,9 @@ func extractFieldValuesForOp(res *Resource, payload map[string]any, op string) (
 // extractFieldValuesIn is extractFieldValuesForOp with the messages written by t.
 func extractFieldValuesIn(t translator, res *Resource, payload map[string]any, op string) ([]string, []string, []any, map[string]string) {
 	fields := res.EffectiveFields()
+	if len(res.FormSchema) > 0 {
+		fields = schemaValidationFields(res.FormSchema, payload)
+	}
 	cols := make([]string, 0, len(fields))
 	placeholders := make([]string, 0, len(fields))
 	vals := make([]any, 0, len(fields))

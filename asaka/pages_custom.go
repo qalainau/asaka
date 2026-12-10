@@ -42,6 +42,10 @@ type Page struct {
 }
 
 func (p *Panel) handleCustomPage(r *web.Request, page *Page) *web.Response {
+	var originalFields []Field
+	collectSchemaFields(page.FormSchema, &originalFields)
+	rules := collectRules(r, nil, originalFields, nil)
+	page = page.forRequest(r)
 	if page.CanAccess != nil && !page.CanAccess(r) {
 		return web.Abort(http.StatusForbidden)
 	}
@@ -53,6 +57,13 @@ func (p *Panel) handleCustomPage(r *web.Request, page *Page) *web.Response {
 		}
 	}
 
+	filteredState := map[string]any{}
+	for key, value := range state {
+		if !rules.hidden[key] {
+			filteredState[key] = value
+		}
+	}
+	state = filteredState
 	component := page.Component
 	if component == "" {
 		component = "Admin/CustomPage"
@@ -82,6 +93,7 @@ func (p *Panel) handleCustomPage(r *web.Request, page *Page) *web.Response {
 }
 
 func (p *Panel) handleCustomPageSubmit(r *web.Request, page *Page) *web.Response {
+	page = page.forRequest(r)
 	if page.CanAccess != nil && !page.CanAccess(r) {
 		return web.Abort(http.StatusForbidden)
 	}
@@ -95,8 +107,27 @@ func (p *Panel) handleCustomPageSubmit(r *web.Request, page *Page) *web.Response
 	}
 
 	var formFields []Field
-	collectSchemaFields(page.FormSchema, &formFields)
-	cleaned, fieldErrs := extractFieldsIn(p.tr(r), formFields, payload)
+	formFields = schemaValidationFields(page.FormSchema, payload)
+	if errs := notEditableChangesOf(formFields, payload, nil); len(errs) > 0 {
+		stored := map[string]any{}
+		if page.LoadState != nil {
+			loaded, loadErr := page.LoadState(r)
+			if loadErr != nil {
+				return web.Fail(loadErr)
+			}
+			stored = loaded
+		}
+		if errs = notEditableChangesOf(formFields, payload, stored); len(errs) > 0 {
+			return notEditableResponse(p.tr(r), errs)
+		}
+	}
+	editable := formFields[:0:0]
+	for _, f := range formFields {
+		if !f.NotEditable {
+			editable = append(editable, f)
+		}
+	}
+	cleaned, fieldErrs := extractFieldsIn(p.tr(r), editable, payload)
 	if len(fieldErrs) > 0 {
 		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
 	}
@@ -120,6 +151,7 @@ func (p *Panel) handleCustomPageSubmit(r *web.Request, page *Page) *web.Response
 }
 
 func (p *Panel) handleCustomPageAction(r *web.Request, page *Page) *web.Response {
+	page = page.forRequest(r)
 	if page.CanAccess != nil && !page.CanAccess(r) {
 		return web.Abort(http.StatusForbidden)
 	}
@@ -142,7 +174,7 @@ func (p *Panel) handleCustomPageAction(r *web.Request, page *Page) *web.Response
 	}
 	if len(action.Form) > 0 {
 		var formFields []Field
-		collectSchemaFields(action.Form, &formFields)
+		formFields = schemaValidationFields(action.Form, formData)
 		cleaned, errs := extractFieldsIn(p.tr(r), formFields, formData)
 		if len(errs) > 0 {
 			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
@@ -175,4 +207,15 @@ func (p *Panel) handleCustomPageAction(r *web.Request, page *Page) *web.Response
 	Notify(msg).Success().Send(r)
 	r.Session().Flash("flash", msg)
 	return web.Redirect(fmt.Sprintf("%s/pages/%s", p.Prefix, page.Slug))
+}
+
+// forRequest shares field and header-action filtering between pages and manifests.
+func (page *Page) forRequest(r *web.Request) *Page {
+	c := *page
+	var fields []Field
+	collectSchemaFields(page.FormSchema, &fields)
+	rules := collectRules(r, nil, fields, nil)
+	c.FormSchema = filterSchemaNodes(page.FormSchema, rules.field)
+	c.HeaderActions = (&Resource{HeaderActions: page.HeaderActions}).toSchemaFor(r).HeaderActions
+	return &c
 }

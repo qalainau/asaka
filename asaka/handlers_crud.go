@@ -546,8 +546,8 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 		formData = map[string]any{}
 	}
 	if len(action.Form) > 0 {
-		var formFields []Field
-		collectSchemaFields(action.Form, &formFields)
+		shownAction := requestFormActions(r, []Action{*action})[0]
+		formFields := schemaValidationFields(shownAction.Form, formData)
 		cleaned, errs := extractFieldsIn(p.tr(r), formFields, formData)
 		if len(errs) > 0 {
 			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)

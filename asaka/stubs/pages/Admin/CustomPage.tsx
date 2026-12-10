@@ -105,7 +105,8 @@ export default function CustomPage({
                                 <button
                                     key={act.name}
                                     type="button"
-                                    onClick={() => setActiveAction(act)}
+                                    data-asaka-action={act.name}
+                                onClick={() => setActiveAction(act)}
                                     className="rounded-lg bg-cyan-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-cyan-700"
                                 >
                                     {tLabel(act.label)}
@@ -122,7 +123,7 @@ export default function CustomPage({
                 )}
 
                 {page.form_schema && page.form_schema.length > 0 && (
-                    <form onSubmit={handleSubmit} className="space-y-5">
+                    <form data-asaka-form="page" onSubmit={handleSubmit} className="space-y-5">
                         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
                             <SchemaRenderer
                                 nodes={page.form_schema}

@@ -692,6 +692,7 @@ const COLOR_PRESETS = [
 
 function PasswordInputField({
     id,
+    invalid,
     field,
     value,
     onChange,
@@ -700,6 +701,7 @@ function PasswordInputField({
     value: string;
     onChange: (val: string) => void;
     id: string;
+    invalid?: boolean;
 }) {
     const { t } = useI18n();
     const [visible, setVisible] = useState(false);
@@ -707,6 +709,9 @@ function PasswordInputField({
         <div className="relative" dir="ltr">
             <input
                 id={id}
+                name={field.name}
+                aria-invalid={invalid || undefined}
+                readOnly={field.read_only}
                 type={visible ? 'text' : 'password'}
                 dir="ltr"
                 required={field.required}
@@ -2828,6 +2833,10 @@ function CreateOptionModal({
     );
 }
 
+function schemaKey(node: SchemaNode, fallback: string): string {
+    return node.children?.[0]?.label ? node.children[0].label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') : fallback;
+}
+
 function TabsNodeView({
     node,
     formValues,
@@ -2849,7 +2858,7 @@ function TabsNodeView({
     const activeTab = visibleTabs[safeIdx];
 
     return (
-        <div className="space-y-4">
+        <div data-asaka-tabs={schemaKey(node, 'tabs')} className="space-y-4">
             <div role="group" className="flex flex-wrap items-center gap-1 border-b border-slate-200 dark:border-slate-800">
                 {visibleTabs.map((tab, idx) => {
                     const isActive = idx === safeIdx;
@@ -2857,6 +2866,7 @@ function TabsNodeView({
                     return (
                         <button
                             key={tab.label || `tab-${idx}`}
+                            data-asaka-tab={node.children?.indexOf(tab)}
                             type="button"
                             aria-pressed={isActive}
                             onClick={() => setActiveIdx(idx)}
@@ -2877,7 +2887,7 @@ function TabsNodeView({
                     );
                 })}
             </div>
-            <div className="space-y-4">
+            <div data-asaka-tab-panel={node.children?.indexOf(activeTab)} className="space-y-4">
                 {(activeTab.children ?? []).map((child, idx) => (
                     <SchemaNodeView
                         key={child.field?.name || child.label || `tab-child-${idx}`}
@@ -2941,7 +2951,7 @@ function FieldNodeView({
         field.type === 'custom' && field.custom_component ? getAsakaField(field.custom_component) : undefined;
 
     return (
-        <div className={field.span_full ? 'col-span-full' : ''}>
+        <div data-asaka-field={field.name} className={field.span_full ? 'col-span-full' : ''}>
             {!selfLabeled && (
                 <LabelTag id={`${fieldId}-label`} htmlFor={LabelTag === 'label' ? fieldId : undefined} className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     <bdi>{tLabel(field.label)}</bdi>
@@ -2952,7 +2962,7 @@ function FieldNodeView({
                 </LabelTag>
             )}
 
-            <fieldset disabled={field.not_editable} className={`m-0 min-w-0 border-0 p-0 ${field.not_editable ? 'opacity-70' : ''}`}>
+            <fieldset disabled={field.not_editable || field.disabled} className={`m-0 min-w-0 border-0 p-0 ${field.not_editable ? 'opacity-70' : ''}`}>
             {field.type === 'checkbox' ? (
                 <CheckboxField
                     id={fieldId} labelId={`${fieldId}-label`}
@@ -3110,6 +3120,8 @@ function FieldNodeView({
                         ) : (
                             <select
                                 id={fieldId}
+                    name={field.name}
+                    aria-invalid={formErrors[field.name] ? true : undefined}
                                 required={field.required}
                                 value={String(formValues[field.name] ?? '')}
                                 onChange={(e) => onChange(field.name, e.target.value)}
@@ -3164,7 +3176,12 @@ function FieldNodeView({
             ) : field.type === 'textarea' ? (
                 <textarea
                     id={fieldId}
+                    name={field.name}
+                    aria-invalid={formErrors[field.name] ? true : undefined}
+                    readOnly={field.read_only}
                     rows={3}
+                    minLength={field.min}
+                    maxLength={field.max}
                     required={field.required}
                     value={String(formValues[field.name] ?? '')}
                     placeholder={field.placeholder}
@@ -3173,6 +3190,7 @@ function FieldNodeView({
                 />
             ) : field.type === 'password' ? (
                 <PasswordInputField
+                    invalid={Boolean(formErrors[field.name])}
                     id={fieldId}
                     field={field}
                     value={String(formValues[field.name] ?? '')}
@@ -3181,6 +3199,9 @@ function FieldNodeView({
             ) : field.type === 'datetime' ? (
                 <input
                     id={fieldId}
+                    name={field.name}
+                    aria-invalid={formErrors[field.name] ? true : undefined}
+                    readOnly={field.read_only}
                     type="datetime-local"
                     required={field.required}
                     value={normalizeDateTimeLocal(formValues[field.name])}
@@ -3190,11 +3211,16 @@ function FieldNodeView({
             ) : (
                 <input
                     id={fieldId}
+                    name={field.name}
+                    aria-invalid={formErrors[field.name] ? true : undefined}
+                    readOnly={field.read_only}
                     type={field.type}
                     dir={field.type === 'email' || field.type === 'url' || field.type === 'tel' ? 'ltr' : undefined}
                     required={field.required}
-                    min={field.min}
-                    max={field.max}
+                    min={field.type === 'number' ? field.min : undefined}
+                    max={field.type === 'number' ? field.max : undefined}
+                    minLength={['text', 'email', 'url', 'tel'].includes(field.type) ? field.min : undefined}
+                    maxLength={['text', 'email', 'url', 'tel'].includes(field.type) ? field.max : undefined}
                     step={field.step}
                     placeholder={field.placeholder}
                     value={String(formValues[field.name] ?? '')}
@@ -3211,7 +3237,7 @@ function FieldNodeView({
             )}
 
             {formErrors[field.name] && (
-                <p className="mt-1 text-xs text-rose-600">
+                <p data-asaka-error={field.name} className="mt-1 text-xs text-rose-600">
                     <bdi>{tLabel(formErrors[field.name])}</bdi>
                 </p>
             )}
@@ -3236,7 +3262,7 @@ function WizardNodeView({
     const current = steps[Math.min(activeStep, steps.length - 1)];
 
     return (
-        <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+        <div data-asaka-wizard={schemaKey(node, 'wizard')} className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
             <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-800/40">
                 {steps.map((step, idx) => {
                     const isCurrent = idx === activeStep;
@@ -3262,7 +3288,7 @@ function WizardNodeView({
                     );
                 })}
             </div>
-            <div className="p-5">
+            <div data-asaka-step={node.children?.indexOf(current)} className="p-5">
                 {current.description && (
                     <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">
                         <bdi>{tLabel(current.description)}</bdi>
@@ -3288,6 +3314,7 @@ function WizardNodeView({
             <div className="flex items-center justify-between border-t border-slate-200 px-5 py-3 dark:border-slate-800">
                 <button
                     type="button"
+                    data-asaka-wizard-previous
                     disabled={activeStep === 0}
                     onClick={() => setActiveStep((s) => Math.max(0, s - 1))}
                     className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"
@@ -3299,6 +3326,7 @@ function WizardNodeView({
                 </span>
                 <button
                     type="button"
+                    data-asaka-wizard-next
                     disabled={activeStep >= steps.length - 1}
                     onClick={() => setActiveStep((s) => Math.min(steps.length - 1, s + 1))}
                     className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40 dark:bg-cyan-600"
@@ -3585,7 +3613,7 @@ function SchemaNodeView({
             if (!node.field) return null;
             return (
                 <FieldNodeView
-                    field={node.field}
+                    field={{ ...node.field, required: node.field.required || Boolean(node.required_when && evaluateCondition(node.required_when, formValues)), disabled: node.field.disabled || Boolean(node.disabled_when && evaluateCondition(node.disabled_when, formValues)) }}
                     formValues={formValues}
                     formErrors={formErrors}
                     relationOptions={relationOptions}

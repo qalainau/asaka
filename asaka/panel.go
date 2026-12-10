@@ -86,6 +86,7 @@ type Panel struct {
 	jobs             *JobRunner
 	systemPages      *SystemPages
 	bundledUI        *bundledUI
+	loupe            *LoupeConfig
 
 	broadcastNotifications bool
 }
@@ -618,6 +619,7 @@ func (p *Panel) mount(route *routing.Router) {
 	}
 
 	p.mountSystemPages(route)
+	p.mountLoupe(route)
 
 	// Resource routes
 	for _, res := range p.Resources {

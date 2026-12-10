@@ -109,6 +109,13 @@ func (res *Resource) sectionResource(t translator, key string, payload map[strin
 		}
 		var fields []Field
 		collectSchemaFields(n.Children, &fields)
+		required := map[string]bool{}
+		for _, f := range schemaValidationFields(res.FormSchema, payload) {
+			required[f.Name] = f.Required
+		}
+		for i := range fields {
+			fields[i].Required = required[fields[i].Name]
+		}
 		names := make(map[string]bool, len(fields))
 		for _, f := range fields {
 			names[f.Name] = true

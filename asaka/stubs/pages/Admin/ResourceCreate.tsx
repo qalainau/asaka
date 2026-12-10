@@ -161,7 +161,7 @@ export default function ResourceCreate({
                     </div>
                 )}
 
-                <form onSubmit={handleSubmit} className="space-y-5">
+                <form data-asaka-form="record" onSubmit={handleSubmit} className="space-y-5">
                     <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
                         {errors._form && (
                             <div
