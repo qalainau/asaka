@@ -74,7 +74,7 @@ function CopyButton({ value }: { value: string }) {
                 setCopied(true);
                 window.setTimeout(() => setCopied(false), 1500);
             }}
-            className="ms-1.5 inline-flex items-center rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:text-slate-400"
+            className="ms-1.5 inline-flex items-center rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
             title={t('copy')}
         >
             {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}

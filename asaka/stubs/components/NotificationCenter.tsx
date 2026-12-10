@@ -153,7 +153,7 @@ export function ToastStack({
                         <button
                             aria-label={t('close')} type="button"
                             onClick={() => setItems((prev) => prev.filter((x) => x._key !== item._key))}
-                            className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:text-slate-400"
+                            className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                         >
                             <X className="h-3.5 w-3.5" />
                         </button>
@@ -362,7 +362,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                     type="button"
                                     onClick={() => setOpen(false)}
                                     aria-label={t('bellClose')}
-                                    className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:text-slate-400"
+                                    className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                                 >
                                     <X className="h-4 w-4" />
                                 </button>
@@ -511,7 +511,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                         onClick={() =>
                                             setLiveToasts((prev) => prev.filter((x) => x._key !== item._key))
                                         }
-                                        className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:text-slate-400"
+                                        className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                                     >
                                         <X className="h-3.5 w-3.5" />
                                     </button>

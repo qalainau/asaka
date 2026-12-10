@@ -317,7 +317,7 @@ export default function QueryBuilderBar({
                                     key={`${idx}-${rule.field}`}
                                     className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white p-2 shadow-2xs dark:border-slate-700/80 dark:bg-slate-900/80"
                                 >
-                                    <span className="w-12 shrink-0 text-center font-mono text-[10px] font-bold tracking-wider text-slate-500 uppercase dark:text-slate-500">
+                                    <span className="w-12 shrink-0 text-center font-mono text-[10px] font-bold tracking-wider text-slate-500 uppercase dark:text-slate-400">
                                         {idx === 0 ? t('qbWhere') : t(combinator === 'or' ? 'qbOr' : 'qbAnd')}
                                     </span>
 

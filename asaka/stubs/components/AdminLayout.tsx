@@ -89,12 +89,12 @@ const PRIMARY_ACCENT: Record<string, { bg: string; active: string; badge: string
         badge: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300',
     },
     emerald: {
-        bg: 'bg-emerald-600',
+        bg: 'bg-emerald-700',
         active: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
         badge: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
     },
     amber: {
-        bg: 'bg-amber-600',
+        bg: 'bg-amber-700',
         active: 'bg-amber-500/12 text-amber-800 dark:text-amber-300',
         badge: 'bg-amber-500/15 text-amber-800 dark:text-amber-300',
     },
@@ -601,7 +601,7 @@ export default function AdminLayout({
                             <button
                                 type="button"
                                 onClick={() => setShortcutsOpen(false)}
-                                className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                                className="rounded-lg p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                                 aria-label={t('shortcutsClose')}
                             >
                                 <X className="h-4 w-4" />
@@ -730,7 +730,7 @@ export default function AdminLayout({
                             <button
                                 type="button"
                                 onClick={() => setSearchOpen(true)}
-                                className="inline-flex h-8 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-500 transition hover:border-slate-300 hover:bg-white hover:text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                                className="inline-flex h-8 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-500 transition hover:border-slate-300 hover:bg-white hover:text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-slate-200"
                             >
                                 <Search className="h-3.5 w-3.5" />
                                 <span className="hidden sm:inline">{t('searchTrigger')}</span>
@@ -788,7 +788,7 @@ export default function AdminLayout({
                                             <button
                                                 type="button"
                                                 onClick={resetThemePrefs}
-                                                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
+                                                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                                             >
                                                 <RotateCcw className="h-3 w-3" /> {t('reset')}
                                             </button>

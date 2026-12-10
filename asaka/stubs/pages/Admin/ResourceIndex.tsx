@@ -421,9 +421,9 @@ const ROW_ACTION_CLASSES: Record<string, string> = {
 
 const BULK_ACTION_CLASSES: Record<string, string> = {
     emerald: 'bg-emerald-700 text-white hover:bg-emerald-800',
-    sky: 'bg-sky-600 text-white hover:bg-sky-500',
-    amber: 'bg-amber-600 text-white hover:bg-amber-500',
-    rose: 'bg-rose-600 text-white hover:bg-rose-500',
+    sky: 'bg-sky-700 text-white hover:bg-sky-800',
+    amber: 'bg-amber-700 text-white hover:bg-amber-800',
+    rose: 'bg-rose-600 text-white hover:bg-rose-700',
     default: 'bg-slate-700 text-white hover:bg-slate-600',
 };
 
@@ -2173,7 +2173,7 @@ export default function ResourceIndex({
                                                     setAllMatching(true);
                                                     setExceptIds([]);
                                                 }}
-                                                className="text-xs font-semibold text-cyan-700 underline underline-offset-2 hover:text-cyan-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600 dark:text-cyan-300 dark:hover:text-cyan-300"
+                                                className="text-xs font-semibold text-cyan-700 underline underline-offset-2 hover:text-cyan-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600 dark:text-cyan-300 dark:hover:text-cyan-200"
                                             >
                                                 {t('selectAllMatching', { count: meta.total })}
                                             </button>
@@ -2182,7 +2182,7 @@ export default function ResourceIndex({
                                             <button
                                                 type="button"
                                                 onClick={clearSelection}
-                                                className="text-xs font-semibold text-slate-700 underline underline-offset-2 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600 dark:text-slate-200"
+                                                className="text-xs font-semibold text-slate-700 underline underline-offset-2 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600 dark:text-slate-200 dark:hover:text-slate-200"
                                             >
                                                 {t('clearSelection')}
                                             </button>
@@ -3128,7 +3128,7 @@ export default function ResourceIndex({
                             <button
                                 aria-label={t('close')} type="button"
                                 onClick={() => setDrawerOpen(false)}
-                                className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                                className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                             >
                                 <X className="h-5 w-5" />
                             </button>
@@ -3475,7 +3475,7 @@ export default function ResourceIndex({
                             <button
                                 aria-label={t('close')} type="button"
                                 onClick={() => setImportOpen(false)}
-                                className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                                className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                             >
                                 <X className="h-5 w-5" />
                             </button>

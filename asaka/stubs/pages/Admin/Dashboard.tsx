@@ -311,7 +311,7 @@ export default function Dashboard({
                                                         <span className="w-4 font-mono text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                                                             {idx + 1}.
                                                         </span>
-                                                        <span className="truncate font-semibold text-slate-700 group-hover:text-cyan-800 dark:text-slate-200 dark:group-hover:text-cyan-400 dark:hover:text-cyan-300">
+                                                        <span className="truncate font-semibold text-slate-700 group-hover:text-cyan-800 dark:text-slate-200 dark:group-hover:text-cyan-400">
                                                             {cust.company_name}
                                                         </span>
                                                         <span className="shrink-0 text-[11px] text-slate-500 dark:text-slate-400">

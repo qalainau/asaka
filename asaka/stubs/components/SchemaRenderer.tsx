@@ -875,13 +875,13 @@ function SearchableSelect({
                     className={
                         selectedOption
                             ? 'truncate text-slate-900 dark:text-slate-100'
-                            : 'truncate text-slate-500 dark:text-slate-500'
+                            : 'truncate text-slate-500 dark:text-slate-400'
                     }
                 >
                     {selectedOption ? displayLabel(selectedOption) : placeholderText}
                 </span>
                 <ChevronDown
-                    className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${open ? 'rotate-180' : ''}`}
+                    className={`h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`}
                 />
             </button>
 
@@ -901,7 +901,7 @@ function SearchableSelect({
                     </div>
                     <ul role="listbox" className="max-h-56 overflow-y-auto p-1">
                         {filteredOptions.length === 0 ? (
-                            <li className="px-3 py-4 text-center text-xs text-slate-500 dark:text-slate-500">
+                            <li className="px-3 py-4 text-center text-xs text-slate-500 dark:text-slate-400">
                                 {t('noMatches')}
                             </li>
                         ) : (
@@ -1050,8 +1050,8 @@ function MultiSelectField({
                     onClick={(e) => { e.stopPropagation(); setOpen((prev) => !prev); }}
                     className="flex min-w-4 flex-1 items-center justify-between self-stretch rounded text-start focus-visible:ring-2 focus-visible:ring-cyan-500"
                 >
-                    {selected.length === 0 && <span id={`${id}-placeholder`} className="px-0.5 text-slate-500 dark:text-slate-500">{t('selectPlaceholder', { label: tLabel(field.label) })}</span>}
-                    <ChevronDown className={`ms-auto h-4 w-4 shrink-0 text-slate-500 transition-transform ${open ? 'rotate-180' : ''}`} />
+                    {selected.length === 0 && <span id={`${id}-placeholder`} className="px-0.5 text-slate-500 dark:text-slate-400">{t('selectPlaceholder', { label: tLabel(field.label) })}</span>}
+                    <ChevronDown className={`ms-auto h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
                 </button>
             </div>
 
@@ -1545,7 +1545,7 @@ function FileUploadField({
                 <p id={`${id}-drop`} className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                     {uploading ? t('uploading') : t('dropFiles')}
                 </p>
-                <p id={`${id}-drop-description`} className="text-[11px] text-slate-500 dark:text-slate-500">
+                <p id={`${id}-drop-description`} className="text-[11px] text-slate-500 dark:text-slate-400">
                     {field.accept ? t('uploadAccepted', { accept: field.accept }) : t('uploadDefaultTypes')}
                     {field.max_size_kb ? ` · ${t('uploadMax', { mb: Math.round(field.max_size_kb / 1024) })}` : ''}
                 </p>
@@ -1833,7 +1833,7 @@ function MarkdownEditorField({
                 <div
                     className="min-h-[140px] px-4 py-3 text-slate-700 dark:text-slate-200"
                     dangerouslySetInnerHTML={{
-                        __html: previewHtml || `<p class="text-xs text-slate-500">${escapeHtml(t('nothingToPreview'))}</p>`,
+                        __html: previewHtml || `<p class="text-xs text-slate-500 dark:text-slate-400">${escapeHtml(t('nothingToPreview'))}</p>`,
                     }}
                 />
             )}
@@ -1964,7 +1964,7 @@ function KeyValueField({
 
     return (
         <div id={id} role="group" aria-labelledby={labelId} className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900/50">
-            <div className="grid grid-cols-[1fr_1fr_auto] gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-900">
+            <div className="grid grid-cols-[1fr_1fr_auto] gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
                 <span>{field.key_label ? tLabel(field.key_label) : t('kvKeyPlaceholder')}</span>
                 <span>{field.value_label ? tLabel(field.value_label) : t('kvValuePlaceholder')}</span>
                 <span className="w-7" />
@@ -2072,7 +2072,7 @@ function CodeEditorField({
             <div className="flex font-mono text-xs" dir="ltr">
                 <div
                     aria-hidden="true"
-                    className="select-none border-e border-slate-800 bg-slate-900/60 px-2.5 py-2.5 text-end leading-5 text-slate-500"
+                    className="select-none border-e border-slate-800 bg-slate-900/60 px-2.5 py-2.5 text-end leading-5 text-slate-500 dark:text-slate-400"
                 >
                     {Array.from({ length: lines }, (_, i) => (
                         <div key={i}>{i + 1}</div>
@@ -2208,7 +2208,7 @@ function BuilderField({
                                             title={t('moveUp')}
                                             disabled={idx === 0}
                                             onClick={() => moveBlock(idx, -1)}
-                                            className="rounded-md p-1 text-slate-500 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-800 dark:text-slate-400"
+                                            className="rounded-md p-1 text-slate-500 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                                         >
                                             <ArrowUp className="h-3.5 w-3.5" />
                                         </button>
@@ -2217,7 +2217,7 @@ function BuilderField({
                                             title={t('moveDown')}
                                             disabled={idx === items.length - 1}
                                             onClick={() => moveBlock(idx, 1)}
-                                            className="rounded-md p-1 text-slate-500 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-800 dark:text-slate-400"
+                                            className="rounded-md p-1 text-slate-500 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                                         >
                                             <ArrowDown className="h-3.5 w-3.5" />
                                         </button>
@@ -2414,7 +2414,7 @@ function RepeaterField({
                                 <tr>
                                     <td
                                         colSpan={subFields.length + (hasPricingCalc ? 3 : 2)}
-                                        className="px-3 py-4 text-center text-xs text-slate-500 dark:text-slate-500"
+                                        className="px-3 py-4 text-center text-xs text-slate-500 dark:text-slate-400"
                                     >
                                         {t('repeaterEmpty')}
                                     </td>
@@ -2787,7 +2787,7 @@ function CreateOptionModal({
                     <button
                         aria-label={t('close')} type="button"
                         onClick={onClose}
-                        className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:text-slate-400"
+                        className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                     >
                         <X className="h-4 w-4" />
                     </button>

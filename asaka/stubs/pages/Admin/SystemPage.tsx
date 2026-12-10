@@ -44,8 +44,8 @@ type SystemView = {
 const UTC_MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 
 const TONE: Record<string, string> = {
-    emerald: 'bg-emerald-600 hover:bg-emerald-700',
-    sky: 'bg-sky-600 hover:bg-sky-700',
+    emerald: 'bg-emerald-700 hover:bg-emerald-800',
+    sky: 'bg-sky-700 hover:bg-sky-800',
     rose: 'bg-rose-600 hover:bg-rose-700',
     default: 'bg-cyan-700 hover:bg-cyan-800',
 };
@@ -154,7 +154,7 @@ export default function SystemPage({
                     {system.back && (
                         <Link
                             href={system.back}
-                            className="mb-2 inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400"
+                            className="mb-2 inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
                         >
                             <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" />
                             {t('sysBack')}
