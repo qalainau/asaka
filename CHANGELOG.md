@@ -2,6 +2,13 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.37.1] - 2026-12-11
+
+### Fixed
+
+- Colour contrast in the bundled admin UI and the published stubs now meets WCAG AA (4.5:1) in light and dark mode: secondary text, table headers, navigation group labels, footer links, the language and direction toggles, keyboard hints, badges, the white text on primary (cyan) buttons and on the sky, amber and emerald action buttons and avatar initials, which now use one shade darker (`cyan-700`, `sky-700`, `amber-700`, `emerald-700`), and hover colours in dark mode, which no longer turn text dark on a dark background. Muted text no longer relies on opacity. The look is otherwise unchanged. Stubs already copied into an app are not changed; the same class changes can be applied there.
+- MCP implementation version now reports `0.37.1`.
+
 ## [v0.37.0] - 2026-12-10
 
 ### Added
