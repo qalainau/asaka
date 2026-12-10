@@ -40,13 +40,13 @@ export type AsakaNotification = {
 const TONE_STYLES: Record<string, { border: string; iconBg: string; text: string }> = {
     success: {
         border: 'border-emerald-500/30',
-        iconBg: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
+        iconBg: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
         text: 'text-emerald-700 dark:text-emerald-300',
     },
     warning: {
         border: 'border-amber-500/30',
-        iconBg: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
-        text: 'text-amber-700 dark:text-amber-300',
+        iconBg: 'bg-amber-500/15 text-amber-700 dark:text-amber-400',
+        text: 'text-amber-800 dark:text-amber-300',
     },
     danger: {
         border: 'border-rose-500/30',
@@ -55,7 +55,7 @@ const TONE_STYLES: Record<string, { border: string; iconBg: string; text: string
     },
     info: {
         border: 'border-sky-500/30',
-        iconBg: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
+        iconBg: 'bg-sky-500/15 text-sky-700 dark:text-sky-400',
         text: 'text-sky-700 dark:text-sky-300',
     },
 };
@@ -153,7 +153,7 @@ export function ToastStack({
                         <button
                             aria-label={t('close')} type="button"
                             onClick={() => setItems((prev) => prev.filter((x) => x._key !== item._key))}
-                            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                            className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:text-slate-400"
                         >
                             <X className="h-3.5 w-3.5" />
                         </button>
@@ -317,7 +317,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
             >
                 <Bell className="h-4 w-4" />
                 {unread > 0 && (
-                    <span className="absolute -end-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
+                    <span className="absolute -end-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white">
                         {unread > 99 ? '99+' : unread}
                     </span>
                 )}
@@ -337,7 +337,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                         >
                         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
                             <div className="flex items-center gap-2">
-                                <Bell className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+                                <Bell className="h-4 w-4 text-cyan-700 dark:text-cyan-400" />
                                 <h3 id={dialogTitleId} className="text-sm font-semibold text-slate-900 dark:text-white">
                                     {t('bellTitle')}
                                 </h3>
@@ -352,7 +352,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                     <button
                                         type="button"
                                         onClick={markAllRead}
-                                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-cyan-600 hover:bg-cyan-50 dark:text-cyan-400 dark:hover:bg-slate-800"
+                                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-cyan-700 hover:bg-cyan-50 dark:text-cyan-400 dark:hover:bg-slate-800"
                                     >
                                         <CheckCheck className="h-3.5 w-3.5" />
                                         {t('bellMarkAllRead')}
@@ -362,7 +362,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                     type="button"
                                     onClick={() => setOpen(false)}
                                     aria-label={t('bellClose')}
-                                    className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                                    className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:text-slate-400"
                                 >
                                     <X className="h-4 w-4" />
                                 </button>
@@ -371,7 +371,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
 
                         <div className="flex-1 overflow-y-auto p-4">
                             {loading && items.length === 0 ? (
-                                <p className="py-10 text-center text-xs text-slate-400">{t('bellLoading')}</p>
+                                <p className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">{t('bellLoading')}</p>
                             ) : items.length === 0 ? (
                                 <div className="py-12 text-center">
                                     <Bell className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-700" />
@@ -403,7 +403,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                                                 {tLabel(n.title)}
                                                             </p>
                                                             <span
-                                                                className="shrink-0 text-[11px] text-slate-400"
+                                                                className="shrink-0 text-[11px] text-slate-500 dark:text-slate-400"
                                                                 title={n.created_at ? fmt.dateTime(n.created_at) : undefined}
                                                             >
                                                                 {n.created_at ? fmt.relative(n.created_at) : ''}
@@ -434,7 +434,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => markRead(n.id!)}
-                                                                    className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-600 hover:underline dark:text-cyan-400"
+                                                                    className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-700 hover:underline dark:text-cyan-400"
                                                                 >
                                                                     <Check className="h-3 w-3" />
                                                                     {t('bellMarkRead')}
@@ -444,7 +444,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => removeItem(n.id!)}
-                                                                    className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-rose-500"
+                                                                    className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-rose-500 dark:text-slate-400"
                                                                 >
                                                                     <Trash2 className="h-3 w-3" />
                                                                     {t('bellDelete')}
@@ -511,7 +511,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                         onClick={() =>
                                             setLiveToasts((prev) => prev.filter((x) => x._key !== item._key))
                                         }
-                                        className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                                        className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:text-slate-400"
                                     >
                                         <X className="h-3.5 w-3.5" />
                                     </button>

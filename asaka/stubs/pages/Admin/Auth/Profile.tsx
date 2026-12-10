@@ -32,7 +32,7 @@ export default function Profile({ panel, nav, user, flash, notifications }: {
                         aria-invalid={!!errors[field.name]} aria-describedby={errors[field.name] ? `profile-error-${field.name}` : undefined} />
                     {errors[field.name] && <p id={`profile-error-${field.name}`} role="alert" className="mt-1 text-xs text-rose-600">{errors[field.name]}</p>}
                 </div>)}
-                <div className="flex justify-end pt-2"><button type="submit" disabled={loading} className="inline-flex items-center gap-2 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-700 disabled:opacity-50">
+                <div className="flex justify-end pt-2"><button type="submit" disabled={loading} className="inline-flex items-center gap-2 rounded-lg bg-cyan-700 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-800 disabled:opacity-50">
                     {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{t('saveProfile')}
                 </button></div>
             </form>

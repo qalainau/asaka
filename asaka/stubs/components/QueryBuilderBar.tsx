@@ -135,7 +135,7 @@ export function QueryBuilderTrigger({ label, value, open, onToggle }: QueryBuild
             <ListFilter className="h-3.5 w-3.5" />
             <span>{label ? tLabel(label) : t('queryBuilder')}</span>
             {activeCount > 0 && (
-                <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-cyan-600 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">
+                <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-cyan-700 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">
                     {activeCount}
                 </span>
             )}
@@ -267,7 +267,7 @@ export default function QueryBuilderBar({
                                 onClick={() => setCombinator('and')}
                                 className={`rounded-md px-2.5 py-1 transition ${
                                     combinator === 'and'
-                                        ? 'bg-cyan-600 text-white shadow-xs'
+                                        ? 'bg-cyan-700 text-white shadow-xs'
                                         : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                                 }`}
                             >
@@ -278,7 +278,7 @@ export default function QueryBuilderBar({
                                 onClick={() => setCombinator('or')}
                                 className={`rounded-md px-2.5 py-1 transition ${
                                     combinator === 'or'
-                                        ? 'bg-cyan-600 text-white shadow-xs'
+                                        ? 'bg-cyan-700 text-white shadow-xs'
                                         : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                                 }`}
                             >
@@ -292,7 +292,7 @@ export default function QueryBuilderBar({
                             type="button"
                             onClick={onClose}
                             aria-label={t('qbClose')}
-                            className="rounded-md p-1 text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                            className="rounded-md p-1 text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200 dark:text-slate-400"
                         >
                             <X className="h-4 w-4" />
                         </button>
@@ -317,7 +317,7 @@ export default function QueryBuilderBar({
                                     key={`${idx}-${rule.field}`}
                                     className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white p-2 shadow-2xs dark:border-slate-700/80 dark:bg-slate-900/80"
                                 >
-                                    <span className="w-12 shrink-0 text-center font-mono text-[10px] font-bold tracking-wider text-slate-400 uppercase dark:text-slate-500">
+                                    <span className="w-12 shrink-0 text-center font-mono text-[10px] font-bold tracking-wider text-slate-500 uppercase dark:text-slate-500">
                                         {idx === 0 ? t('qbWhere') : t(combinator === 'or' ? 'qbOr' : 'qbAnd')}
                                     </span>
 
@@ -403,7 +403,7 @@ export default function QueryBuilderBar({
                                         onClick={() => handleRemoveRule(idx)}
                                         aria-label={t('qbRemoveRule')}
                                         title={t('qbRemoveRule')}
-                                        className="ms-auto inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                                        className="ms-auto inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400 dark:text-slate-400"
                                     >
                                         <X className="h-3.5 w-3.5" />
                                     </button>
@@ -436,7 +436,7 @@ export default function QueryBuilderBar({
                         <button
                             type="button"
                             onClick={handleApply}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-cyan-500"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-700 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-cyan-800"
                         >
                             <Check className="h-3.5 w-3.5" />
                             {t('apply')}

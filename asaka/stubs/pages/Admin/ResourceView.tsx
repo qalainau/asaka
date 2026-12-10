@@ -142,7 +142,7 @@ export default function ResourceView({
                         {record_meta?.can_update !== false && (
                             <Link
                                 href={`${panel.prefix}/${resource.slug}/${id}/edit`}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-cyan-700"
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-cyan-800"
                             >
                                 <Pencil className="h-3.5 w-3.5" />
                                 {t('edit')}
@@ -177,7 +177,7 @@ export default function ResourceView({
                                         onClick={() => setActiveRelIdx(idx)}
                                         className={`focus-visible:ring-2 focus-visible:ring-cyan-500 border-b-2 px-3 py-2 text-xs font-semibold ${
                                             idx === activeRelIdx
-                                                ? 'border-cyan-500 text-cyan-600 dark:text-cyan-400'
+                                                ? 'border-cyan-500 text-cyan-700 dark:text-cyan-400'
                                                 : 'border-transparent text-slate-500 hover:text-slate-800'
                                         }`}
                                     >

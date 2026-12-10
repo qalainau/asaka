@@ -659,7 +659,7 @@ function Chat({
                 className={`rounded-xl border p-3 ${stale ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200' : item.ok || cancelled ? neutral : danger}`}
             >
                 {item.ok ? (
-                    <Check className="mb-1 h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                    <Check className="mb-1 h-4 w-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
                 ) : (
                     !cancelled && <p className="font-semibold">{t(stale ? 'asaka.assistant.stale' : 'asaka.assistant.couldNotRun')}</p>
                 )}
@@ -691,7 +691,7 @@ function Chat({
         if (d.kind === 'result')
             return (
                 <div key={key} className={`flex gap-2 rounded-xl border p-3 ${d.ok ? neutral : danger}`}>
-                    {d.ok && <Check className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />}
+                    {d.ok && <Check className="h-5 w-5 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />}
                     <p className="whitespace-pre-wrap">{d.message}</p>
                 </div>
             );
@@ -927,7 +927,7 @@ function Chat({
                 aria-expanded={open}
                 aria-controls={`${inputID}-dialog`}
                 onClick={() => setOpen((value) => !value)}
-                className="fixed end-5 bottom-5 z-40 flex h-[60px] w-[60px] items-center justify-center rounded-full bg-emerald-600 text-white shadow-lg hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
+                className="fixed end-5 bottom-5 z-40 flex h-[60px] w-[60px] items-center justify-center rounded-full bg-emerald-700 text-white shadow-lg hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
             >
                 <Sparkle />
             </button>

@@ -20,7 +20,7 @@ export default function Tenant({ panel }: { panel: PanelMeta }) {
     const canCreate = !!panel.tenancy?.can_create;
     return <AccountForm panel={panel} title={canCreate ? 'createWorkspace' : 'noWorkspace'} description={canCreate ? 'createWorkspaceHelp' : 'waitForInvitation'}
         endpoint="/tenant/create" submitLabel="create" hideSubmit={!canCreate} fields={canCreate ? [{ name: 'name', label: 'workspaceName', autoComplete: 'organization' }] : []}>
-        {panel.logout_url && <button type="button" onClick={() => { void logout(); }} className="mt-5 w-full text-center text-sm text-cyan-600 hover:underline">{t('signOut')}</button>}
+        {panel.logout_url && <button type="button" onClick={() => { void logout(); }} className="mt-5 w-full text-center text-sm text-cyan-700 hover:underline dark:text-cyan-400">{t('signOut')}</button>}
         {error && <p role="alert" className="mt-2 text-sm text-rose-600">{error}</p>}
     </AccountForm>;
 }

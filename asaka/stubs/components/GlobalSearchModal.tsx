@@ -174,7 +174,7 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                 <h2 id={titleId} className="sr-only">{t('globalSearch')}</h2>
                 {/* Search Input Row */}
                 <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-3.5 dark:border-slate-800">
-                    <Search className="h-4 w-4 shrink-0 text-slate-400" />
+                    <Search className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" />
                     <input
                         ref={inputRef}
                         role="combobox" aria-expanded={listboxShown} aria-autocomplete="list"
@@ -198,7 +198,7 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                             type="button"
                             aria-label={t('clear')}
                             onClick={() => setQuery('')}
-                            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                            className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 dark:text-slate-400"
                         >
                             <X className="h-4 w-4" />
                         </button>
@@ -215,16 +215,16 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                 {/* Results Body */}
                 <div className="flex-1 overflow-y-auto p-2">
                     {query.trim() === '' ? (
-                        <div className="px-4 py-10 text-center text-xs text-slate-400">{t('searchHint')}</div>
+                        <div className="px-4 py-10 text-center text-xs text-slate-500 dark:text-slate-400">{t('searchHint')}</div>
                     ) : loading && groups.length === 0 ? (
-                        <div className="px-4 py-10 text-center text-xs text-slate-400">{t('searchSearching')}</div>
+                        <div className="px-4 py-10 text-center text-xs text-slate-500 dark:text-slate-400">{t('searchSearching')}</div>
                     ) : groups.length === 0 ? (
-                        <div className="px-4 py-10 text-center text-xs text-slate-400">{t('searchEmpty')}</div>
+                        <div className="px-4 py-10 text-center text-xs text-slate-500 dark:text-slate-400">{t('searchEmpty')}</div>
                     ) : (
                         <div id={resultsId} role="listbox" aria-label={t('globalSearch')} className="space-y-3 p-1">
                             {groups.map((group) => (
                                 <div key={group.slug} role="group" aria-labelledby={`${resultsId}-${group.slug}-label`}>
-                                    <div id={`${resultsId}-${group.slug}-label`} className="mb-1 flex items-center justify-between px-2.5 py-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+                                    <div id={`${resultsId}-${group.slug}-label`} className="mb-1 flex items-center justify-between px-2.5 py-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
                                         <span className="inline-flex items-center gap-1.5">
                                             <GroupIcon name={group.icon} />
                                             {tLabel(group.label)}
@@ -260,7 +260,7 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                                                     </div>
                                                     <CornerDownLeft
                                                         className={`h-3.5 w-3.5 shrink-0 ${
-                                                            isSelected ? 'text-cyan-600 dark:text-cyan-300' : 'opacity-25'
+                                                            isSelected ? 'text-cyan-700 dark:text-cyan-300' : 'opacity-25'
                                                         }`}
                                                     />
                                                 </button>

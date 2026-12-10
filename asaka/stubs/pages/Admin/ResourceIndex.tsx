@@ -394,7 +394,7 @@ function BulkResultBanner({
 
 const BADGE_CLASSES: Record<string, string> = {
     emerald: 'bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300',
-    amber: 'bg-amber-500/15 text-amber-700 ring-1 ring-amber-500/30 dark:text-amber-300',
+    amber: 'bg-amber-500/15 text-amber-800 ring-1 ring-amber-500/30 dark:text-amber-300',
     sky: 'bg-sky-500/15 text-sky-700 ring-1 ring-sky-500/30 dark:text-sky-300',
     indigo: 'bg-indigo-500/15 text-indigo-700 ring-1 ring-indigo-500/30 dark:text-indigo-300',
     rose: 'bg-rose-500/15 text-rose-700 ring-1 ring-rose-500/30 dark:text-rose-300',
@@ -402,9 +402,9 @@ const BADGE_CLASSES: Record<string, string> = {
 };
 
 const STAT_ACCENT: Record<string, string> = {
-    emerald: 'text-emerald-600 dark:text-emerald-400',
-    amber: 'text-amber-600 dark:text-amber-400',
-    sky: 'text-sky-600 dark:text-sky-400',
+    emerald: 'text-emerald-700 dark:text-emerald-400',
+    amber: 'text-amber-700 dark:text-amber-400',
+    sky: 'text-sky-700 dark:text-sky-400',
     rose: 'text-rose-600 dark:text-rose-400',
     default: 'text-slate-900 dark:text-white',
 };
@@ -413,14 +413,14 @@ const ROW_ACTION_CLASSES: Record<string, string> = {
     emerald:
         'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60',
     sky: 'border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60',
-    amber: 'border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-900/60',
+    amber: 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-900/60',
     rose: 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300 dark:hover:bg-rose-900/60',
     default:
         'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700',
 };
 
 const BULK_ACTION_CLASSES: Record<string, string> = {
-    emerald: 'bg-emerald-600 text-white hover:bg-emerald-500',
+    emerald: 'bg-emerald-700 text-white hover:bg-emerald-800',
     sky: 'bg-sky-600 text-white hover:bg-sky-500',
     amber: 'bg-amber-600 text-white hover:bg-amber-500',
     rose: 'bg-rose-600 text-white hover:bg-rose-500',
@@ -1442,7 +1442,7 @@ export default function ResourceIndex({
                 {schema.has_view_page && (
                     <Link
                         href={`${baseUrl}/${id}`}
-                        className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
+                        className="rounded-md p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-cyan-800 dark:hover:bg-slate-800 dark:hover:text-cyan-300"
                         title={t('view')}
                     >
                         <Eye className="h-4 w-4" />
@@ -1452,7 +1452,7 @@ export default function ResourceIndex({
                     href={`${baseUrl}/${id}/pdf`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
+                    className="rounded-md p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-cyan-800 dark:hover:bg-slate-800 dark:hover:text-cyan-300"
                     title={t('recordPdf')}
                 >
                     <FileText className="h-4 w-4" />
@@ -1533,7 +1533,7 @@ export default function ResourceIndex({
                     <button
                         type="button"
                         onClick={() => router.post(`${baseUrl}/_api/restore/${id}`)}
-                        className="rounded-md p-1 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950"
+                        className="rounded-md p-1 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950 dark:text-emerald-400"
                         title={t('restore')}
                     >
                         <RotateCcw className="h-4 w-4" />
@@ -1544,7 +1544,7 @@ export default function ResourceIndex({
                     (schema.page_mode === 'page' ? (
                         <Link
                             href={`${baseUrl}/${id}/edit`}
-                            className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
+                            className="rounded-md p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-cyan-800 dark:hover:bg-slate-800 dark:hover:text-cyan-300"
                             title={t('edit')}
                         >
                             <Pencil className="h-4 w-4" />
@@ -1553,7 +1553,7 @@ export default function ResourceIndex({
                         <button
                             type="button"
                             onClick={() => openEdit(row)}
-                            className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-cyan-600 dark:hover:bg-slate-800"
+                            className="rounded-md p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-cyan-800 dark:hover:bg-slate-800 dark:hover:text-cyan-300"
                             title={t('edit')}
                         >
                             <Pencil className="h-4 w-4" />
@@ -1568,7 +1568,7 @@ export default function ResourceIndex({
                                     ? router.delete(`${baseUrl}/_api/force-delete/${id}`)
                                     : handleDelete(id)
                             }
-                            className="rounded-md p-1 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950"
+                            className="rounded-md p-1 text-slate-500 dark:text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950"
                             title={
                                 schema.soft_deletes && Boolean(row.deleted_at) ? t('forceDelete') : t('delete')
                             }
@@ -1617,7 +1617,7 @@ export default function ResourceIndex({
                     }`}
                 />
             ) : (
-                <span className="text-slate-400">—</span>
+                <span className="text-slate-500 dark:text-slate-400">—</span>
             );
         }
         if (col.type === 'color') {
@@ -1628,7 +1628,7 @@ export default function ResourceIndex({
                     {hex}
                 </span>
             ) : (
-                <span className="text-slate-400">—</span>
+                <span className="text-slate-500 dark:text-slate-400">—</span>
             );
         }
         if (col.type === 'money') {
@@ -1695,7 +1695,7 @@ export default function ResourceIndex({
                 >
                     <Icon className="h-3.5 w-3.5" />
                     <span>{tLabel(label)}</span>
-                    <ChevronDown className="h-3 w-3 text-slate-400" />
+                    <ChevronDown className="h-3 w-3 text-slate-500 dark:text-slate-400" />
                 </button>
                 {isOpen && (
                     <div
@@ -1827,7 +1827,7 @@ export default function ResourceIndex({
                             (schema.page_mode === 'page' ? (
                                 <Link
                                     href={`${baseUrl}/create`}
-                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-cyan-600 px-3 text-xs font-semibold text-white shadow-xs transition hover:bg-cyan-500"
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-cyan-700 px-3 text-xs font-semibold text-white shadow-xs transition hover:bg-cyan-800"
                                 >
                                     <Plus className="h-3.5 w-3.5" />
                                     {t('newRecord', { label: tLabel(schema.singular_label) })}
@@ -1836,7 +1836,7 @@ export default function ResourceIndex({
                                 <button
                                     type="button"
                                     onClick={openCreate}
-                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-cyan-600 px-3 text-xs font-semibold text-white shadow-xs transition hover:bg-cyan-500"
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-cyan-700 px-3 text-xs font-semibold text-white shadow-xs transition hover:bg-cyan-800"
                                 >
                                     <Plus className="h-3.5 w-3.5" />
                                     {t('newRecord', { label: tLabel(schema.singular_label) })}
@@ -1910,7 +1910,7 @@ export default function ResourceIndex({
                                             onClick={() => visitWithParams({ tab: tab.key, page: 1 })}
                                             className={`focus-visible:ring-2 focus-visible:ring-cyan-500 inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                                                 isActive
-                                                    ? 'bg-cyan-600 text-white shadow-xs'
+                                                    ? 'bg-cyan-700 text-white shadow-xs'
                                                     : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800'
                                             }`}
                                         >
@@ -1918,8 +1918,8 @@ export default function ResourceIndex({
                                             <span
                                                 className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
                                                     isActive
-                                                        ? 'bg-white/20 text-white'
-                                                        : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                                                        ? 'bg-white/5 text-white'
+                                                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
                                                 }`}
                                             >
                                                 {tab.count}
@@ -1961,7 +1961,7 @@ export default function ResourceIndex({
                         {toast && (
                             <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300">
                                 <span className="flex items-center gap-2">
-                                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                                    <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
                                     {toast}
                                 </span>
                                 <button aria-label={t('close')} type="button" onClick={() => setToast(null)}>
@@ -1978,7 +1978,7 @@ export default function ResourceIndex({
                                         key={st.label}
                                         className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
                                     >
-                                        <div className="text-xs font-semibold text-slate-500">{tLabel(st.label)}</div>
+                                        <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">{tLabel(st.label)}</div>
                                         <div
                                             className={`mt-2 text-2xl font-extrabold tracking-tight ${
                                                 STAT_ACCENT[st.tone ?? 'default'] ?? STAT_ACCENT.default
@@ -1987,7 +1987,7 @@ export default function ResourceIndex({
                                             {st.value}
                                         </div>
                                         {st.description && (
-                                            <div className="mt-1 text-xs text-slate-400">{tLabel(st.description)}</div>
+                                            <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">{tLabel(st.description)}</div>
                                         )}
                                     </div>
                                 ))}
@@ -2000,7 +2000,7 @@ export default function ResourceIndex({
                             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
                                 <div className="flex flex-wrap items-center gap-2.5">
                                     <form onSubmit={handleSearchSubmit} className="relative">
-                                        <Search className="pointer-events-none absolute top-2.5 start-3 h-4 w-4 text-slate-400" />
+                                        <Search className="pointer-events-none absolute top-2.5 start-3 h-4 w-4 text-slate-500 dark:text-slate-400" />
                                         <input
                                             type="text"
                                             value={searchText}
@@ -2073,12 +2073,12 @@ export default function ResourceIndex({
                                                 aria-expanded={columnsMenuOpen}
                                                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                                             >
-                                                <Columns3 className="h-3.5 w-3.5 text-slate-400" />
+                                                <Columns3 className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
                                                 <span>{t('columns')}</span>
                                             </button>
                                             {columnsMenuOpen && (
                                                 <div ref={columnsFocusRef} className="absolute start-0 z-30 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-                                                    <div className="mb-1 px-2 py-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+                                                    <div className="mb-1 px-2 py-1 text-[11px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
                                                         {t('toggleColumns')}
                                                     </div>
                                                     <div className="space-y-0.5">
@@ -2098,7 +2098,7 @@ export default function ResourceIndex({
                                                                                 [col.name]: !e.target.checked,
                                                                             }))
                                                                         }
-                                                                        className="h-3.5 w-3.5 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
+                                                                        className="h-3.5 w-3.5 rounded border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:text-cyan-400"
                                                                     />
                                                                     <span className="truncate">{tLabel(col.label)}</span>
                                                                 </label>
@@ -2118,7 +2118,7 @@ export default function ResourceIndex({
                                             aria-label={t('tableView')}
                                             className={`inline-flex items-center justify-center rounded-md p-1.5 transition ${
                                                 layout === 'table'
-                                                    ? 'bg-cyan-600 text-white shadow-xs'
+                                                    ? 'bg-cyan-700 text-white shadow-xs'
                                                     : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                                             }`}
                                         >
@@ -2131,7 +2131,7 @@ export default function ResourceIndex({
                                             aria-label={t('gridView')}
                                             className={`inline-flex items-center justify-center rounded-md p-1.5 transition ${
                                                 layout === 'grid'
-                                                    ? 'bg-cyan-600 text-white shadow-xs'
+                                                    ? 'bg-cyan-700 text-white shadow-xs'
                                                     : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                                             }`}
                                         >
@@ -2147,7 +2147,7 @@ export default function ResourceIndex({
                                                 onClick={() => visitWithParams({ per_page: n, page: 1 })}
                                                 className={`rounded-md px-2.5 py-1 transition ${
                                                     meta.per_page === n
-                                                        ? 'bg-cyan-600 text-white shadow-xs'
+                                                        ? 'bg-cyan-700 text-white shadow-xs'
                                                         : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
                                                 }`}
                                             >
@@ -2173,7 +2173,7 @@ export default function ResourceIndex({
                                                     setAllMatching(true);
                                                     setExceptIds([]);
                                                 }}
-                                                className="text-xs font-semibold text-cyan-700 underline underline-offset-2 hover:text-cyan-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600 dark:text-cyan-300"
+                                                className="text-xs font-semibold text-cyan-700 underline underline-offset-2 hover:text-cyan-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600 dark:text-cyan-300 dark:hover:text-cyan-300"
                                             >
                                                 {t('selectAllMatching', { count: meta.total })}
                                             </button>
@@ -2236,7 +2236,7 @@ export default function ResourceIndex({
                                                         }
                                                         className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                                     />
-                                                    <span className="text-slate-400">–</span>
+                                                    <span className="text-slate-500 dark:text-slate-400">–</span>
                                                     <input
                                                         type="date"
                                                         aria-label={`${tLabel(f.label)} ${t('to')}`}
@@ -2264,7 +2264,7 @@ export default function ResourceIndex({
                                                     }
                                                     className="w-24 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                                 />
-                                                <span className="text-slate-400">–</span>
+                                                <span className="text-slate-500 dark:text-slate-400">–</span>
                                                 <input
                                                     type="number"
                                                     placeholder={t('max')}
@@ -2307,7 +2307,7 @@ export default function ResourceIndex({
                             {/* Table / Grid */}
                             {layout === 'grid' ? (
                                 rows.length === 0 ? (
-                                    <div className="px-4 py-12 text-center text-sm text-slate-400">
+                                    <div className="px-4 py-12 text-center text-sm text-slate-500 dark:text-slate-400">
                                         {t('noMatchingRecords')}
                                     </div>
                                 ) : (
@@ -2329,7 +2329,7 @@ export default function ResourceIndex({
                                                             <div className="min-w-0 flex-1">
                                                                 {primaryCol && (
                                                                     <>
-                                                                        <div className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+                                                                        <div className="text-[11px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
                                                                             {tLabel(primaryCol.label)}
                                                                         </div>
                                                                         <div className="mt-0.5 truncate text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -2350,7 +2350,7 @@ export default function ResourceIndex({
                                                                         aria-label={t('selectRow', { id })}
                                                                         checked={checked}
                                                                         onChange={(e) => toggleRow(id, e.target.checked)}
-                                                                        className="h-4 w-4 rounded border-slate-300 text-cyan-600"
+                                                                        className="h-4 w-4 rounded border-slate-300 text-cyan-700 dark:text-cyan-400"
                                                                     />
                                                                 </div>
                                                             )}
@@ -2388,7 +2388,7 @@ export default function ResourceIndex({
                             <div className="overflow-x-auto">
                                 <table className="w-full border-collapse text-start text-sm [&_th]:px-2 min-[1400px]:[&_th]:px-3">
                                     <thead>
-                                        <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-800/50">
+                                        <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase dark:border-slate-800 dark:bg-slate-800/50">
                                             {canReorder && <th className="w-8 px-2 py-3" />}
                                             {hasCheckboxes && (
                                                 <th className="w-10 px-4 py-3">
@@ -2405,7 +2405,7 @@ export default function ResourceIndex({
                                                                 clearSelection();
                                                             }
                                                         }}
-                                                        className="h-4 w-4 rounded border-slate-300 text-cyan-600"
+                                                        className="h-4 w-4 rounded border-slate-300 text-cyan-700 dark:text-cyan-400"
                                                     />
                                                 </th>
                                             )}
@@ -2423,9 +2423,9 @@ export default function ResourceIndex({
                                                             {tLabel(col.label)}
                                                             {query.sort === col.name ? (
                                                                 query.dir === 'asc' ? (
-                                                                    <ArrowUp className="h-3.5 w-3.5 text-cyan-600" />
+                                                                    <ArrowUp className="h-3.5 w-3.5 text-cyan-700 dark:text-cyan-400" />
                                                                 ) : (
-                                                                    <ArrowDown className="h-3.5 w-3.5 text-cyan-600" />
+                                                                    <ArrowDown className="h-3.5 w-3.5 text-cyan-700 dark:text-cyan-400" />
                                                                 )
                                                             ) : (
                                                                 <ArrowUpDown className="h-3.5 w-3.5 opacity-40" />
@@ -2446,7 +2446,7 @@ export default function ResourceIndex({
                                             <tr>
                                                 <td
                                                     colSpan={totalColSpan}
-                                                    className="px-4 py-12 text-center text-slate-400"
+                                                    className="px-4 py-12 text-center text-slate-500 dark:text-slate-400"
                                                 >
                                                     {t('noMatchingRecords')}
                                                 </td>
@@ -2509,7 +2509,7 @@ export default function ResourceIndex({
                                                     >
                                                         {canReorder && (
                                                             <td
-                                                                className="w-8 cursor-grab px-2 py-3 text-slate-400 hover:text-slate-600 active:cursor-grabbing dark:hover:text-slate-200"
+                                                                className="w-8 cursor-grab px-2 py-3 text-slate-500 dark:text-slate-400 hover:text-slate-600 active:cursor-grabbing dark:hover:text-slate-200"
                                                                 onClick={(e) => e.stopPropagation()}
                                                                 title={t('dragToReorder')}
                                                             >
@@ -2526,7 +2526,7 @@ export default function ResourceIndex({
                                                                     aria-label={t('selectRow', { id })}
                                                                     checked={checked}
                                                                     onChange={(e) => toggleRow(id, e.target.checked)}
-                                                                    className="h-4 w-4 rounded border-slate-300 text-cyan-600"
+                                                                    className="h-4 w-4 rounded border-slate-300 text-cyan-700 dark:text-cyan-400"
                                                                 />
                                                             </td>
                                                         )}
@@ -2608,7 +2608,7 @@ export default function ResourceIndex({
                                                                                 }`}
                                                                             />
                                                                         ) : (
-                                                                            <span className="text-xs text-slate-400">—</span>
+                                                                            <span className="text-xs text-slate-500 dark:text-slate-400">—</span>
                                                                         )}
                                                                     </td>
                                                                 );
@@ -2626,7 +2626,7 @@ export default function ResourceIndex({
                                                                                 {hex}
                                                                             </span>
                                                                         ) : (
-                                                                            <span className="text-xs text-slate-400">—</span>
+                                                                            <span className="text-xs text-slate-500 dark:text-slate-400">—</span>
                                                                         )}
                                                                     </td>
                                                                 );
@@ -2669,7 +2669,7 @@ export default function ResourceIndex({
                                                                                     await showInlineConflict(resp, id, col.name, val);
                                                                                 }
                                                                             }}
-                                                                            className="h-4 w-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
+                                                                            className="h-4 w-4 rounded border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:text-cyan-400"
                                                                         />
                                                                     </td>
                                                                 );
@@ -2886,9 +2886,9 @@ export default function ResourceIndex({
                                                                         className="flex w-full items-center gap-2 text-start focus-visible:ring-2 focus-visible:ring-cyan-500"
                                                                     >
                                                                         {isCollapsed ? (
-                                                                            <ChevronRight className="h-3.5 w-3.5 text-slate-400 rtl:rotate-180" />
+                                                                            <ChevronRight className="h-3.5 w-3.5 text-slate-500 rtl:rotate-180 dark:text-slate-400" />
                                                                         ) : (
-                                                                            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                                                                            <ChevronDown className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
                                                                         )}
                                                                         <span>{grp.label}</span>
                                                                         <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
@@ -2969,7 +2969,7 @@ export default function ResourceIndex({
                                                                     col.align === 'right' ? 'text-end' : ''
                                                                 }`}
                                                             >
-                                                                <span className="me-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                                                                <span className="me-1.5 text-[10px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
                                                                     {col.summarize === 'avg'
                                                                         ? t('summaryAvg')
                                                                         : t('summaryTotal')}
@@ -3003,7 +3003,7 @@ export default function ResourceIndex({
                             )}
 
                             {/* Pagination */}
-                            <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slate-500 dark:border-slate-800">
+                            <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slate-500 dark:text-slate-400 dark:border-slate-800">
                                 <div>
                                     {meta.pagination_mode === 'cursor'
                                         ? t('showingCursorPagination', {
@@ -3087,12 +3087,12 @@ export default function ResourceIndex({
                                                     ? `${meta.query_ms.toFixed(2)} ms`
                                                     : ''}
                                             </span>
-                                            <span className="text-slate-400">
+                                            <span className="text-slate-500 dark:text-slate-400">
                                                 {meta.ran_count_query === false
                                                     ? t('sqlNoCount')
                                                     : t('sqlWithCount')}
                                             </span>
-                                            <span className="text-cyan-600 dark:text-cyan-400">
+                                            <span className="text-cyan-700 dark:text-cyan-400">
                                                 {sqlOpen ? t('hide') : t('inspect')}
                                             </span>
                                         </button>
@@ -3128,7 +3128,7 @@ export default function ResourceIndex({
                             <button
                                 aria-label={t('close')} type="button"
                                 onClick={() => setDrawerOpen(false)}
-                                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                                className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
                             >
                                 <X className="h-5 w-5" />
                             </button>
@@ -3315,7 +3315,7 @@ export default function ResourceIndex({
                                     <button
                                         type="submit"
                                         disabled={submitting}
-                                        className="rounded-lg bg-cyan-600 px-5 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
+                                        className="rounded-lg bg-cyan-700 px-5 py-2 text-sm font-semibold text-white hover:bg-cyan-800 disabled:opacity-50"
                                     >
                                         {submitting ? t('saving') : t('saveChanges')}
                                     </button>
@@ -3349,7 +3349,7 @@ export default function ResourceIndex({
                                         <div className="flex-1 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
                                             <table className="w-full border-collapse text-start text-xs">
                                                 <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800/90">
-                                                    <tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-500 uppercase dark:border-slate-800">
+                                                    <tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase dark:border-slate-800">
                                                         {rel.columns.map((c) => (
                                                             <th
                                                                 key={c.name}
@@ -3365,7 +3365,7 @@ export default function ResourceIndex({
                                                         <tr>
                                                             <td
                                                                 colSpan={rel.columns.length}
-                                                                className="px-3 py-10 text-center text-slate-400"
+                                                                className="px-3 py-10 text-center text-slate-500 dark:text-slate-400"
                                                             >
                                                                 {t('loading')}
                                                             </td>
@@ -3374,7 +3374,7 @@ export default function ResourceIndex({
                                                         <tr>
                                                             <td
                                                                 colSpan={rel.columns.length}
-                                                                className="px-3 py-10 text-center text-slate-400"
+                                                                className="px-3 py-10 text-center text-slate-500 dark:text-slate-400"
                                                             >
                                                                 {t('noRelatedRecords')}
                                                             </td>
@@ -3475,7 +3475,7 @@ export default function ResourceIndex({
                             <button
                                 aria-label={t('close')} type="button"
                                 onClick={() => setImportOpen(false)}
-                                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                                className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
                             >
                                 <X className="h-5 w-5" />
                             </button>
@@ -3501,7 +3501,7 @@ export default function ResourceIndex({
                                             initImportHeadersFromCsv(importText);
                                         }
                                     }}
-                                    className="block w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-700 file:me-3 file:rounded-md file:border-0 file:bg-cyan-600 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white hover:file:bg-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                    className="block w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-700 file:me-3 file:rounded-md file:border-0 file:bg-cyan-700 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white hover:file:bg-cyan-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                                 />
                             </div>
 
@@ -3550,7 +3550,7 @@ export default function ResourceIndex({
                                                 >
                                                     {header}
                                                 </div>
-                                                <div className="col-span-1 text-center text-slate-400 dark:text-slate-500">
+                                                <div className="col-span-1 text-center text-slate-500 dark:text-slate-400">
                                                     →
                                                 </div>
                                                 <div className="col-span-6">
@@ -3629,7 +3629,7 @@ export default function ResourceIndex({
                                     disabled={
                                         importing || importingAsync || (!importFile && !importText.trim())
                                     }
-                                    className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-5 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-700 px-5 py-2 text-sm font-semibold text-white hover:bg-cyan-800 disabled:opacity-50"
                                 >
                                     <Upload className="h-4 w-4" />
                                     {importing ? t('importing') : t('importCsvSubmit')}

@@ -35,11 +35,11 @@ function collectFormFields(nodes: SchemaNode[] | undefined, out: SchemaField[] =
 }
 
 const TONE_BTN: Record<string, string> = {
-    emerald: 'bg-emerald-600 hover:bg-emerald-700 text-white',
+    emerald: 'bg-emerald-700 hover:bg-emerald-800 text-white',
     sky: 'bg-sky-600 hover:bg-sky-700 text-white',
     amber: 'bg-amber-600 hover:bg-amber-700 text-white',
     rose: 'bg-rose-600 hover:bg-rose-700 text-white',
-    default: 'bg-cyan-600 hover:bg-cyan-700 text-white',
+    default: 'bg-cyan-700 hover:bg-cyan-800 text-white',
 };
 
 export default function ActionModal({
@@ -144,7 +144,7 @@ export default function ActionModal({
                     aria-label={t('close')}
                     data-asaka-action-cancel
                     onClick={onClose}
-                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:text-slate-400"
                 >
                     <X className="h-4 w-4" />
                 </button>

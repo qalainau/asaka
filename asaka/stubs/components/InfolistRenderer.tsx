@@ -46,7 +46,7 @@ export type InfolistNode = {
 
 const BADGE_MAP: Record<string, string> = {
     emerald: 'bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300',
-    amber: 'bg-amber-500/15 text-amber-700 ring-1 ring-amber-500/30 dark:text-amber-300',
+    amber: 'bg-amber-500/15 text-amber-800 ring-1 ring-amber-500/30 dark:text-amber-300',
     sky: 'bg-sky-500/15 text-sky-700 ring-1 ring-sky-500/30 dark:text-sky-300',
     indigo: 'bg-indigo-500/15 text-indigo-700 ring-1 ring-indigo-500/30 dark:text-indigo-300',
     rose: 'bg-rose-500/15 text-rose-700 ring-1 ring-rose-500/30 dark:text-rose-300',
@@ -74,7 +74,7 @@ function CopyButton({ value }: { value: string }) {
                 setCopied(true);
                 window.setTimeout(() => setCopied(false), 1500);
             }}
-            className="ms-1.5 inline-flex items-center rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+            className="ms-1.5 inline-flex items-center rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:text-slate-400"
             title={t('copy')}
         >
             {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
@@ -91,18 +91,18 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
     }
 
     if (raw === null || raw === undefined || raw === '') {
-        return <span className="text-sm text-slate-400">{entry.placeholder || '—'}</span>;
+        return <span className="text-sm text-slate-500 dark:text-slate-400">{entry.placeholder || '—'}</span>;
     }
 
     if (entry.type === 'boolean' || entry.type === 'icon') {
         const truthy = raw === true || raw === 'true' || raw === 1 || raw === '1';
         return truthy ? (
-            <span className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-600 dark:text-emerald-400">
+            <span className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-emerald-400">
                 <CheckCircle2 className="h-4 w-4" />
                 {t('yes')}
             </span>
         ) : (
-            <span className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-400">
+            <span className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 dark:text-slate-400">
                 <XCircle className="h-4 w-4" />
                 {t('no')}
             </span>
@@ -171,7 +171,7 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
             obj = raw as Record<string, unknown>;
         }
         const pairs = Object.entries(obj);
-        if (pairs.length === 0) return <span className="text-sm text-slate-400">—</span>;
+        if (pairs.length === 0) return <span className="text-sm text-slate-500 dark:text-slate-400">—</span>;
         return (
             <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
                 <table className="w-full text-start text-xs">
@@ -212,7 +212,7 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
         } else if (Array.isArray(raw)) {
             arr = raw as Record<string, unknown>[];
         }
-        if (arr.length === 0) return <span className="text-sm text-slate-400">—</span>;
+        if (arr.length === 0) return <span className="text-sm text-slate-500 dark:text-slate-400">—</span>;
         return (
             <div className="space-y-2">
                 {arr.map((item, idx) => (
@@ -222,7 +222,7 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
                     >
                         {(entry.sub_entries ?? []).map((sub) => (
                             <div key={sub.name}>
-                                <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                                <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
                                     {tLabel(sub.label)}
                                 </p>
                                 <div className="mt-0.5">
@@ -247,7 +247,7 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
             href={entry.url}
             target={entry.open_in_new_tab ? '_blank' : undefined}
             rel={entry.open_in_new_tab ? 'noreferrer' : undefined}
-            className="inline-flex items-center gap-1 text-sm font-medium text-cyan-600 hover:underline dark:text-cyan-400"
+            className="inline-flex items-center gap-1 text-sm font-medium text-cyan-700 hover:underline dark:text-cyan-400"
         >
             {text}
             {entry.open_in_new_tab && <ExternalLink className="h-3.5 w-3.5" />}
@@ -282,7 +282,7 @@ function TabsNode({ node, record }: { node: InfolistNode; record: Record<string,
                         onClick={() => setActive(i)}
                         className={`focus-visible:ring-2 focus-visible:ring-cyan-500 border-b-2 px-3 py-2 text-xs font-semibold transition ${
                             i === active
-                                ? 'border-cyan-500 text-cyan-600 dark:text-cyan-400'
+                                ? 'border-cyan-500 text-cyan-700 dark:text-cyan-400'
                                 : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400'
                         }`}
                     >
@@ -339,7 +339,7 @@ function SectionNode({ node, record }: { node: InfolistNode; record: Record<stri
                         )}
                     </div>
                     {node.collapsible && (
-                        <span className="text-slate-400">
+                        <span className="text-slate-500 dark:text-slate-400">
                             {collapsed ? <ChevronRight className="h-4 w-4 rtl:rotate-180" /> : <ChevronDown className="h-4 w-4" />}
                         </span>
                     )}

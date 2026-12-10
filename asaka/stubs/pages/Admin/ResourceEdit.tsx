@@ -376,7 +376,7 @@ export default function ResourceEdit({
                     <div>
                         <Link
                             href={`${panel.prefix}/${resource.slug}`}
-                            className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-cyan-600 dark:text-slate-400"
+                            className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-cyan-800 dark:text-slate-400 dark:hover:text-cyan-300"
                         >
                             <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" />
                             {t('backTo', { label: tLabel(resource.label) })}
@@ -553,7 +553,7 @@ export default function ResourceEdit({
                         <button
                             type="submit"
                             disabled={saving}
-                            className="inline-flex items-center gap-2 rounded-lg bg-cyan-600 px-5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-cyan-700 disabled:opacity-50"
+                            className="inline-flex items-center gap-2 rounded-lg bg-cyan-700 px-5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-cyan-800 disabled:opacity-50"
                         >
                             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                             {t('saveRecord')}
@@ -573,8 +573,8 @@ export default function ResourceEdit({
                                         onClick={() => setActiveRelIdx(idx)}
                                         className={`focus-visible:ring-2 focus-visible:ring-cyan-500 border-b-2 px-3 py-2 text-xs font-semibold ${
                                             idx === activeRelIdx
-                                                ? 'border-cyan-500 text-cyan-600 dark:text-cyan-400'
-                                                : 'border-transparent text-slate-500 hover:text-slate-800'
+                                                ? 'border-cyan-500 text-cyan-700 dark:text-cyan-400'
+                                                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800'
                                         }`}
                                     >
                                         {tLabel(rel.label)}

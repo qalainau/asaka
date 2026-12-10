@@ -122,7 +122,7 @@ function StatsWidgetView({ widget }: { widget: WidgetPayload }) {
                                             className={`inline-flex items-center gap-0.5 font-semibold ${
                                                 s.trend_up === false
                                                     ? 'text-rose-600 dark:text-rose-400'
-                                                    : 'text-emerald-600 dark:text-emerald-400'
+                                                    : 'text-emerald-700 dark:text-emerald-400'
                                             }`}
                                         >
                                             {s.trend_up === false ? (
@@ -178,7 +178,7 @@ function ChartWidgetView({ widget }: { widget: WidgetPayload }) {
                 {widget.action_url && (
                     <Link
                         href={widget.action_url}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-cyan-600 hover:underline dark:text-cyan-400"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-cyan-700 hover:underline dark:text-cyan-400"
                     >
                         {widget.action_label ? tLabel(widget.action_label) : t('viewAll')}
                         <ArrowRight className="h-3 w-3 rtl:rotate-180" />
@@ -214,7 +214,7 @@ function TableWidgetView({ widget }: { widget: WidgetPayload }) {
                 {widget.action_url && (
                     <Link
                         href={widget.action_url}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-cyan-600 hover:underline dark:text-cyan-400"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-cyan-700 hover:underline dark:text-cyan-400"
                     >
                         {widget.action_label ? tLabel(widget.action_label) : t('viewAll')}
                         <ArrowRight className="h-3 w-3 rtl:rotate-180" />
@@ -235,7 +235,7 @@ function TableWidgetView({ widget }: { widget: WidgetPayload }) {
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {rows.length === 0 ? (
                             <tr>
-                                <td colSpan={Math.max(1, cols.length)} className="px-4 py-8 text-center text-slate-400">
+                                <td colSpan={Math.max(1, cols.length)} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
                                     {t('noRecords')}
                                 </td>
                             </tr>

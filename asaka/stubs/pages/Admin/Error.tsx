@@ -24,7 +24,7 @@ export default function Error({ error }: { error: { status: number; message?: st
         <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 dark:bg-slate-950">
             <Head title={`${error.status} ${title}`} />
             <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                <p className="text-5xl font-bold text-cyan-600 dark:text-cyan-400">{error.status}</p>
+                <p className="text-5xl font-bold text-cyan-700 dark:text-cyan-400">{error.status}</p>
                 <h1 className="mt-3 text-xl font-bold text-slate-900 dark:text-white">{title}</h1>
                 {error.message ? (
                     <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{error.message}</p>

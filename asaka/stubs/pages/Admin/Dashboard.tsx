@@ -58,16 +58,16 @@ type Props = {
 };
 
 const STAT_ACCENT: Record<string, string> = {
-    emerald: 'text-emerald-600 dark:text-emerald-400',
-    amber: 'text-amber-600 dark:text-amber-400',
-    sky: 'text-sky-600 dark:text-sky-400',
+    emerald: 'text-emerald-700 dark:text-emerald-400',
+    amber: 'text-amber-700 dark:text-amber-400',
+    sky: 'text-sky-700 dark:text-sky-400',
     rose: 'text-rose-600 dark:text-rose-400',
     default: 'text-slate-900 dark:text-white',
 };
 
 const BADGE_CLASSES: Record<string, string> = {
     emerald: 'bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300',
-    amber: 'bg-amber-500/15 text-amber-700 ring-1 ring-amber-500/30 dark:text-amber-300',
+    amber: 'bg-amber-500/15 text-amber-800 ring-1 ring-amber-500/30 dark:text-amber-300',
     sky: 'bg-sky-500/15 text-sky-700 ring-1 ring-sky-500/30 dark:text-sky-300',
     indigo: 'bg-indigo-500/15 text-indigo-700 ring-1 ring-indigo-500/30 dark:text-indigo-300',
     rose: 'bg-rose-500/15 text-rose-700 ring-1 ring-rose-500/30 dark:text-rose-300',
@@ -187,7 +187,7 @@ export default function Dashboard({
                                     key={st.label}
                                     className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
                                 >
-                                    <div className="text-xs font-semibold text-slate-500">
+                                    <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                                         <bdi>{tLabel(st.label)}</bdi>
                                     </div>
                                     <div
@@ -198,7 +198,7 @@ export default function Dashboard({
                                         <bdi>{st.value}</bdi>
                                     </div>
                                     {st.description && (
-                                        <div className="mt-1 text-xs text-slate-400">
+                                        <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                                             <bdi>{tLabel(st.description)}</bdi>
                                         </div>
                                     )}
@@ -214,7 +214,7 @@ export default function Dashboard({
                                 <div className="flex items-start justify-between gap-2">
                                     <div>
                                         <h2 className="text-sm font-bold tracking-tight">{t('statusBreakdown')}</h2>
-                                        <p className="mt-0.5 text-xs text-slate-500">{t('statusBreakdownSub')}</p>
+                                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{t('statusBreakdownSub')}</p>
                                     </div>
                                     <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-mono text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                                         {fmt.number(totalStatusCount)}
@@ -269,7 +269,7 @@ export default function Dashboard({
                                                     <span className="font-semibold text-slate-700 dark:text-slate-200">
                                                         {tLabel(item.label)}
                                                     </span>
-                                                    <span className="text-slate-400">({fmt.percent(pct)})</span>
+                                                    <span className="text-slate-500 dark:text-slate-400">({fmt.percent(pct)})</span>
                                                 </div>
                                                 <div className="flex items-center gap-4 font-mono tabular-nums">
                                                     <span className="text-slate-500 dark:text-slate-400">
@@ -289,7 +289,7 @@ export default function Dashboard({
                             <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
                                 <div>
                                     <h2 className="text-sm font-bold tracking-tight">{t('topCustomers')}</h2>
-                                    <p className="mt-0.5 text-xs text-slate-500">{t('topCustomersSub')}</p>
+                                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{t('topCustomersSub')}</p>
                                 </div>
 
                                 <div className="mt-5 flex-1 space-y-3.5">
@@ -308,13 +308,13 @@ export default function Dashboard({
                                             >
                                                 <div className="mb-1 flex items-center justify-between gap-2 text-xs">
                                                     <div className="flex min-w-0 items-center gap-2">
-                                                        <span className="w-4 font-mono text-[11px] font-semibold text-slate-400">
+                                                        <span className="w-4 font-mono text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                                                             {idx + 1}.
                                                         </span>
-                                                        <span className="truncate font-semibold text-slate-700 group-hover:text-cyan-600 dark:text-slate-200 dark:group-hover:text-cyan-400">
+                                                        <span className="truncate font-semibold text-slate-700 group-hover:text-cyan-800 dark:text-slate-200 dark:group-hover:text-cyan-400 dark:hover:text-cyan-300">
                                                             {cust.company_name}
                                                         </span>
-                                                        <span className="shrink-0 text-[11px] text-slate-400">
+                                                        <span className="shrink-0 text-[11px] text-slate-500 dark:text-slate-400">
                                                             ({t('ordersCount', { count: fmt.number(cust.order_count) })})
                                                         </span>
                                                     </div>
@@ -342,11 +342,11 @@ export default function Dashboard({
                             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
                                 <div>
                                     <h2 className="text-sm font-bold tracking-tight">{t('recentOrders')}</h2>
-                                    <p className="mt-0.5 text-xs text-slate-500">{t('recentOrdersSub')}</p>
+                                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{t('recentOrdersSub')}</p>
                                 </div>
                                 <Link
                                     href={`${prefix}/orders`}
-                                    className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-600 hover:text-cyan-500 dark:text-cyan-400"
+                                    className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-700 hover:text-cyan-800 dark:text-cyan-400 dark:hover:text-cyan-300"
                                 >
                                     {t('viewAllOrders')}
                                     <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
@@ -356,7 +356,7 @@ export default function Dashboard({
                             <div className="overflow-x-auto">
                                 <table className="w-full border-collapse text-start text-sm">
                                     <thead>
-                                        <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-800/50">
+                                        <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase dark:border-slate-800 dark:bg-slate-800/50">
                                             <th className="px-5 py-3">{tLabel('Order #')}</th>
                                             <th className="px-5 py-3">{tLabel('Customer')}</th>
                                             <th className="px-5 py-3">{tLabel('Line Item')}</th>
@@ -368,7 +368,7 @@ export default function Dashboard({
                                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                                         {recentOrders.length === 0 ? (
                                             <tr>
-                                                <td colSpan={6} className="px-5 py-10 text-center text-slate-400">
+                                                <td colSpan={6} className="px-5 py-10 text-center text-slate-500 dark:text-slate-400">
                                                     {t('noMatchingRecords')}
                                                 </td>
                                             </tr>

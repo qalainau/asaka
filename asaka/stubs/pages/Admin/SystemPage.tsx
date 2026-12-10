@@ -47,7 +47,7 @@ const TONE: Record<string, string> = {
     emerald: 'bg-emerald-600 hover:bg-emerald-700',
     sky: 'bg-sky-600 hover:bg-sky-700',
     rose: 'bg-rose-600 hover:bg-rose-700',
-    default: 'bg-cyan-600 hover:bg-cyan-700',
+    default: 'bg-cyan-700 hover:bg-cyan-800',
 };
 
 export default function SystemPage({
@@ -206,7 +206,7 @@ export default function SystemPage({
                         <dl className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2 dark:border-slate-800 dark:bg-slate-900">
                             {system.fields.map((f) => (
                                 <div key={f.label}>
-                                    <dt className="text-xs font-semibold uppercase tracking-wider text-slate-400">{tLabel(f.label)}</dt>
+                                    <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{tLabel(f.label)}</dt>
                                     <dd className="mt-0.5 break-all text-sm text-slate-900 dark:text-slate-100">
                                         <bdi>{f.label === 'Status' ? show('status', f.value) : moment(f.value) || '—'}</bdi>
                                     </dd>
@@ -242,7 +242,7 @@ export default function SystemPage({
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                                 {system.rows.length === 0 && (
                                     <tr>
-                                        <td colSpan={system.columns.length + 1} className="px-4 py-8 text-center text-slate-400">
+                                        <td colSpan={system.columns.length + 1} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
                                             {t('sysEmpty')}
                                         </td>
                                     </tr>
