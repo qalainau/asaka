@@ -2,6 +2,12 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.37.2] - 2026-12-11
+
+### Fixed
+- Placeholder text in form fields, filters and search boxes meets WCAG AA in light and dark mode: `placeholder:text-slate-500` with `dark:placeholder:text-slate-400` on every field, instead of Tailwind's default (half-transparent current text colour, about 4:1 in light and 2:1 in dark). Stubs already copied into an app are not changed; the same classes can be added there.
+- MCP implementation version now reports `0.37.2`.
+
 ## [v0.37.1] - 2026-12-11
 
 ### Fixed
