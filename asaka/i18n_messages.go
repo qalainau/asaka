@@ -10,6 +10,9 @@ package asaka
 // database.
 var serverMessages = map[string]map[string]string{
 	"en": {
+		"savedViewNameLength": "Use a name between 1 and 100 characters.",
+		"savedViewNameUnique": "You already have a view with this name.",
+		"savedViewLimit":      "You can save up to 50 views per resource.",
 		"assistantToolError":  "The tool could not complete the request.",
 		"assistantModelError": "The assistant could not respond. Please try again.",
 		"assistantLimit":      "Too many assistant requests. Please try again later.",
@@ -182,6 +185,9 @@ var serverMessages = map[string]map[string]string{
 		"pdfDateTimeLayout": "2006-01-02 15:04",
 	},
 	"ja": {
+		"savedViewNameLength": "名前は1〜100文字で入力してください。",
+		"savedViewNameUnique": "同じ名前のビューがあります。",
+		"savedViewLimit":      "ビューは一覧ごとに50件まで保存できます。",
 		"assistantToolError":  "ツールがリクエストを完了できませんでした。",
 		"assistantModelError": "アシスタントが応答できませんでした。もう一度お試しください。",
 		"assistantLimit":      "アシスタントへのリクエストが多すぎます。しばらくしてからお試しください。",
@@ -346,6 +352,9 @@ var serverMessages = map[string]map[string]string{
 		"pdfDateTimeLayout": "2006年1月2日 15:04",
 	},
 	"ar": {
+		"savedViewNameLength": "استخدم اسماً من حرف واحد إلى 100 حرف.",
+		"savedViewNameUnique": "لديك عرض محفوظ بهذا الاسم بالفعل.",
+		"savedViewLimit":      "يمكنك حفظ 50 عرضاً لكل مورد.",
 		"assistantToolError":  "تعذر على الأداة إكمال الطلب.",
 		"assistantModelError": "تعذر على المساعد الرد. يرجى المحاولة مرة أخرى.",
 		"assistantLimit":      "طلبات المساعد كثيرة جدًا. يرجى المحاولة لاحقًا.",

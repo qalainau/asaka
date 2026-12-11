@@ -1119,3 +1119,20 @@ loupe generate --url http://localhost:8080/admin --out loupe.yaml  # writes the 
 - Each route has a `hash` of its schema; `loupe check --affected` re-checks only the routes whose fields, constraints, conditions or actions changed.
 - Form scenarios (`FormScenarios: true`) flip conditions and check that typed values survive, check required-when rules, walk the wizard back and forth, cancel actions, and open every tab to confirm that a field hidden from the role never appears. They do not submit, so they are safe to run against shared data; an action's confirmed state is described but not executed.
 - The bundled pages render stable hooks for your own tests too: `data-asaka-field="<name>"`, `data-asaka-error="<name>"`, `data-asaka-wizard`, `data-asaka-step`, `data-asaka-tab`, and `name` on inputs. Projects with copied pages need `asaka install --force` to get them.
+
+## Saved views (v0.39+)
+
+A list's search, filters, sort, tab, group, page size and hidden columns can be saved under a name and opened again with one click from the **Views** menu next to **Columns**. A view can be shared with the team and one view per person and resource can be their default.
+
+```go
+panel.WithSavedViews(asaka.SavedViewsConfig{Enabled: true})
+```
+
+- Views are stored in `asaka_saved_views` (created by the package migration, or on first use).
+- **Owner**: by default the same identity as background actions and exports (`WithNotificationRecipient`, else RBAC `ResolveUserID`, else the built-in Auth user). `SavedViewsConfig.Owner` sets a different identity for views only, for example a hash of the session id when everyone shares one recipient. When the panel can tell users apart and the owner is empty, the menu is empty and saving is `403`; a panel that cannot tell users apart shares one owner.
+- **Who sees what**: your own views, and views others shared, in the same panel, resource and tenant. Only the owner can overwrite, rename or delete a view. Every route needs the resource's view permission (the list's policy and RBAC).
+- **What is saved**: only parameters the list reads (`search`, `sort`, `dir`, `tab`, `group`, `per_page`, `filter_*` of the resource's filters) and toggleable columns. Unknown keys, and sorts, tabs, groups, filters or columns the resource no longer has, are dropped when a view is saved and again when it is read.
+- **Default view**: opening the list with no query string at all redirects (`302`) to your default view. Any query string, such as `?page=1`, opens the list as it is.
+- Routes (JSON): `GET` and `POST {prefix}/{slug}/views`, `PUT` and `DELETE {prefix}/{slug}/views/{id}`. Names are 1–100 characters and unique per owner and resource; one owner may keep 50 views per resource (`422` otherwise). The list's Inertia props carry `saved_views` and `active_view` (from `?view=<id>`). The JSON API and MCP do not use views.
+- If the views cannot be read (for example the table cannot be created), the list still opens with an empty menu.
+- Projects with copied pages need `asaka install --force` (or copy `pages/Admin/ResourceIndex.tsx`, the new `components/SavedViewsMenu.tsx` and `lib/i18n.ts`).

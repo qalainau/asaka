@@ -2,6 +2,12 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.39.0] - 2026-12-11
+
+### Added
+- Saved views: `Panel.WithSavedViews(asaka.SavedViewsConfig{Enabled: true})` adds a **Views** menu to every list. Save the current search, filters, sort, tab, group, page size and hidden columns under a name, open it again, overwrite, rename or delete it, share it with the team, and make one view your default (a list opened with no query string goes to it). Views are per panel, resource and tenant; only the owner changes a view; every route needs the resource's view permission. `SavedViewsConfig.Owner` names the owner for views only. Stored in `asaka_saved_views` (package migration, or created on first use) on PostgreSQL, MySQL and SQLite.
+- MCP implementation version now reports `0.39.0`.
+
 ## [v0.38.0] - 2026-12-11
 
 ### Fixed

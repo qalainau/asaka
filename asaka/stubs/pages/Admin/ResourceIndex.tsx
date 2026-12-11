@@ -34,6 +34,7 @@ import ActionModal, { type ActionDef } from '@/components/ActionModal';
 import AdminLayout, { type NavItemDef, type PanelMeta } from '@/components/AdminLayout';
 import type { AsakaNotification } from '@/components/NotificationCenter';
 import QueryBuilderBar, { QueryBuilderTrigger, type QueryConstraint } from '@/components/QueryBuilderBar';
+import SavedViewsMenu, { hiddenColumnsForView, type SavedView } from '@/components/SavedViewsMenu';
 import SchemaRenderer, {
     collectFieldsFromSchema,
     parseRepeaterItems,
@@ -141,6 +142,8 @@ type StatCard = {
 };
 
 type Props = {
+    saved_views?: SavedView[];
+    active_view?: SavedView | null;
     panelTitle: string;
     prefix: string;
     panel?: PanelMeta;
@@ -484,6 +487,8 @@ function parseCSVHeaderLine(text: string): string[] {
 }
 
 export default function ResourceIndex({
+    saved_views,
+    active_view = null,
     panelTitle,
     prefix,
     panel,
@@ -579,15 +584,7 @@ export default function ResourceIndex({
     });
     const searchMounted = useRef(false);
 
-    const [hiddenCols, setHiddenCols] = useState<Record<string, boolean>>(() => {
-        const init: Record<string, boolean> = {};
-        for (const col of schema.columns) {
-            if (col.toggleable && col.toggled_hidden_by_default) {
-                init[col.name] = true;
-            }
-        }
-        return init;
-    });
+    const [hiddenCols, setHiddenCols] = useState<Record<string, boolean>>(() => hiddenColumnsForView(schema.columns, active_view));
     const [columnsMenuOpen, setColumnsMenuOpen] = useState(false);
     const [sqlOpen, setSqlOpen] = useState(() => meta.pagination_mode === 'cursor');
     const [qbOpen, setQbOpen] = useState(false);
@@ -604,19 +601,16 @@ export default function ResourceIndex({
     );
 
     useEffect(() => {
-        const init: Record<string, boolean> = {};
-        for (const col of schema.columns) {
-            if (col.toggleable && col.toggled_hidden_by_default) {
-                init[col.name] = true;
-            }
-        }
-        setHiddenCols(init);
         setColumnsMenuOpen(false);
         setQbOpen(false);
         setCollapsedGroups({});
         setOpenActionGroup(null);
         setLayout(schema.table_layout === 'grid' ? 'grid' : 'table');
     }, [schema.slug, schema.table_layout]);
+
+    useEffect(() => {
+        setHiddenCols(hiddenColumnsForView(schema.columns, active_view));
+    }, [schema.slug, schema.table_layout, active_view?.id, JSON.stringify(active_view?.hidden_columns)]);
 
     useEffect(() => {
         setCollapsedGroups({});
@@ -738,6 +732,7 @@ export default function ResourceIndex({
 
     function visitWithParams(overrides: Record<string, string | number | undefined>) {
         const params: Record<string, string> = {};
+        if (active_view) params.view = String(active_view.id);
         if (searchText.trim()) params.search = searchText.trim();
         if (query.sort) params.sort = query.sort;
         if (query.dir) params.dir = query.dir;
@@ -2063,6 +2058,24 @@ export default function ResourceIndex({
                                                 </option>
                                             ))}
                                         </select>
+                                    )}
+
+                                    {saved_views !== undefined && (
+                                        <SavedViewsMenu
+                                            baseUrl={baseUrl}
+                                            views={saved_views}
+                                            active={active_view}
+                                            query={{
+                                                search: searchText,
+                                                sort: query.sort ?? '',
+                                                dir: query.dir ?? '',
+                                                tab: query.tab ?? '',
+                                                group: query.group ?? '',
+                                                per_page: String(meta.per_page),
+                                                ...Object.fromEntries(Object.entries(query.filters ?? {}).map(([name, value]) => [`filter_${name}`, value])),
+                                            }}
+                                            hiddenColumns={Object.keys(hiddenCols).filter((name) => hiddenCols[name])}
+                                        />
                                     )}
 
                                     {toggleableColumns.length > 0 && (

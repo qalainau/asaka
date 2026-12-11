@@ -400,3 +400,54 @@ func TestRealDBAccountsAndProfile(t *testing.T) {
 	c.PostJSON("/accounts/login", map[string]any{"email": "CHANGED@example.com", "password": "newpassword123"}).AssertOK()
 	c.WithHeader("X-Inertia", "true").WithHeader("X-Inertia-Version", "test").Get("/accounts/profile").AssertOK().AssertSee("Updated")
 }
+
+// TestRealDBSavedViews uses the runtime DDL and INSERT id handling on all
+// supported databases, including an atomic switch of the owner's default.
+func TestRealDBSavedViews(t *testing.T) {
+	e := realDBSetup(t, func(p *asaka.Panel) {
+		p.WithSavedViews(asaka.SavedViewsConfig{Enabled: true, Owner: func(*web.Request) string { return "ci-view-owner" }})
+	})
+	e.exec(t, `DROP TABLE IF EXISTS "asaka_saved_views"`)
+	t.Cleanup(func() { e.exec(t, `DROP TABLE IF EXISTS "asaka_saved_views"`) })
+	create := func(name string) map[string]any {
+		t.Helper()
+		rec := e.do("POST", "/admin/widgets/views", viewInput(name, false, true))
+		realDBStatus(t, rec, 201)
+		var v map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		if v["id"].(float64) <= 0 {
+			t.Fatal(v)
+		}
+		return v
+	}
+	first, second := create("First"), create("Second")
+	if n := e.scalar(t, `SELECT COUNT(*) FROM "asaka_saved_views" WHERE "is_default"=TRUE`); n != 1 {
+		t.Fatalf("defaults: %d", n)
+	}
+	if n := e.scalar(t, `SELECT COUNT(*) FROM "asaka_saved_views" WHERE "id"=$1 AND "is_default"=TRUE`, int64(second["id"].(float64))); n != 1 {
+		t.Fatal("new default not selected")
+	}
+	// A row whose JSON does not decode is skipped; the others still list.
+	e.exec(t, `UPDATE "asaka_saved_views" SET "query"='{broken' WHERE "id"=$1`, int64(second["id"].(float64)))
+	list := e.do("GET", "/admin/widgets/views", nil)
+	realDBStatus(t, list, 200)
+	var listed []map[string]any
+	if err := json.Unmarshal(list.Body.Bytes(), &listed); err != nil || len(listed) != 1 || listed[0]["name"] != "First" {
+		t.Fatalf("broken row: %s", list.Body.String())
+	}
+	firstPath := fmt.Sprintf("/admin/widgets/views/%.0f", first["id"])
+	realDBStatus(t, e.do("PUT", firstPath, viewInput("First renamed", true, true)), 200)
+	if n := e.scalar(t, `SELECT COUNT(*) FROM "asaka_saved_views" WHERE "id"=$1 AND "is_default"=TRUE`, int64(first["id"].(float64))); n != 1 {
+		t.Fatal("updated default not selected")
+	}
+	if n := e.scalar(t, `SELECT COUNT(*) FROM "asaka_saved_views" WHERE "is_default"=TRUE`); n != 1 {
+		t.Fatalf("defaults after update: %d", n)
+	}
+	realDBStatus(t, e.do("DELETE", firstPath, nil), 204)
+	if n := e.scalar(t, `SELECT COUNT(*) FROM "asaka_saved_views"`); n != 1 {
+		t.Fatalf("remaining: %d", n)
+	}
+	realDBStatus(t, e.do("GET", "/admin/widgets/views", nil), 200)
+}

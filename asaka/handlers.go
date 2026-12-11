@@ -162,6 +162,22 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		return web.Abort(http.StatusForbidden)
 	}
 
+	var views []savedView
+	var activeView *savedView
+	if p.savedViews.Enabled && !isAPI(r) {
+		// The list still opens when the views cannot be read; the menu is empty.
+		views, _ = p.listSavedViews(r, res)
+		for i := range views {
+			v := &views[i]
+			if !isAPI(r) && r.Method == http.MethodGet && r.URL.RawQuery == "" && v.Mine && v.IsDefault {
+				return web.Redirect(v.URL).WithStatus(http.StatusFound)
+			}
+			if strconv.FormatInt(v.ID, 10) == r.URL.Query().Get("view") {
+				activeView = v
+			}
+		}
+	}
+
 	started := time.Now()
 	sortCol := r.URL.Query().Get("sort")
 	sortDir := strings.ToLower(r.URL.Query().Get("dir"))
@@ -597,6 +613,10 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		metaProps["ran_count_query"] = pagMode == PaginationOffset
 	}
 
+	viewProps := inertia.Props{}
+	if p.savedViews.Enabled {
+		viewProps["saved_views"], viewProps["active_view"] = views, activeView
+	}
 	return inertia.Render("Admin/ResourceIndex", inertia.Props{
 		"panelTitle": p.Title,
 		"prefix":     p.Prefix,
@@ -632,5 +652,5 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 		"flash":         r.Session().Get("flash"),
 		"bulkResult":    p.bulkResultProp(r),
 		"notifications": p.popSessionNotifications(r),
-	}, p.assistantPageProps(r))
+	}, p.assistantPageProps(r), viewProps)
 }

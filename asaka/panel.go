@@ -25,6 +25,7 @@ type PanelLink struct {
 
 // Panel holds registered admin resources, custom pages, widgets, clusters, auth, tenancy, and theme settings.
 type Panel struct {
+	savedViews         SavedViewsConfig
 	assistant          *AssistantConfig
 	assistantLimitOnce sync.Once
 	assistantLimitOK   bool
@@ -636,6 +637,12 @@ func (p *Panel) mount(route *routing.Router) {
 		}
 		base := fmt.Sprintf("%s/%s", p.Prefix, res.Slug)
 		route.Get(base, p.withGuard(forRes(p.handleIndex)))
+		if p.savedViews.Enabled {
+			route.Get(base+"/views", p.withGuard(forRes(p.handleSavedViews)))
+			route.Post(base+"/views", p.withGuard(forRes(p.handleSavedViews)))
+			route.Put(base+"/views/{id}", p.withGuard(forRes(p.handleSavedViews)))
+			route.Delete(base+"/views/{id}", p.withGuard(forRes(p.handleSavedViews)))
+		}
 		route.Get(base+"/create", p.withGuard(forRes(p.handleCreatePage)))
 		route.Get(base+"/export.csv", p.withGuard(forRes(p.handleExportCSV)))
 		route.Get(base+"/export.pdf", p.withGuard(forRes(p.handleExportPDF)))

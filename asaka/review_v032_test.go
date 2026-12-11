@@ -103,7 +103,7 @@ func TestReview032ModelDeadline(t *testing.T) {
 func TestReview032MCPVersion(t *testing.T) {
 	c := mcpClient(t).WithToken("test")
 	result := mcpRPC(t, c, "initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "test", "version": "1"}})
-	if got := result["result"].(map[string]any)["serverInfo"].(map[string]any)["version"]; got != "0.38.0" {
+	if got := result["result"].(map[string]any)["serverInfo"].(map[string]any)["version"]; got != "0.39.0" {
 		t.Fatal(got)
 	}
 }
