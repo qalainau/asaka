@@ -2,6 +2,13 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.40.1] - 2026-12-12
+
+### Security
+- `golang.org/x/net` v0.62.0 → v0.64.0 (GO-2026-7051, GO-2026-7052) and `golang.org/x/crypto` v0.59.0 → v0.60.0, which it needs.
+- `go.mod` names `toolchain go1.27.5`, so Asaka's own builds and CI use the standard library with the fixes for GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051 and GO-2026-7052. The `go` line stays `1.27`: build your app with Go 1.27.5 or later to get the same fixes.
+- MCP implementation version now reports `0.40.1`.
+
 ## [v0.40.0] - 2026-12-11
 
 ### Added
