@@ -75,7 +75,7 @@ func TestBuildQueryBuilderClause_Combinators(t *testing.T) {
 			}
 			b, _ := json.Marshal(payload)
 
-			clause, args, nextIdx := buildQueryBuilderClause(f, string(b), 1)
+			clause, args, nextIdx := buildQueryBuilderClause(f, string(b), 1, DialectPostgres)
 			wantClause := `(base."status" = $1` + tc.wantJoin + `base."amount" > $2)`
 			if clause != wantClause {
 				t.Errorf("clause = %q, want %q", clause, wantClause)
@@ -118,7 +118,7 @@ func TestBuildQueryBuilderClause_TextOperators(t *testing.T) {
 				Combinator: "and",
 				Rules:      []queryBuilderRule{{Field: "order_number", Op: tc.op, Value: tc.value}},
 			})
-			clause, args, nextIdx := buildQueryBuilderClause(f, string(b), 1)
+			clause, args, nextIdx := buildQueryBuilderClause(f, string(b), 1, DialectPostgres)
 			if clause != tc.wantSQL {
 				t.Errorf("clause = %q, want %q", clause, tc.wantSQL)
 			}
@@ -142,7 +142,7 @@ func TestBuildQueryBuilderClause_NumberDateSelectBoolean(t *testing.T) {
 			Combinator: "and",
 			Rules:      []queryBuilderRule{{Field: "amount", Op: op, Value: "42.5"}},
 		})
-		clause, args, nextIdx := buildQueryBuilderClause(f, string(b), 2)
+		clause, args, nextIdx := buildQueryBuilderClause(f, string(b), 2, DialectPostgres)
 		want := `(base."amount" ` + op + ` $2)`
 		if clause != want || !reflect.DeepEqual(args, []any{42.5}) || nextIdx != 3 {
 			t.Errorf("number op %q: got (%q, %#v, %d), want (%q, [42.5], 3)", op, clause, args, nextIdx, want)
@@ -154,7 +154,7 @@ func TestBuildQueryBuilderClause_NumberDateSelectBoolean(t *testing.T) {
 		Combinator: "and",
 		Rules:      []queryBuilderRule{{Field: "amount", Op: ">", Value: "not-a-number"}},
 	})
-	if clause, args, nextIdx := buildQueryBuilderClause(f, string(b), 1); clause != "" || args != nil || nextIdx != 1 {
+	if clause, args, nextIdx := buildQueryBuilderClause(f, string(b), 1, DialectPostgres); clause != "" || args != nil || nextIdx != 1 {
 		t.Errorf("expected invalid number to be skipped, got (%q, %#v, %d)", clause, args, nextIdx)
 	}
 
@@ -164,7 +164,7 @@ func TestBuildQueryBuilderClause_NumberDateSelectBoolean(t *testing.T) {
 			Combinator: "and",
 			Rules:      []queryBuilderRule{{Field: "due_date", Op: op, Value: "2026-12-20"}},
 		})
-		clause, args, nextIdx := buildQueryBuilderClause(f, string(b), 1)
+		clause, args, nextIdx := buildQueryBuilderClause(f, string(b), 1, DialectPostgres)
 		want := `(base."due_date" ` + op + ` $1)`
 		if clause != want || !reflect.DeepEqual(args, []any{"2026-12-20"}) || nextIdx != 2 {
 			t.Errorf("date op %q: got (%q, %#v, %d)", op, clause, args, nextIdx)
@@ -177,7 +177,7 @@ func TestBuildQueryBuilderClause_NumberDateSelectBoolean(t *testing.T) {
 			Combinator: "and",
 			Rules:      []queryBuilderRule{{Field: "status", Op: op, Value: "shipped"}},
 		})
-		clause, args, nextIdx := buildQueryBuilderClause(f, string(b), 1)
+		clause, args, nextIdx := buildQueryBuilderClause(f, string(b), 1, DialectPostgres)
 		want := `(base."status" ` + op + ` $1)`
 		if clause != want || !reflect.DeepEqual(args, []any{"shipped"}) || nextIdx != 2 {
 			t.Errorf("select op %q: got (%q, %#v, %d)", op, clause, args, nextIdx)
@@ -193,7 +193,7 @@ func TestBuildQueryBuilderClause_NumberDateSelectBoolean(t *testing.T) {
 			{Field: "is_priority", Op: "invalid_op"},
 		},
 	})
-	clause, args, nextIdx := buildQueryBuilderClause(f, string(b), 5)
+	clause, args, nextIdx := buildQueryBuilderClause(f, string(b), 5, DialectPostgres)
 	wantBool := `(base."is_priority" = TRUE OR base."is_priority" = FALSE)`
 	if clause != wantBool || args != nil || nextIdx != 5 {
 		t.Errorf("boolean ops: got (%q, %#v, %d), want (%q, nil, 5)", clause, args, nextIdx, wantBool)
@@ -213,7 +213,7 @@ func TestBuildQueryBuilderClause_SecurityAndEdgeCases(t *testing.T) {
 			{Field: "status", Op: "=", Value: "pending"},
 		},
 	})
-	clause, args, nextIdx := buildQueryBuilderClause(f, string(b), 1)
+	clause, args, nextIdx := buildQueryBuilderClause(f, string(b), 1, DialectPostgres)
 	if clause != `(base."status" = $1)` {
 		t.Errorf("expected only whitelisted rule, got %q", clause)
 	}
@@ -223,7 +223,7 @@ func TestBuildQueryBuilderClause_SecurityAndEdgeCases(t *testing.T) {
 
 	// Malformed JSON and empty inputs
 	for _, raw := range []string{"", "   ", "{bad json", "null", `{"combinator":"and","rules":[]}`} {
-		if c, a, idx := buildQueryBuilderClause(f, raw, 3); c != "" || a != nil || idx != 3 {
+		if c, a, idx := buildQueryBuilderClause(f, raw, 3, DialectPostgres); c != "" || a != nil || idx != 3 {
 			t.Errorf("raw=%q: got (%q, %#v, %d), want empty", raw, c, a, idx)
 		}
 	}
@@ -234,7 +234,7 @@ func TestBuildQueryBuilderClause_SecurityAndEdgeCases(t *testing.T) {
 		rules[i] = queryBuilderRule{Field: "status", Op: "=", Value: "pending"}
 	}
 	b, _ = json.Marshal(queryBuilderPayload{Combinator: "and", Rules: rules})
-	clause, args, nextIdx = buildQueryBuilderClause(f, string(b), 1)
+	clause, args, nextIdx = buildQueryBuilderClause(f, string(b), 1, DialectPostgres)
 	if len(args) != 20 {
 		t.Errorf("expected max 20 args, got %d", len(args))
 	}

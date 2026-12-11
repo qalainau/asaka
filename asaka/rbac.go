@@ -70,10 +70,9 @@ func ensureRBACTables(ctx context.Context, conn *db.DB) error {
 		return nil
 	}
 
-	// The runtime makes the tables with the PostgreSQL DDL only, as it always did;
-	// the other dialects' DDL belongs to the package's migration.
+	// Use the same dialect-specific DDL as the package migration.
 	labels := []string{"create asaka_roles table", "create asaka_user_roles table", "create asaka_user_roles index"}
-	for i, stmt := range rbacDDL(DialectPostgres) {
+	for i, stmt := range rbacDDL(dialectOf(conn)) {
 		if _, err := conn.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("asaka rbac: %s: %w", labels[i], err)
 		}
@@ -81,10 +80,7 @@ func ensureRBACTables(ctx context.Context, conn *db.DB) error {
 	return nil
 }
 
-// rbacDDL is the DDL of asaka_roles and asaka_user_roles for d: the roles
-// table, the user-roles table and its index. The runtime (ensureRBACTables) runs only the PostgreSQL
-// statements; the package's migration runs every dialect's. The roles are read
-// with PostgreSQL SQL, so the other dialects only get tables of the same shape.
+// rbacDDL defines the opt-in role tables for runtime setup and migrations.
 func rbacDDL(d Dialect) []string {
 	if d == DialectMySQL {
 		return []string{`
@@ -130,6 +126,10 @@ func rbacDDL(d Dialect) []string {
 		ON "asaka_user_roles" ("user_id")
 	`}
 	for i, stmt := range stmts {
+		if d.IsSQLite() {
+			// SQLite defaults accept a literal without PostgreSQL's JSON cast.
+			stmt = strings.ReplaceAll(stmt, "'{}'::jsonb", "'{}'")
+		}
 		stmts[i] = d.RewriteSQL(stmt)
 	}
 	return stmts
@@ -196,16 +196,18 @@ func EnsureRole(ctx context.Context, name, label string, perms RolePermissions) 
 		return 0, fmt.Errorf("asaka rbac: marshal permissions: %w", err)
 	}
 
-	var id int64
-	err = conn.QueryRowContext(ctx, `
-		INSERT INTO "asaka_roles" ("name", "label", "permissions_json", "created_at", "updated_at")
-		VALUES ($1, $2, $3::jsonb, NOW(), NOW())
-		ON CONFLICT ("name") DO UPDATE
-			SET "label" = EXCLUDED."label",
-				"permissions_json" = EXCLUDED."permissions_json",
-				"updated_at" = NOW()
-		RETURNING "id"
-	`, name, label, string(rawJSON)).Scan(&id)
+	d := dialectOf(conn)
+	q := `INSERT INTO "asaka_roles" ("name", "label", "permissions_json", "created_at", "updated_at")
+        VALUES ($1, $2, $3::jsonb, NOW(), NOW())`
+	if d.IsMySQL() {
+		// LAST_INSERT_ID also returns the existing ID when this is an update.
+		q += ` ON DUPLICATE KEY UPDATE "id" = LAST_INSERT_ID("id"),
+            "label" = VALUES("label"), "permissions_json" = VALUES("permissions_json"), "updated_at" = NOW()`
+	} else {
+		q += ` ON CONFLICT ("name") DO UPDATE SET "label" = EXCLUDED."label",
+            "permissions_json" = EXCLUDED."permissions_json", "updated_at" = NOW()`
+	}
+	id, err := insertReturningID(ctx, conn, d, q, name, label, string(rawJSON))
 	if err != nil {
 		return 0, fmt.Errorf("asaka rbac: upsert role %q: %w", name, err)
 	}
@@ -230,11 +232,15 @@ func AssignRole(ctx context.Context, userID string, roleID int64) error {
 		return err
 	}
 
-	if _, err := conn.ExecContext(ctx, `
-		INSERT INTO "asaka_user_roles" ("user_id", "role_id", "created_at")
-		VALUES ($1, $2, NOW())
-		ON CONFLICT ("user_id", "role_id") DO NOTHING
-	`, userID, roleID); err != nil {
+	d := dialectOf(conn)
+	q := `INSERT INTO "asaka_user_roles" ("user_id", "role_id", "created_at") VALUES ($1, $2, NOW())`
+	if d.IsMySQL() {
+		q += ` ON DUPLICATE KEY UPDATE "role_id" = VALUES("role_id")`
+	} else {
+		q += ` ON CONFLICT ("user_id", "role_id") DO NOTHING`
+	}
+	q, args := d.RewriteSQLWithArgs(q, userID, roleID)
+	if _, err := conn.ExecContext(ctx, q, args...); err != nil {
 		return fmt.Errorf("asaka rbac: assign role %d to user %q: %w", roleID, userID, err)
 	}
 	return nil
@@ -269,12 +275,12 @@ func loadUserRBACRoles(ctx context.Context, conn *db.DB, userID string) ([]strin
 		return nil, nil, err
 	}
 
-	rows, err := conn.QueryContext(ctx, `
-		SELECT r."name", r."permissions_json"::text
-		FROM "asaka_user_roles" ur
-		INNER JOIN "asaka_roles" r ON r."id" = ur."role_id"
-		WHERE ur."user_id" = $1
-	`, userID)
+	q, args := dialectOf(conn).RewriteSQLWithArgs(`
+        SELECT r."name", r."permissions_json"::text
+        FROM "asaka_user_roles" ur
+        INNER JOIN "asaka_roles" r ON r."id" = ur."role_id"
+        WHERE ur."user_id" = $1`, userID)
+	rows, err := conn.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("asaka rbac: query user roles: %w", err)
 	}

@@ -282,18 +282,18 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	for _, c := range res.Columns {
 		switch strings.ToLower(c.Summarize) {
 		case "sum":
-			sumExprs = append(sumExprs, fmt.Sprintf(`COALESCE(SUM(base."%s"), 0)::float8`, c.Name))
+			sumExprs = append(sumExprs, p.Dialect.CastFloat(fmt.Sprintf(`COALESCE(SUM(base."%s"), 0)`, c.Name)))
 			sumTargets = append(sumTargets, sumTarget{col: c.Name, kind: "float"})
 		case "avg":
-			sumExprs = append(sumExprs, fmt.Sprintf(`COALESCE(AVG(base."%s"), 0)::float8`, c.Name))
+			sumExprs = append(sumExprs, p.Dialect.CastFloat(fmt.Sprintf(`COALESCE(AVG(base."%s"), 0)`, c.Name)))
 			sumTargets = append(sumTargets, sumTarget{col: c.Name, kind: "float"})
 		case "count":
-			sumExprs = append(sumExprs, fmt.Sprintf(`COUNT(base."%s")::float8`, c.Name))
+			sumExprs = append(sumExprs, p.Dialect.CastFloat(fmt.Sprintf(`COUNT(base."%s")`, c.Name)))
 			sumTargets = append(sumTargets, sumTarget{col: c.Name, kind: "float"})
 		case "range":
-			sumExprs = append(sumExprs, fmt.Sprintf(`COALESCE(MIN(base."%s"), 0)::float8`, c.Name))
+			sumExprs = append(sumExprs, p.Dialect.CastFloat(fmt.Sprintf(`COALESCE(MIN(base."%s"), 0)`, c.Name)))
 			sumTargets = append(sumTargets, sumTarget{col: c.Name + "__min", kind: "range_min"})
-			sumExprs = append(sumExprs, fmt.Sprintf(`COALESCE(MAX(base."%s"), 0)::float8`, c.Name))
+			sumExprs = append(sumExprs, p.Dialect.CastFloat(fmt.Sprintf(`COALESCE(MAX(base."%s"), 0)`, c.Name)))
 			sumTargets = append(sumTargets, sumTarget{col: c.Name + "__max", kind: "range_max"})
 		}
 	}
@@ -341,10 +341,10 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	orderExpr := fmt.Sprintf(`base."%s" %s, base."id" DESC`, validSort, strings.ToUpper(sortDir))
 	if rj, ok := joinMap[validSort]; ok {
 		sortExpr = fmt.Sprintf(`%s."%s"`, rj.alias, rj.labelCol)
-		orderExpr = fmt.Sprintf(`%s."%s" %s NULLS LAST, base."id" DESC`, rj.alias, rj.labelCol, strings.ToUpper(sortDir))
+		orderExpr = p.Dialect.OrderNullsLast(sortExpr, strings.ToUpper(sortDir)) + `, base."id" DESC`
 	}
 	if validGroup != "" {
-		orderExpr = fmt.Sprintf(`base."%s" ASC NULLS LAST, %s`, validGroup, orderExpr)
+		orderExpr = p.Dialect.OrderNullsLast("base."+quoteIdent(validGroup), "ASC") + ", " + orderExpr
 	}
 
 	var (
@@ -367,7 +367,7 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 			sortExpr = fmt.Sprintf(`COALESCE(%s."%s", '')`, rj.alias, rj.labelCol)
 			orderExpr = fmt.Sprintf(`%s %s, base."id" DESC`, sortExpr, strings.ToUpper(sortDir))
 			if validGroup != "" {
-				orderExpr = fmt.Sprintf(`base."%s" ASC NULLS LAST, %s`, validGroup, orderExpr)
+				orderExpr = p.Dialect.OrderNullsLast("base."+quoteIdent(validGroup), "ASC") + ", " + orderExpr
 			}
 		} else if validSort != "id" && p.sortColumnNullable(qctx, conn, res, validSort) {
 			// The NULLs come last on every dialect, as the cursor of the next page expects.
@@ -375,7 +375,7 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 			sortNullable = true
 			orderExpr = fmt.Sprintf(`%sbase."%s" %s, base."id" DESC`, nullsLast(sortExpr), validSort, strings.ToUpper(sortDir))
 			if validGroup != "" {
-				orderExpr = fmt.Sprintf(`base."%s" ASC NULLS LAST, %s`, validGroup, orderExpr)
+				orderExpr = p.Dialect.OrderNullsLast("base."+quoteIdent(validGroup), "ASC") + ", " + orderExpr
 			}
 		}
 		if isAPI(r) {

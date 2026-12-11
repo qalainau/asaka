@@ -103,9 +103,9 @@ func (p *Panel) handleGlobalSearch(r *web.Request) *web.Response {
 				for _, c := range res.Columns {
 					if c.Searchable {
 						if rj, ok := joinMap[c.Name]; ok {
-							searchCols = append(searchCols, fmt.Sprintf(`CAST(%s."%s" AS TEXT) ILIKE $%d`, rj.alias, rj.labelCol, patternIdx))
+							searchCols = append(searchCols, p.Dialect.ILIKE(fmt.Sprintf(`%s.%s`, rj.alias, quoteIdent(rj.labelCol)), fmt.Sprintf("$%d", patternIdx)))
 						} else {
-							searchCols = append(searchCols, fmt.Sprintf(`CAST(base."%s" AS TEXT) ILIKE $%d`, c.Name, patternIdx))
+							searchCols = append(searchCols, p.Dialect.ILIKE("base."+quoteIdent(c.Name), fmt.Sprintf("$%d", patternIdx)))
 						}
 					}
 				}
@@ -223,10 +223,18 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 
 	var hasDemoTables bool
 	if conn != nil {
-		_ = conn.QueryRowContext(
-			qctx,
-			`SELECT to_regclass('public.orders') IS NOT NULL AND to_regclass('public.customers') IS NOT NULL`,
-		).Scan(&hasDemoTables)
+		if p.Dialect.SupportsToRegclass() {
+			_ = conn.QueryRowContext(qctx, `SELECT to_regclass('public.orders') IS NOT NULL AND to_regclass('public.customers') IS NOT NULL`).Scan(&hasDemoTables)
+		} else {
+			var n int
+			q := `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('orders', 'customers')`
+			if p.Dialect.IsMySQL() {
+				q = `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ('orders', 'customers')`
+			}
+			if err := conn.QueryRowContext(qctx, q).Scan(&n); err == nil {
+				hasDemoTables = n == 2
+			}
+		}
 	}
 
 	var kpis []StatCard
@@ -237,8 +245,8 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 	if hasDemoTables {
 		// 1. KPI aggregates
 		var activeOrders, totalPipeline, enterpriseCustomers int64
-		_ = conn.QueryRowContext(qctx, `SELECT COUNT(*), COALESCE(SUM("amount"), 0) FROM "orders" WHERE "status" != 'cancelled'`).Scan(&activeOrders, &totalPipeline)
-		_ = conn.QueryRowContext(qctx, `SELECT COUNT(*) FROM "customers" WHERE "rank" = 'vip'`).Scan(&enterpriseCustomers)
+		_ = conn.QueryRowContext(qctx, p.Dialect.RewriteSQL(`SELECT COUNT(*), COALESCE(SUM("amount"), 0) FROM "orders" WHERE "status" != 'cancelled'`)).Scan(&activeOrders, &totalPipeline)
+		_ = conn.QueryRowContext(qctx, p.Dialect.RewriteSQL(`SELECT COUNT(*) FROM "customers" WHERE "rank" = 'vip'`)).Scan(&enterpriseCustomers)
 
 		var avgOrderValue int64
 		if activeOrders > 0 {
@@ -286,7 +294,7 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 		statusOrder := []string{"pending", "processing", "shipped", "completed", "cancelled"}
 		statusCounts := make(map[string]StatusBreakdownItem)
 
-		if sbRows, err := conn.QueryContext(qctx, `SELECT "status", COUNT(*), COALESCE(SUM("amount"), 0) FROM "orders" GROUP BY "status"`); err == nil {
+		if sbRows, err := conn.QueryContext(qctx, p.Dialect.RewriteSQL(`SELECT "status", COUNT(*), COALESCE(SUM("amount"), 0) FROM "orders" GROUP BY "status"`)); err == nil {
 			for sbRows.Next() {
 				var st string
 				var cnt, amt int64
@@ -343,7 +351,7 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 			ORDER BY revenue DESC, c."id" ASC
 			LIMIT 6
 		`
-		if tcRows, err := conn.QueryContext(qctx, topSQL); err == nil {
+		if tcRows, err := conn.QueryContext(qctx, p.Dialect.RewriteSQL(topSQL)); err == nil {
 			for tcRows.Next() {
 				var item TopCustomerItem
 				if err := tcRows.Scan(&item.ID, &item.CompanyName, &item.OrderCount, &item.Revenue); err == nil {
@@ -363,7 +371,7 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 			ORDER BY o."id" DESC
 			LIMIT 8
 		`
-		if roRows, err := conn.QueryContext(qctx, recentSQL); err == nil {
+		if roRows, err := conn.QueryContext(qctx, p.Dialect.RewriteSQL(recentSQL)); err == nil {
 			for roRows.Next() {
 				var item RecentOrderItem
 				if err := roRows.Scan(&item.ID, &item.OrderNumber, &item.CustomerName, &item.ItemSummary, &item.Status, &item.Amount, &item.DueDate); err == nil {

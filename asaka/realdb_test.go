@@ -37,6 +37,7 @@ type realDBEnv struct {
 	conn    *db.DB
 	handler http.Handler
 	ctx     context.Context
+	dsn     string
 }
 
 func (e *realDBEnv) serve(req *http.Request) *httptest.ResponseRecorder {
@@ -120,7 +121,7 @@ func (e *realDBEnv) idOf(t *testing.T, name string) int64 {
 	return id
 }
 
-func realDBSetup(t *testing.T) *realDBEnv {
+func realDBSetup(t *testing.T, configure ...func(*asaka.Panel)) *realDBEnv {
 	t.Helper()
 	driver := strings.ToLower(strings.TrimSpace(os.Getenv("ASAKA_TEST_DRIVER")))
 	dsn := strings.TrimSpace(os.Getenv("ASAKA_TEST_DSN"))
@@ -221,6 +222,16 @@ func realDBSetup(t *testing.T) *realDBEnv {
 		),
 	})
 
+	if dialect.IsMySQL() {
+		for _, table := range []string{"asaka_ci_widgets", "asaka_ci_gadgets"} {
+			if _, err := conn.ExecContext(ctx, "ALTER TABLE "+dialect.QuoteIdent(table)+" MODIFY COLUMN name VARCHAR(190) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, change := range configure {
+		change(p)
+	}
 	router := routing.New()
 	p.Mount(router)
 	h, err := router.Handler()
@@ -229,7 +240,7 @@ func realDBSetup(t *testing.T) *realDBEnv {
 	}
 	h = h.Through(middleware.StartSession{Store: session.NewMemoryStore(time.Hour)}, inertia.Middleware{Version: func(*web.Request) string { return "test" }})
 
-	return &realDBEnv{conn: conn, handler: &web.Kernel{Handler: h}, ctx: ctx}
+	return &realDBEnv{conn: conn, handler: &web.Kernel{Handler: h}, ctx: ctx, dsn: dsn}
 }
 
 func TestRealDB(t *testing.T) {

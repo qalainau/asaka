@@ -108,7 +108,7 @@ func (p *Panel) handleRelatedList(r *web.Request, res *Resource) *web.Response {
 		var searchOr []string
 		for _, c := range rel.Columns {
 			if c.Searchable || c.Type == "text" {
-				searchOr = append(searchOr, fmt.Sprintf(`CAST("%s" AS TEXT) ILIKE $%d`, c.Name, argIdx))
+				searchOr = append(searchOr, p.Dialect.ILIKE(quoteIdent(c.Name), fmt.Sprintf("$%d", argIdx)))
 			}
 		}
 		if len(searchOr) > 0 {
@@ -177,7 +177,7 @@ func (p *Panel) handleRelatedManyToManyList(
 	if search != "" {
 		var searchOr []string
 		for _, c := range rel.Columns {
-			searchOr = append(searchOr, fmt.Sprintf(`CAST(rel."%s" AS TEXT) ILIKE $%d`, c.Name, argIdx))
+			searchOr = append(searchOr, p.Dialect.ILIKE("rel."+quoteIdent(c.Name), fmt.Sprintf("$%d", argIdx)))
 		}
 		if len(searchOr) > 0 {
 			whereParts = append(whereParts, "("+strings.Join(searchOr, " OR ")+")")
@@ -607,7 +607,7 @@ func (p *Panel) handleRelatedAttachableOptions(r *web.Request, res *Resource) *w
 	argIdx := 1
 	whereParts, args, argIdx = p.appendTenantWhere(r, res, "", whereParts, args, argIdx)
 	if q != "" {
-		whereParts = append(whereParts, fmt.Sprintf(`CAST(%s AS TEXT) ILIKE $%d`, quoteIdent(titleCol), argIdx))
+		whereParts = append(whereParts, p.Dialect.ILIKE(quoteIdent(titleCol), fmt.Sprintf("$%d", argIdx)))
 		args = append(args, "%"+q+"%")
 		argIdx++
 	}

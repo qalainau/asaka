@@ -68,6 +68,14 @@ func (d Dialect) ILIKE(expr, placeholder string) string {
 	}
 }
 
+// OrderNullsLast sorts a nullable expression with NULL values after all others.
+func (d Dialect) OrderNullsLast(expr, dir string) string {
+	if d.IsMySQL() {
+		return nullsLast(expr) + expr + " " + dir
+	}
+	return expr + " " + dir + " NULLS LAST"
+}
+
 // CastFloat casts expr to a 64-bit floating-point value for the dialect.
 func (d Dialect) CastFloat(expr string) string {
 	switch d.Normalized() {

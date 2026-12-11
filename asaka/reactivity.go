@@ -102,7 +102,7 @@ func (p *Panel) handleFieldOptions(r *web.Request, res *Resource) *web.Response 
 	args := []any{}
 	argIdx := 1
 	if q != "" {
-		whereParts = append(whereParts, fmt.Sprintf(`CAST("%s" AS TEXT) ILIKE $%d`, target.RelationLabelCol, argIdx))
+		whereParts = append(whereParts, p.Dialect.ILIKE(quoteIdent(target.RelationLabelCol), fmt.Sprintf("$%d", argIdx)))
 		args = append(args, "%"+q+"%")
 		argIdx++
 	}

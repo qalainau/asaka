@@ -162,7 +162,7 @@ func buildFilterWhereFor(
 		case "query_builder":
 			raw := strings.TrimSpace(q.Get("filter_" + f.Name))
 			if raw != "" {
-				clause, qbArgs, nextIdx := buildQueryBuilderClause(f, raw, argIdx)
+				clause, qbArgs, nextIdx := buildQueryBuilderClause(f, raw, argIdx, d)
 				if clause != "" {
 					activeFilters[f.Name] = raw
 					whereParts = append(whereParts, clause)

@@ -58,10 +58,10 @@ type queryBuilderRule struct {
 }
 
 // buildQueryBuilderClause parses a serialized QueryBuilderFilter payload and
-// returns a parameterized PostgreSQL predicate, its arguments, and the next
+// returns a parameterized predicate, its arguments, and the next
 // placeholder index. Unknown fields, invalid operators, malformed JSON, and
 // rules beyond maxQueryBuilderRules are safely ignored.
-func buildQueryBuilderClause(f Filter, rawJSON string, argIdx int) (string, []any, int) {
+func buildQueryBuilderClause(f Filter, rawJSON string, argIdx int, d Dialect) (string, []any, int) {
 	if strings.TrimSpace(rawJSON) == "" || len(f.Constraints) == 0 {
 		return "", nil, argIdx
 	}
@@ -104,14 +104,20 @@ func buildQueryBuilderClause(f Filter, rawJSON string, argIdx int) (string, []an
 				if val == "" {
 					continue
 				}
-				parts = append(parts, fmt.Sprintf(`CAST(%s AS TEXT) ILIKE $%d`, col, nextIdx))
+				parts = append(parts, d.ILIKE(col, fmt.Sprintf("$%d", nextIdx)))
 				args = append(args, "%"+val+"%")
 				nextIdx++
 			case "not_contains":
 				if val == "" {
 					continue
 				}
-				parts = append(parts, fmt.Sprintf(`CAST(%s AS TEXT) NOT ILIKE $%d`, col, nextIdx))
+				match := d.ILIKE(col, fmt.Sprintf("$%d", nextIdx))
+				if d.Normalized() == DialectPostgres {
+					match = strings.Replace(match, " ILIKE ", " NOT ILIKE ", 1)
+				} else {
+					match = "NOT (" + match + ")"
+				}
+				parts = append(parts, match)
 				args = append(args, "%"+val+"%")
 				nextIdx++
 			case "=", "!=":
@@ -125,14 +131,14 @@ func buildQueryBuilderClause(f Filter, rawJSON string, argIdx int) (string, []an
 				if val == "" {
 					continue
 				}
-				parts = append(parts, fmt.Sprintf(`CAST(%s AS TEXT) ILIKE $%d`, col, nextIdx))
+				parts = append(parts, d.ILIKE(col, fmt.Sprintf("$%d", nextIdx)))
 				args = append(args, val+"%")
 				nextIdx++
 			case "ends_with":
 				if val == "" {
 					continue
 				}
-				parts = append(parts, fmt.Sprintf(`CAST(%s AS TEXT) ILIKE $%d`, col, nextIdx))
+				parts = append(parts, d.ILIKE(col, fmt.Sprintf("$%d", nextIdx)))
 				args = append(args, "%"+val)
 				nextIdx++
 			case "is_blank":

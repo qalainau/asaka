@@ -2,6 +2,19 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.38.0] - 2026-12-11
+
+### Fixed
+- MySQL and SQLite: the built-in Auth and Profile pages, opt-in RBAC, relation managers, the query builder, dashboard widgets that query your tables, global search (`Cmd+K`), live-form option creation, drag-and-drop reorder, restoring soft-deleted rows and PDF export with search no longer use PostgreSQL-only SQL.
+  - RBAC creates `asaka_roles` and `asaka_user_roles` at runtime with the DDL of your database (before, only PostgreSQL's), checks for them without `to_regclass`, and upserts roles with `ON DUPLICATE KEY UPDATE` on MySQL.
+  - Case-insensitive search in relation managers, the query builder, CSV export with filters, option search and the dashboard uses the dialect's `ILIKE` (`LOWER(...) LIKE LOWER(...)` on MySQL and SQLite). The query builder's "does not contain" works the same way.
+  - Table totals cast with the dialect instead of `::float8`, and sorting by a relation label or grouping puts NULLs last on MySQL too (`Dialect.OrderNullsLast`).
+  - The demo dashboard finds its `orders` and `customers` tables on MySQL and SQLite.
+
+### Added
+- Real-database tests for all of the above (`asaka/realdb_features_test.go`), run in CI on PostgreSQL 16, MySQL 8.4 and SQLite. MySQL and SQLite are no longer marked experimental for the features the tests cover; see Status in the README for what is not yet tested.
+- MCP implementation version now reports `0.38.0`.
+
 ## [v0.37.2] - 2026-12-11
 
 ### Fixed

@@ -36,8 +36,9 @@ func insertReturningID(ctx context.Context, conn *db.DB, d Dialect, insertSQL st
 		}
 		return res.LastInsertId()
 	}
+	q, a := d.RewriteSQLWithArgs(insertSQL+` RETURNING "id"`, args...)
 	var id int64
-	err := conn.QueryRowContext(ctx, insertSQL+` RETURNING "id"`, args...).Scan(&id)
+	err := conn.QueryRowContext(ctx, q, a...).Scan(&id)
 	return id, err
 }
 

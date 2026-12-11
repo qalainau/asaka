@@ -1078,7 +1078,7 @@ func (p *Panel) handleExportPDF(r *web.Request, res *Resource) *web.Response {
 
 	orderExpr := fmt.Sprintf(`base.%s %s, base."id" DESC`, quoteIdent(validSort), strings.ToUpper(sortDir))
 	if rj, ok := joinMap[validSort]; ok {
-		orderExpr = fmt.Sprintf(`%s.%s %s NULLS LAST, base."id" DESC`, rj.alias, quoteIdent(rj.labelCol), strings.ToUpper(sortDir))
+		orderExpr = p.Dialect.OrderNullsLast(fmt.Sprintf(`%s.%s`, rj.alias, quoteIdent(rj.labelCol)), strings.ToUpper(sortDir)) + `, base."id" DESC`
 	}
 
 	whereClause := " WHERE " + strings.Join(whereParts, " AND ")
