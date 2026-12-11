@@ -358,6 +358,13 @@ func (p *Panel) handleUpdateModel(r *web.Request, res *Resource) *web.Response {
 		return web.Fail(err)
 	}
 	meta := takeSaveMeta(payload)
+	return p.updateModelPayload(r, res, key, payload, meta, nil)
+}
+
+// updateModelPayload shares validation, conversion, hooks and writes between
+// whole-form saves, section saves and history restores.
+func (p *Panel) updateModelPayload(r *web.Request, res *Resource, key any, payload map[string]any, meta saveMeta, restore *historyRestore) *web.Response {
+	var err error
 	// A save of one section validates and writes that section's fields; the
 	// version still covers the whole record, so it is checked against full.
 	full := res
@@ -366,6 +373,21 @@ func (p *Panel) handleUpdateModel(r *web.Request, res *Resource) *web.Response {
 		if res, resp = res.sectionResource(p.tr(r), meta.section, payload); resp != nil {
 			return resp
 		}
+	}
+	if restore != nil {
+		partial := *res
+		partial.FormSchema = nil
+		partial.Fields = restore.fields
+		if len(full.FormSchema) > 0 {
+			required := map[string]bool{}
+			for _, f := range schemaValidationFields(full.FormSchema, payload) {
+				required[f.Name] = f.Required
+			}
+			for i := range partial.Fields {
+				partial.Fields[i].Required = required[partial.Fields[i].Name]
+			}
+		}
+		res = &partial
 	}
 	if resp := p.refuseNotEditable(r, res, key, payload); resp != nil {
 		return resp
@@ -407,8 +429,18 @@ func (p *Panel) handleUpdateModel(r *web.Request, res *Resource) *web.Response {
 			return p.newStale(full, version, row, meta.original)
 		}
 	}
-	fieldErrs, err = res.Model.update(r, key, valuesByColumn(cols, vals), p.modelScope(r, res), p.modelAudit(res, key, "updated", summary), guard)
+	action := "updated"
+	if restore != nil {
+		action = "history_restored"
+		summary = fmt.Sprintf("Restored %s #%v to before entry #%d", res.SingularLabel, key, restore.entry.ID)
+		guard = p.historyRestoreGuard(r, full, key, restore)
+	}
+	fieldErrs, err = res.Model.update(r, key, valuesByColumn(cols, vals), p.modelScope(r, res), p.modelAudit(res, key, action, summary), guard)
 	if err != nil {
+		var conflict *historyConflictError
+		if errors.As(err, &conflict) {
+			return web.JSON(map[string]any{"conflicts": conflict.conflicts}).WithStatus(http.StatusConflict)
+		}
 		return modelWriteFailure(p.tr(r), err, false)
 	}
 	if len(fieldErrs) > 0 {
@@ -421,6 +453,10 @@ func (p *Panel) handleUpdateModel(r *web.Request, res *Resource) *web.Response {
 
 	p.publishSaved(r, full, key, meta.client)
 
+	if restore != nil {
+		r.Session().Flash("flash", p.tr(r).T("historyRestored"))
+		return web.JSON(map[string]any{"ok": true, "skipped": restore.skipped})
+	}
 	if meta.sectionSent {
 		return p.sectionSaved(r, full, res, key)
 	}

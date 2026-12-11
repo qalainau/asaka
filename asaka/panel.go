@@ -65,6 +65,7 @@ type Panel struct {
 	TenantResolver        func(context.Context) (any, bool)
 	NotificationRecipient func(*web.Request) string
 	EnableActivityLog     bool
+	recordHistory         bool
 	ExposeQuerySQL        bool
 	QueryTimeout          time.Duration
 	// BulkLimit is the most rows one bulk delete or bulk action may take (0 means 10,000). A Resource's own BulkLimit wins.
@@ -635,6 +636,14 @@ func (p *Panel) mount(route *routing.Router) {
 				return handle(r, p.requestResource(r, res))
 			}
 		}
+		forHistory := func(handle func(*web.Request, *Resource) *web.Response) func(*web.Request) *web.Response {
+			return func(r *web.Request) *web.Response {
+				if !p.hasRecordHistory(r, res) {
+					return web.Abort(http.StatusNotFound)
+				}
+				return forRes(handle)(r)
+			}
+		}
 		base := fmt.Sprintf("%s/%s", p.Prefix, res.Slug)
 		route.Get(base, p.withGuard(forRes(p.handleIndex)))
 		if p.savedViews.Enabled {
@@ -659,6 +668,8 @@ func (p *Panel) mount(route *routing.Router) {
 		route.Delete(base+"/_api/force-delete/{id}", p.withGuard(forRes(p.handleForceDelete)))
 		route.Post(base, p.withGuard(forRes(p.handleStore)))
 		route.Get(base+"/{id}", p.withGuard(forRes(p.handleViewPage)))
+		route.Get(base+"/{id}/history", p.withGuard(forHistory(p.handleRecordHistory)))
+		route.Post(base+"/{id}/history/{entry}/restore", p.withGuard(forHistory(p.handleHistoryRestore)))
 		route.Get(base+"/{id}/pdf", p.withGuard(forRes(p.handleRecordPDF)))
 		route.Get(base+"/{id}/edit", p.withGuard(forRes(p.handleEditPage)))
 		route.Put(base+"/{id}", p.withGuard(forRes(p.handleUpdate)))

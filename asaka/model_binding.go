@@ -42,6 +42,7 @@ type ModelBinding interface {
 	create(ctx context.Context, values map[string]any, audit createAuditFunc) (key any, fieldErrs map[string]string, err error)
 	update(ctx context.Context, key any, values map[string]any, scope recordScope, audit auditFunc, guard versionGuard) (fieldErrs map[string]string, err error)
 	version(ctx context.Context, key any, scope recordScope) (string, error)
+	snapshotRecord(ctx context.Context, key any, scope recordScope) (map[string]any, error)
 	delete(ctx context.Context, key any, scope recordScope, soft bool, audit auditFunc) error
 	bulkDelete(ctx context.Context, keys []any, scope recordScope, soft bool, audit bulkAuditFunc) (deleted int, err error)
 	restore(ctx context.Context, key any, scope recordScope, audit auditFunc) error
@@ -964,4 +965,13 @@ func runScope[T, U any](ctx context.Context, user *U, scope func(context.Context
 		return nil, false
 	}
 	return out, true
+}
+
+// snapshotRecord reads typed values for comparisons with an activity audit.
+func (b *binding[T]) snapshotRecord(ctx context.Context, key any, scope recordScope) (map[string]any, error) {
+	m, err := b.find(ctx, key, scope)
+	if err != nil {
+		return nil, err
+	}
+	return b.snapshot(&m), nil
 }

@@ -6,6 +6,7 @@ import ActionModal, { type ActionDef } from '@/components/ActionModal';
 import AdminLayout, { type NavItemDef, type PanelMeta } from '@/components/AdminLayout';
 import InfolistRenderer, { type InfolistNode } from '@/components/InfolistRenderer';
 import type { AsakaNotification } from '@/components/NotificationCenter';
+import RecordHistory from '@/components/RecordHistory';
 import RelationManagerPanel, { type RelationTabDef } from '@/components/RelationManagerPanel';
 import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer';
 import { useI18n } from '@/lib/i18n';
@@ -29,6 +30,8 @@ export default function ResourceView({
     resource,
     record,
     record_meta,
+    recordHistory,
+    recordVersion,
     header_widgets,
     footer_widgets,
     flash,
@@ -38,6 +41,8 @@ export default function ResourceView({
     nav: NavItemDef[];
     resource: ResourceSchemaProp;
     record: Record<string, unknown>;
+    recordHistory?: boolean;
+    recordVersion?: string;
     record_meta?: { can_update?: boolean; can_delete?: boolean; actions?: RecordActionMeta };
     header_widgets?: WidgetPayload[];
     footer_widgets?: WidgetPayload[];
@@ -194,6 +199,8 @@ export default function ResourceView({
                         />
                     </div>
                 )}
+
+                {recordHistory && recordVersion && <RecordHistory key={`${resource.slug}/${id}`} endpoint={`${panel.prefix}/${resource.slug}/${encodeURIComponent(id)}/history`} version={recordVersion} />}
 
                 <WidgetRenderer widgets={footer_widgets} />
             </div>

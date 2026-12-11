@@ -451,3 +451,9 @@ func TestRealDBSavedViews(t *testing.T) {
 	}
 	realDBStatus(t, e.do("GET", "/admin/widgets/views", nil), 200)
 }
+
+// The shared fixture creates activity_logs and Model-backed resources in the
+// disposable database selected by ASAKA_TEST_DRIVER (SQLite, MySQL or PostgreSQL).
+func TestRealDBRecordHistory(t *testing.T) {
+	rhRoundTrip(t)
+}

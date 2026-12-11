@@ -254,6 +254,18 @@ func (p *Panel) handleViewPage(r *web.Request, res *Resource) *web.Response {
 	if !ok {
 		return web.Abort(http.StatusNotFound)
 	}
+	history := !isAPI(r) && p.hasRecordHistory(r, res)
+	var historyVersion string
+	var err error
+	if history {
+		historyVersion, err = res.Model.version(r, id, p.modelScope(r, res))
+		if err != nil {
+			if isNotFound(err) {
+				return web.Abort(http.StatusNotFound)
+			}
+			return web.Fail(err)
+		}
+	}
 	record, err := p.fetchRecordByID(r, res, id, res.SoftDeletes)
 	if err != nil {
 		return web.Fail(err)
@@ -273,6 +285,8 @@ func (p *Panel) handleViewPage(r *web.Request, res *Resource) *web.Response {
 	}
 	props := p.sharedPageProps(r)
 	props["resource"] = res.toSchemaFor(r)
+	props["recordHistory"] = history
+	props["recordVersion"] = historyVersion
 	recordMeta := res.evaluateRecordPageMeta(r, record, res.hasResumeAction() && p.recordTrashed(r, res, record))
 	p.addReplicateURLs(res, recordMeta, record)
 	props["record_meta"] = recordMeta
@@ -311,6 +325,7 @@ func (p *Panel) handleEditPage(r *web.Request, res *Resource) *web.Response {
 	// what BeforeFill made of it for the form.
 	meta := res.evaluateRecordPageMeta(r, record, res.hasResumeAction() && p.recordTrashed(r, res, record))
 	p.addReplicateURLs(res, meta, record)
+	history := p.hasRecordHistory(r, res) && res.Policy.AllowsView(r) && res.Policy.AllowsViewRecord(r, record)
 	res.stripPolicyColumns(record)
 	if res.Hooks.BeforeFill != nil {
 		record = res.Hooks.BeforeFill(r, record)
@@ -321,6 +336,7 @@ func (p *Panel) handleEditPage(r *web.Request, res *Resource) *web.Response {
 
 	props := p.sharedPageProps(r)
 	props["resource"] = res.toSchemaFor(r)
+	props["recordHistory"] = history
 	props["record_meta"] = meta
 	props["record"] = record
 	if version != "" {

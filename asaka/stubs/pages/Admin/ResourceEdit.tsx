@@ -72,6 +72,7 @@ export default function ResourceEdit({
     resource,
     record,
     recordVersion,
+    recordHistory,
     record_meta,
     relation_options = {},
     header_widgets,
@@ -84,6 +85,7 @@ export default function ResourceEdit({
     resource: ResourceSchemaProp;
     record: Record<string, unknown>;
     recordVersion?: string;
+    recordHistory?: boolean;
     record_meta?: { can_delete?: boolean; actions?: RecordActionMeta };
     relation_options?: Record<string, SchemaOption[]>;
     header_widgets?: WidgetPayload[];
@@ -590,6 +592,8 @@ export default function ResourceEdit({
                         />
                     </div>
                 )}
+
+                {recordHistory && <Link className="text-sm font-semibold text-cyan-700 underline focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-cyan-400" href={`${panel.prefix}/${resource.slug}/${encodeURIComponent(id)}#history`}>{t('history')}</Link>}
 
                 <WidgetRenderer widgets={footer_widgets} />
             </div>

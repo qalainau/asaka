@@ -10,6 +10,13 @@ package asaka
 // database.
 var serverMessages = map[string]map[string]string{
 	"en": {
+		"historyNotUpdate":       "Only update entries can be restored.",
+		"historyReadOnly":        "You may not restore this field.",
+		"historyUnsupported":     "This field type cannot be restored.",
+		"historyNothing":         "There are no fields you can restore.",
+		"historyVersionRequired": "Reload the record before restoring.",
+		"historyRestored":        "Record restored.",
+
 		"savedViewNameLength": "Use a name between 1 and 100 characters.",
 		"savedViewNameUnique": "You already have a view with this name.",
 		"savedViewLimit":      "You can save up to 50 views per resource.",
@@ -185,6 +192,13 @@ var serverMessages = map[string]map[string]string{
 		"pdfDateTimeLayout": "2006-01-02 15:04",
 	},
 	"ja": {
+		"historyNotUpdate":       "更新の記録だけ戻せます。",
+		"historyReadOnly":        "この項目は戻せません。",
+		"historyUnsupported":     "この種類の項目は戻せません。",
+		"historyNothing":         "戻せる項目がありません。",
+		"historyVersionRequired": "画面を読み直してから戻してください。",
+		"historyRestored":        "変更の前に戻しました。",
+
 		"savedViewNameLength": "名前は1〜100文字で入力してください。",
 		"savedViewNameUnique": "同じ名前のビューがあります。",
 		"savedViewLimit":      "ビューは一覧ごとに50件まで保存できます。",
@@ -352,6 +366,13 @@ var serverMessages = map[string]map[string]string{
 		"pdfDateTimeLayout": "2006年1月2日 15:04",
 	},
 	"ar": {
+		"historyNotUpdate":       "يمكن استعادة إدخالات التحديث فقط.",
+		"historyReadOnly":        "لا يمكنك استعادة هذا الحقل.",
+		"historyUnsupported":     "لا يمكن استعادة هذا النوع من الحقول.",
+		"historyNothing":         "لا توجد حقول يمكنك استعادتها.",
+		"historyVersionRequired": "أعد تحميل السجل قبل الاستعادة.",
+		"historyRestored":        "تمت استعادة السجل.",
+
 		"savedViewNameLength": "استخدم اسماً من حرف واحد إلى 100 حرف.",
 		"savedViewNameUnique": "لديك عرض محفوظ بهذا الاسم بالفعل.",
 		"savedViewLimit":      "يمكنك حفظ 50 عرضاً لكل مورد.",

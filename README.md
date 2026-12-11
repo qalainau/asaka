@@ -1136,3 +1136,22 @@ panel.WithSavedViews(asaka.SavedViewsConfig{Enabled: true})
 - Routes (JSON): `GET` and `POST {prefix}/{slug}/views`, `PUT` and `DELETE {prefix}/{slug}/views/{id}`. Names are 1–100 characters and unique per owner and resource; one owner may keep 50 views per resource (`422` otherwise). The list's Inertia props carry `saved_views` and `active_view` (from `?view=<id>`). The JSON API and MCP do not use views.
 - If the views cannot be read (for example the table cannot be created), the list still opens with an empty menu.
 - Projects with copied pages need `asaka install --force` (or copy `pages/Admin/ResourceIndex.tsx`, the new `components/SavedViewsMenu.tsx` and `lib/i18n.ts`).
+
+## Record history and restore (v0.40+)
+
+The view page of a record can list its history and put a change back:
+
+```go
+panel.EnableActivityLog = true
+panel.WithRecordHistory(true)
+```
+
+- It works for resources with a `Model`, when `activity_logs` has a `changes` column (the old and new value of each changed column are already written there on edits). Without these the routes are `404` and the page shows nothing; `asaka:doctor` notes a missing `changes` column.
+- `GET {prefix}/{slug}/{id}/history?page=N` lists the record's entries, newest first, 20 at a time, with each changed column as label, old and new value. Columns the viewer may not see (`VisibleFor`, hidden, not in `Fields`) are left out. It needs the same permissions as the view page. Resources with a non-integer key (UUID, ULID, string) have no history: their entries have no `record_id`, so the section and the routes are not there.
+- **Restore to before this change** (`POST {prefix}/{slug}/{id}/history/{entry}/restore`) puts back the old values of an update entry:
+  - only columns in `Fields` that the user may edit; files, relations, repeaters, builders and similar fields are skipped and listed with a reason;
+  - if a column changed again after the entry, the answer is `409` with the conflicting columns and nothing is written; the page then offers **Restore anyway** (`force`). Values are compared as stored, so a value the database writes back in another form (for example JSON in a text field that PostgreSQL reformats) can show as changed; **Restore anyway** applies it;
+  - the record version the page opened with is checked as for any save (`409` when someone saved in between), also on resources with `LastWriteWins`;
+  - the write is a normal update of those columns: validation, type conversion, the update policy, hooks, model events, tenant scope, and a new activity entry (`history_restored`, "Restored Order #12 to before entry #N", with its own changes). Entries that are not updates (create, delete, restore) cannot be restored (`422`).
+- Values are shown as they were stored (no currency or date formatting), and the summaries stay in English, as the activity log does.
+- Projects with copied pages need `asaka install --force` (or copy `pages/Admin/ResourceView.tsx`, `pages/Admin/ResourceEdit.tsx`, the new `components/RecordHistory.tsx` and `lib/i18n.ts`).

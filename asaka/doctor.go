@@ -313,7 +313,7 @@ func FormatDoctorReport(issues []DoctorIssue) string {
 // an activity_logs table that cannot record changes. It does not affect Doctor.
 func (p *Panel) DoctorNotes(ctx context.Context) []string {
 	logs, changes := false, false
-	if p.EnableActivityLog {
+	if p.EnableActivityLog || p.recordHistory {
 		func() {
 			defer func() { _ = recover() }()
 			conn := db.From(ctx)
@@ -335,6 +335,9 @@ func (p *Panel) DoctorNotes(ctx context.Context) []string {
 		}()
 	}
 	notes := modelNotes(p, logs, changes)
+	if p.recordHistory && !changes {
+		notes = append(notes, `WithRecordHistory is enabled but activity_logs has no "changes" column; record history is unavailable`)
+	}
 	if p.NotificationRecipient == nil && !p.hasNotificationAccounts() {
 		notes = append(notes, "panel has no NotificationRecipient (WithNotificationRecipient), so its bell shows only notifications for everyone; asaka.Bell messages sent to a user will not show there")
 	}

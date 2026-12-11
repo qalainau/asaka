@@ -2,6 +2,13 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.40.0] - 2026-12-11
+
+### Added
+- Record history and restore: `Panel.WithRecordHistory(true)` adds a **History** section to the view page of resources with a `Model` (needs `EnableActivityLog` and an `activity_logs.changes` column). It lists the record's changes, newest first, without columns the viewer may not see, and **Restore to before this change** puts back the old values of an update through the normal save path (validation, update policy, hooks, model events, tenant, stale check, a new `history_restored` activity entry). Only columns the user may edit are restored; columns changed again since are a `409` until **Restore anyway**. Routes: `GET {prefix}/{slug}/{id}/history`, `POST {prefix}/{slug}/{id}/history/{entry}/restore`. Tested on PostgreSQL, MySQL and SQLite.
+- `asaka:doctor` notes `WithRecordHistory` without a `changes` column.
+- MCP implementation version now reports `0.40.0`.
+
 ## [v0.39.0] - 2026-12-11
 
 ### Added

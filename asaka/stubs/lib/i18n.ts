@@ -78,6 +78,16 @@ export function registerPanelI18n(cfg?: PanelI18nConfig | null) {
 
 const MESSAGES: Record<string, Record<string, string>> = {
     en: {
+        history: "History",
+        historyRestore: "Restore to before this change",
+        historyForce: "Restore anyway",
+        historyConflicts: "Fields changed later",
+        historyEmpty: "No history.",
+        historyMore: "Load more",
+        historyFailed: "Could not complete the request.",
+        historyConfirm: "Restore these fields?",
+        historySkipped: "Skipped fields",
+
         savedViews: 'Views',
         saveCurrentView: 'Save current view',
         shareView: 'Share with team',
@@ -584,6 +594,16 @@ const MESSAGES: Record<string, Record<string, string>> = {
         'sys:on': 'on',
     },
     ja: {
+        history: "履歴",
+        historyRestore: "この変更の前に戻す",
+        historyForce: "それでも戻す",
+        historyConflicts: "あとで変わった項目",
+        historyEmpty: "履歴はありません。",
+        historyMore: "もっと読む",
+        historyFailed: "処理できませんでした。",
+        historyConfirm: "次の項目を戻しますか？",
+        historySkipped: "戻さない項目",
+
         savedViews: 'ビュー',
         saveCurrentView: '今の表示を保存',
         shareView: 'チームと共有',
@@ -1090,6 +1110,16 @@ const MESSAGES: Record<string, Record<string, string>> = {
         customFieldMissing: 'カスタムフィールド {name} が登録されていません。registerAsakaField(...) を呼び出してください。',
     },
     ar: {
+        history: "السجل",
+        historyRestore: "استعادة ما قبل هذا التغيير",
+        historyForce: "الاستعادة على أي حال",
+        historyConflicts: "حقول تغيرت لاحقًا",
+        historyEmpty: "لا يوجد سجل.",
+        historyMore: "تحميل المزيد",
+        historyFailed: "تعذر إكمال الطلب.",
+        historyConfirm: "هل تريد استعادة هذه الحقول؟",
+        historySkipped: "حقول تم تخطيها",
+
         savedViews: 'العروض',
         saveCurrentView: 'حفظ العرض الحالي',
         shareView: 'مشاركة مع الفريق',
