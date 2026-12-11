@@ -718,7 +718,7 @@ function PasswordInputField({
                 placeholder={field.placeholder}
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white py-2 pe-9 ps-3 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-300 bg-white py-2 pe-9 ps-3 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
             />
             <button
                 type="button"
@@ -869,7 +869,7 @@ function SearchableSelect({
                         return !prev;
                     });
                 }}
-                className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-start text-sm transition hover:border-slate-400 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:hover:border-slate-600"
+                className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-start text-sm transition hover:border-slate-400 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:hover:border-slate-600 placeholder:text-slate-500 dark:placeholder:text-slate-400"
             >
                 <span id={`${id}-value`}
                     className={
@@ -895,7 +895,7 @@ function SearchableSelect({
                             value={query}
                             onChange={(e) => setQuery(e.target.value)}
                             placeholder={t('searchOptionsPlaceholder')}
-                            className="w-full bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-slate-100 dark:placeholder:text-slate-500"
+                            className="w-full bg-transparent text-xs text-slate-800 placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-slate-100 dark:placeholder:text-slate-400"
                         />
                         {loadingRemote && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-slate-500 dark:text-slate-400" />}
                     </div>
@@ -1006,7 +1006,7 @@ function MultiSelectField({
         <div ref={containerRef} className="relative">
             <div
                 onClick={() => { if (!open) { document.getElementById(id ?? '')?.focus(); setOpen(true); } }}
-                className="flex min-h-[38px] w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm transition hover:border-slate-400 focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800"
+                className="flex min-h-[38px] w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm transition hover:border-slate-400 focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
             >
                 {selected.length > 0 && (
                     selected.map((val, index) => {
@@ -1066,7 +1066,7 @@ function MultiSelectField({
                                 value={query}
                                 onChange={(e) => setQuery(e.target.value)}
                                 placeholder={t('searchOptionsPlaceholder')}
-                                className="w-full bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-slate-100"
+                                className="w-full bg-transparent text-xs text-slate-800 placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-slate-100 dark:placeholder:text-slate-400"
                             />
                         </div>
                     )}
@@ -1123,7 +1123,7 @@ function CheckboxField({
                 checked={checked}
                 required={field.required}
                 onChange={(e) => onChange(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:border-slate-600 dark:bg-slate-900 dark:text-cyan-400"
+                className="h-4 w-4 rounded border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:border-slate-600 dark:bg-slate-900 dark:text-cyan-400 placeholder:text-slate-500 dark:placeholder:text-slate-400"
             />
             <span className="text-sm font-medium text-slate-800 dark:text-slate-200">
                 {tLabel(field.label)}
@@ -1216,7 +1216,7 @@ function CheckboxListField({
                             type="checkbox"
                             checked={isChecked}
                             onChange={() => toggle(opt.value)}
-                            className="h-3.5 w-3.5 rounded border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:text-cyan-400"
+                            className="h-3.5 w-3.5 rounded border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:text-cyan-400 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                         />
                         <span>{tLabel(opt.label)}</span>
                     </label>
@@ -1261,7 +1261,7 @@ function RadioField({
                             value={opt.value}
                             checked={isSelected}
                             onChange={() => onChange(opt.value)}
-                            className="h-3.5 w-3.5 border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:text-cyan-400"
+                            className="h-3.5 w-3.5 border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:text-cyan-400 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                         />
                         <span>{tLabel(opt.label)}</span>
                     </label>
@@ -1392,7 +1392,7 @@ function ColorPickerField({
                     value={value}
                     onChange={(e) => onChange(e.target.value)}
                     placeholder="#06b6d4"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-900"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-900 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                 />
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1673,7 +1673,7 @@ function RichEditorField({
         'rounded-md p-1.5 text-slate-600 transition hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white';
 
     return (
-        <div className="overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800">
+        <div className="overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400">
             <div className="flex flex-wrap items-center gap-0.5 border-b border-slate-200 bg-slate-50 px-2 py-1.5 dark:border-slate-700 dark:bg-slate-900/70">
                 <button type="button" title={t('fmtBold')} onClick={() => exec('bold')} className={btnClass}>
                     <Bold className="h-3.5 w-3.5" />
@@ -1764,7 +1764,7 @@ function MarkdownEditorField({
         'rounded-md p-1.5 text-slate-600 transition hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white';
 
     return (
-        <div className="overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800">
+        <div className="overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-2 py-1.5 dark:border-slate-700 dark:bg-slate-900/70">
                 <div className="flex items-center gap-1">
                     <button
@@ -1875,7 +1875,7 @@ function TagsInputField({
 
     return (
         <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800">
+            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400">
                 {tags.map((tag) => (
                     <span
                         key={tag}
@@ -1908,7 +1908,7 @@ function TagsInputField({
                         if (draft.trim()) addTag(draft);
                     }}
                     placeholder={field.placeholder || t('tagPlaceholder')}
-                    className="min-w-[140px] flex-1 bg-transparent py-0.5 text-xs text-slate-800 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-slate-100"
+                    className="min-w-[140px] flex-1 bg-transparent py-0.5 text-xs text-slate-800 placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-slate-100 dark:placeholder:text-slate-400"
                 />
             </div>
 
@@ -1981,7 +1981,7 @@ function KeyValueField({
                                 const next = rows.map((r, i) => (i === idx ? { ...r, k: e.target.value } : r));
                                 sync(next);
                             }}
-                            className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
+                            className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                         />
                         <input
                             type="text"
@@ -1992,7 +1992,7 @@ function KeyValueField({
                                 const next = rows.map((r, i) => (i === idx ? { ...r, v: e.target.value } : r));
                                 sync(next);
                             }}
-                            className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
+                            className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                         />
                         <button
                             type="button"
@@ -2246,7 +2246,7 @@ function BuilderField({
                                                         required={bf.required}
                                                         value={String(item.data[bf.name] ?? '')}
                                                         onChange={(e) => updateBlockField(idx, bf.name, e.target.value)}
-                                                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
+                                                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                     >
                                                         {(bf.options ?? []).map((opt) => (
                                                             <option key={opt.value} value={opt.value}>
@@ -2262,7 +2262,7 @@ function BuilderField({
                                                         placeholder={bf.placeholder}
                                                         value={String(item.data[bf.name] ?? '')}
                                                         onChange={(e) => updateBlockField(idx, bf.name, e.target.value)}
-                                                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
+                                                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                     />
                                                 ) : bf.type === 'checkbox' || bf.type === 'toggle' ? (
                                                     <input
@@ -2280,7 +2280,7 @@ function BuilderField({
                                                         placeholder={bf.placeholder}
                                                         value={String(item.data[bf.name] ?? '')}
                                                         onChange={(e) => updateBlockField(idx, bf.name, e.target.value)}
-                                                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
+                                                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                     />
                                                 )}
                                             </div>
@@ -2440,7 +2440,7 @@ function RepeaterField({
                                                             required={sf.required}
                                                             value={String(row[sf.name] ?? '')}
                                                             onChange={(e) => updateRow(idx, sf.name, e.target.value)}
-                                                            className="h-7 w-full rounded border border-transparent bg-transparent px-1.5 text-xs hover:border-slate-200 focus:border-cyan-500 focus:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:hover:border-slate-700 dark:focus:bg-slate-800"
+                                                            className="h-7 w-full rounded border border-transparent bg-transparent px-1.5 text-xs hover:border-slate-200 focus:border-cyan-500 focus:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:hover:border-slate-700 dark:focus:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                         >
                                                             {(sf.options ?? []).map((opt) => (
                                                                 <option key={opt.value} value={opt.value}>
@@ -2457,7 +2457,7 @@ function RepeaterField({
                                                                 onChange={(e) =>
                                                                     updateRow(idx, sf.name, e.target.checked)
                                                                 }
-                                                                className="h-3.5 w-3.5 rounded border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:text-cyan-400"
+                                                                className="h-3.5 w-3.5 rounded border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:text-cyan-400 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                             />
                                                         </div>
                                                     ) : (
@@ -2622,7 +2622,7 @@ function RepeaterField({
                                                     required={sf.required}
                                                     value={String(row[sf.name] ?? '')}
                                                     onChange={(e) => updateRow(idx, sf.name, e.target.value)}
-                                                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
+                                                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                 >
                                                     {(sf.options ?? []).map((opt) => (
                                                         <option key={opt.value} value={opt.value}>
@@ -2637,7 +2637,7 @@ function RepeaterField({
                                                         type="checkbox"
                                                         checked={parseBoolValue(row[sf.name])}
                                                         onChange={(e) => updateRow(idx, sf.name, e.target.checked)}
-                                                        className="h-4 w-4 rounded border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:text-cyan-400"
+                                                        className="h-4 w-4 rounded border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:text-cyan-400 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                     />
                                                     <span>{parseBoolValue(row[sf.name]) ? t('yes') : t('no')}</span>
                                                 </label>
@@ -2649,7 +2649,7 @@ function RepeaterField({
                                                     placeholder={sf.placeholder}
                                                     value={String(row[sf.name] ?? '')}
                                                     onChange={(e) => updateRow(idx, sf.name, e.target.value)}
-                                                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
+                                                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                 />
                                             )}
                                         </div>
@@ -3125,7 +3125,7 @@ function FieldNodeView({
                                 required={field.required}
                                 value={String(formValues[field.name] ?? '')}
                                 onChange={(e) => onChange(field.name, e.target.value)}
-                                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                             >
                                 {field.type === 'belongs_to' && (
                                     <option value="">
@@ -3186,7 +3186,7 @@ function FieldNodeView({
                     value={String(formValues[field.name] ?? '')}
                     placeholder={field.placeholder}
                     onChange={(e) => onChange(field.name, e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                 />
             ) : field.type === 'password' ? (
                 <PasswordInputField
@@ -3206,7 +3206,7 @@ function FieldNodeView({
                     required={field.required}
                     value={normalizeDateTimeLocal(formValues[field.name])}
                     onChange={(e) => onChange(field.name, e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                 />
             ) : (
                 <input
@@ -3225,7 +3225,7 @@ function FieldNodeView({
                     placeholder={field.placeholder}
                     value={String(formValues[field.name] ?? '')}
                     onChange={(e) => onChange(field.name, e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                 />
             )}
             </fieldset>

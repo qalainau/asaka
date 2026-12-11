@@ -185,7 +185,7 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                         onChange={(e) => setQuery(e.target.value)}
                         onKeyDown={handleInputKeyDown}
                         placeholder={t('searchPlaceholder')}
-                        className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-slate-100"
+                        className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-slate-100 dark:placeholder:text-slate-400"
                     />
                     {serverMs !== null && query.trim() !== '' && (
                         <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300">

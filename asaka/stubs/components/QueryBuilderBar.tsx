@@ -326,7 +326,7 @@ export default function QueryBuilderBar({
                                         aria-label={t('qbField')}
                                         value={rule.field}
                                         onChange={(e) => handleFieldChange(idx, e.target.value)}
-                                        className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                        className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                     >
                                         {constraints.map((c) => (
                                             <option key={c.name} value={c.name}>
@@ -340,7 +340,7 @@ export default function QueryBuilderBar({
                                         aria-label={t('qbOperator')}
                                         value={rule.op}
                                         onChange={(e) => handleOpChange(idx, e.target.value)}
-                                        className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                        className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                     >
                                         {ops.map((op) => (
                                             <option key={op.value} value={op.value}>
@@ -356,7 +356,7 @@ export default function QueryBuilderBar({
                                                 aria-label={t('qbValue')}
                                                 value={rule.value}
                                                 onChange={(e) => handleValueChange(idx, e.target.value)}
-                                                className="min-w-[160px] flex-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 sm:flex-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                                className="min-w-[160px] flex-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 sm:flex-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                             >
                                                 <option value="">{t('selectEllipsis')}</option>
                                                 {(constraint?.options ?? []).map((opt) => (
@@ -372,7 +372,7 @@ export default function QueryBuilderBar({
                                                 value={rule.value}
                                                 onChange={(e) => handleValueChange(idx, e.target.value)}
                                                 onKeyDown={handleKeyDown}
-                                                className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                                className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                             />
                                         ) : fieldType === 'number' ? (
                                             <input
@@ -383,7 +383,7 @@ export default function QueryBuilderBar({
                                                 value={rule.value}
                                                 onChange={(e) => handleValueChange(idx, e.target.value)}
                                                 onKeyDown={handleKeyDown}
-                                                className="w-36 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                                className="w-36 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                             />
                                         ) : (
                                             <input
@@ -393,7 +393,7 @@ export default function QueryBuilderBar({
                                                 value={rule.value}
                                                 onChange={(e) => handleValueChange(idx, e.target.value)}
                                                 onKeyDown={handleKeyDown}
-                                                className="min-w-[180px] flex-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 sm:max-w-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                                className="min-w-[180px] flex-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 sm:max-w-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                             />
                                         ))}
 

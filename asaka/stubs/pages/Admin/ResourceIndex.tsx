@@ -2006,7 +2006,7 @@ export default function ResourceIndex({
                                             value={searchText}
                                             onChange={(e) => setSearchText(e.target.value)}
                                             placeholder={t('liveSearchPlaceholder')}
-                                            className="w-64 rounded-lg border border-slate-300 bg-slate-50 py-1.5 pe-3 ps-9 text-sm focus:border-cyan-500 focus:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
+                                            className="w-64 rounded-lg border border-slate-300 bg-slate-50 py-1.5 pe-3 ps-9 text-sm focus:border-cyan-500 focus:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                         />
                                     </form>
 
@@ -2026,7 +2026,7 @@ export default function ResourceIndex({
                                                 onChange={(e) =>
                                                     visitWithParams({ [`filter_${f.name}`]: e.target.value, page: 1 })
                                                 }
-                                                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                             >
                                                 <option value="">{t('filterAll', { label: tLabel(f.label) })}</option>
                                                 {opts.map((opt) => (
@@ -2054,7 +2054,7 @@ export default function ResourceIndex({
                                             onChange={(e) =>
                                                 visitWithParams({ group: e.target.value, page: 1 })
                                             }
-                                            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                         >
                                             <option value="">{t('groupByEllipsis')}</option>
                                             {schema.groups.map((g) => (
@@ -2098,7 +2098,7 @@ export default function ResourceIndex({
                                                                                 [col.name]: !e.target.checked,
                                                                             }))
                                                                         }
-                                                                        className="h-3.5 w-3.5 rounded border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:text-cyan-400"
+                                                                        className="h-3.5 w-3.5 rounded border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:text-cyan-400 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                                     />
                                                                     <span className="truncate">{tLabel(col.label)}</span>
                                                                 </label>
@@ -2234,7 +2234,7 @@ export default function ResourceIndex({
                                                         onChange={(e) =>
                                                             handleRangeChange(`${f.name}_from`, e.target.value)
                                                         }
-                                                        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                                        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                     />
                                                     <span className="text-slate-500 dark:text-slate-400">–</span>
                                                     <input
@@ -2244,7 +2244,7 @@ export default function ResourceIndex({
                                                         onChange={(e) =>
                                                             handleRangeChange(`${f.name}_to`, e.target.value)
                                                         }
-                                                        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                                        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                     />
                                                 </div>
                                             );
@@ -2262,7 +2262,7 @@ export default function ResourceIndex({
                                                     onChange={(e) =>
                                                         handleRangeChange(`${f.name}_min`, e.target.value, 300)
                                                     }
-                                                    className="w-24 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                                    className="w-24 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                 />
                                                 <span className="text-slate-500 dark:text-slate-400">–</span>
                                                 <input
@@ -2273,7 +2273,7 @@ export default function ResourceIndex({
                                                     onChange={(e) =>
                                                         handleRangeChange(`${f.name}_max`, e.target.value, 300)
                                                     }
-                                                    className="w-24 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                                    className="w-24 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                 />
                                             </div>
                                         );
@@ -2669,7 +2669,7 @@ export default function ResourceIndex({
                                                                                     await showInlineConflict(resp, id, col.name, val);
                                                                                 }
                                                                             }}
-                                                                            className="h-4 w-4 rounded border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:text-cyan-400"
+                                                                            className="h-4 w-4 rounded border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:text-cyan-400 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                                         />
                                                                     </td>
                                                                 );
@@ -3245,7 +3245,7 @@ export default function ResourceIndex({
                                                                             [f.name]: e.target.value,
                                                                         }))
                                                                     }
-                                                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
+                                                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                                 >
                                                                     {f.type === 'belongs_to' && (
                                                                         <option value="">
@@ -3273,7 +3273,7 @@ export default function ResourceIndex({
                                                                             [f.name]: e.target.value,
                                                                         }))
                                                                     }
-                                                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
+                                                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                                 />
                                                             ) : (
                                                                 <input
@@ -3287,7 +3287,7 @@ export default function ResourceIndex({
                                                                             [f.name]: e.target.value,
                                                                         }))
                                                                     }
-                                                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
+                                                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                                 />
                                                             )}
                                                             {formErrors[f.name] && (
@@ -3521,7 +3521,7 @@ export default function ResourceIndex({
                                         }
                                     }}
                                     placeholder={t('importCsvPastePlaceholder')}
-                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800"
+                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                 />
                             </div>
 
@@ -3562,7 +3562,7 @@ export default function ResourceIndex({
                                                                 [header]: e.target.value,
                                                             }))
                                                         }
-                                                        className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                                                        className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                     >
                                                         <option value="">{t('skipColumn')}</option>
                                                         {effectiveFields.map((f) => (

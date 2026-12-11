@@ -6,7 +6,7 @@ import { asakaHeaders } from '@/lib/csrf';
 import { usePanelI18n } from '@/lib/i18n';
 
 type Field = { name: string; label: string; type?: string; autoComplete?: string; required?: boolean; value?: string; readOnly?: boolean };
-export const accountInputClass = 'w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white';
+export const accountInputClass = 'w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400';
 
 export function useAccountSubmit(url: string, method = 'POST') {
     const [errors, setErrors] = useState<Record<string, string>>({});

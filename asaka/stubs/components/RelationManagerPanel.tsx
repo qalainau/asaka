@@ -169,7 +169,7 @@ export default function RelationManagerPanel({
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                             placeholder={t('searchEllipsis')}
-                            className="w-44 rounded-lg border border-slate-200 bg-slate-50 py-1.5 ps-8 pe-2.5 text-xs text-slate-900 outline-none focus:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                            className="w-44 rounded-lg border border-slate-200 bg-slate-50 py-1.5 ps-8 pe-2.5 text-xs text-slate-900 outline-none focus:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400"
                         />
                     </div>
                     {relation.can_attach && relation.type === 'belongs_to_many' && (
