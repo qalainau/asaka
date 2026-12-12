@@ -628,7 +628,8 @@ func (b *bulkRun) finish(msg string) *web.Response {
 		b.r.Session().Flash("flash", msg)
 	}
 	b.p.flashBulkResult(b)
-	return web.Redirect(fmt.Sprintf("%s/%s", b.p.Prefix, b.res.Slug))
+	// The result itself is in the session; the count lets a client that keeps no session see that nothing ran.
+	return web.Redirect(fmt.Sprintf("%s/%s", b.p.Prefix, b.res.Slug)).WithHeader("X-Asaka-Done", strconv.Itoa(done))
 }
 
 // bulkStored is what the next list page needs to show the rows of a result.
@@ -924,7 +925,7 @@ func (p *Panel) runEach(r *web.Request, res *Resource, action *Action, e *bulkEn
 func (p *Panel) prepareBulkAction(r *web.Request, res *Resource, action *Action, entries []*bulkEntry, body bulkBody) (*bulkRun, *web.Response) {
 	run := &bulkRun{p: p, r: r, res: res, label: action.Label, kind: "action", entries: entries, allOrNothing: action.Each == nil, requestID: body.RequestID}
 	_, _, scoped := p.tenantScope(r, res)
-	perRecord := res.Policy.CanViewRecord != nil || isAPI(r) || res.Policy.CanUpdateRecord != nil || action.Authorize != nil || action.Each != nil
+	perRecord := res.Policy.CanViewRecord != nil || isAPI(r) || res.Policy.CanUpdateRecord != nil || action.Authorize != nil || action.Each != nil || action.Visible != nil || action.Disabled != nil
 	if perRecord || scoped || p.readScopeOf(r, res) != nil {
 		if err := p.loadBulkRecords(r, res, entries, false, perRecord); err != nil {
 			return run, web.Fail(err)
@@ -946,7 +947,8 @@ func (p *Panel) prepareBulkAction(r *web.Request, res *Resource, action *Action,
 		if action.Authorize != nil {
 			run.refuseWith(action.Authorize)
 		}
-		if isAPI(r) || action.queued {
+		// The screen hides or disables the button for such a record; a hand-made request must not run it either.
+		{
 			run.refuseWith(func(r *web.Request, rec map[string]any) bool {
 				return (!isAPI(r) || res.Policy.AllowsUpdate(r) && res.Policy.AllowsView(r)) && (action.Visible == nil || action.Visible(rec)) && (action.Disabled == nil || !action.Disabled(rec))
 			})

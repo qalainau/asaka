@@ -12,11 +12,13 @@ func (route contractRoute) formScenarios() []contractRoute {
 		return nil
 	}
 	var out []contractRoute
+	choiceState := map[string][]string{}
 	emit := func(kind, target string, steps []contractStep) {
 		out = append(out, contractRoute{Name: route.Name + "-" + kind + "-" + target, Path: route.Path, Kind: "form_scenario", Resource: route.Resource, Hash: hashContractValue(struct {
 			Base  string
 			Steps []contractStep
 		}{route.Hash, steps}), Steps: steps})
+		choiceState = map[string][]string{}
 	}
 	fields := route.AsakaForm.Fields
 	scope := "record"
@@ -43,10 +45,10 @@ func (route contractRoute) formScenarios() []contractRoute {
 			return nil, "", "", false
 		}
 		f := find(c.Field)
-		if f == nil || !f.visible || f.blocked || f.Selector == "" || f.field.Disabled || f.field.ReadOnly || f.NotEditable || f.DisabledWhen != nil || f.field.OptionsResolver != nil {
+		if f == nil || !f.visible || f.blocked || f.Selector == "" || f.field.Disabled || f.field.ReadOnly || f.NotEditable || f.DisabledWhen != nil || f.field.OptionsResolver != nil || f.field.AfterStateUpdated != nil {
 			return nil, "", "", false
 		}
-		if !f.Editable && !(f.Type == "select" && !f.field.Searchable && !f.Multiple) {
+		if !f.Editable && !contractChoice(f.field) {
 			return nil, "", "", false
 		}
 		candidates := []string{c.Value, "Example", "", "0", "1", "false", "true", "other"}
@@ -78,12 +80,30 @@ func (route contractRoute) formScenarios() []contractRoute {
 		}
 		return f, yes, no, hasYes && hasNo
 	}
-	set := func(f *contractContractField, v string) contractStep {
-		action := "fill"
-		if f.Type == "select" {
-			action = "select"
+	set := func(f *contractContractField, v string) []contractStep {
+		if f.Type != "select" {
+			return []contractStep{{Action: "fill", Selector: f.Selector, Value: v}}
 		}
-		return contractStep{Action: action, Selector: f.Selector, Value: v}
+		if !f.field.Searchable && !f.Multiple {
+			return []contractStep{{Action: "select", Selector: f.Selector, Value: v}}
+		}
+		wrapper := contractAttr("data-asaka-form", scope) + " " + contractAttr("data-asaka-field", f.Name)
+		var steps []contractStep
+		if f.Multiple {
+			selected, ok := choiceState[f.Name]
+			if !ok {
+				selected = contractChoiceValues(route.AsakaForm.initial[f.Name])
+			}
+			for _, value := range selected {
+				steps = append(steps, contractStep{Action: "click", Selector: wrapper + " " + contractAttr("data-asaka-remove-value", value)})
+			}
+			choiceState[f.Name] = []string{v}
+		}
+		steps = append(steps, contractStep{Action: "click", Selector: wrapper + " [data-asaka-trigger]"}, contractStep{Action: "click", Selector: wrapper + " " + contractAttr("data-asaka-option", v)})
+		if f.Multiple {
+			steps = append(steps, contractStep{Action: "click", Selector: wrapper + " [data-asaka-trigger]"})
+		}
+		return steps
 	}
 	reverse := func(f contractContractField) ([]contractStep, bool) {
 		var steps []contractStep
@@ -114,7 +134,7 @@ func (route contractRoute) formScenarios() []contractRoute {
 		if f.NotEditable && !f.blocked {
 			permission = append(permission, f.Reveal...)
 			selector := f.Selector
-			if selector == "" {
+			if selector == "" || !contractNative(f.field) {
 				selector = contractAttr("data-asaka-form", scope) + " " + contractAttr("data-asaka-field", f.Name) + " > fieldset"
 			}
 			permission = append(permission, contractStep{Action: "assert_disabled", Selector: selector})
@@ -125,6 +145,83 @@ func (route contractRoute) formScenarios() []contractRoute {
 		if f.blocked {
 			continue
 		}
+		choiceState = map[string][]string{}
+		state := map[string]any{}
+		for key, value := range route.AsakaForm.initial {
+			state[key] = value
+		}
+		var prepareField []contractStep
+		canReveal := true
+		for _, condition := range f.VisibleWhen {
+			if condition.Matches(state) {
+				continue
+			}
+			driver, value, _, ok := values(condition)
+			if !ok || driver.Name == f.Name {
+				canReveal = false
+				break
+			}
+			prepareField = append(prepareField, set(driver, value)...)
+			state[driver.Name] = value
+		}
+		if !f.field.Disabled && !f.field.ReadOnly && !f.NotEditable && f.DisabledWhen == nil && contractBrowserGap(f.field, route.AsakaForm.initial[f.Name]) == "" && canReveal && contractConditionsMatch(f.VisibleWhen, state) {
+			steps := append(prepareField, f.Reveal...)
+			wrapper := contractAttr("data-asaka-form", scope) + " " + contractAttr("data-asaka-field", f.Name)
+			switch {
+			case contractChoice(f.field):
+				value := f.Options[0]
+				steps = append(steps, set(&f, value)...)
+				selected := "document.querySelector(" + contractJS(wrapper) + ")?.getAttribute('data-asaka-value')"
+				if f.Multiple {
+					steps = append(steps, contractStep{Action: "wait_fn", Value: selected + "===" + contractJS(contractJS([]string{value}))})
+					steps = append(steps, contractStep{Action: "click", Selector: wrapper + " [data-asaka-trigger]"}, contractStep{Action: "click", Selector: wrapper + " " + contractAttr("data-asaka-option", f.Options[1])}, contractStep{Action: "click", Selector: wrapper + " [data-asaka-trigger]"})
+					steps = append(steps, contractStep{Action: "wait_fn", Value: selected + "===" + contractJS(contractJS([]string{value, f.Options[1]}))})
+					steps = append(steps, contractStep{Action: "click", Selector: wrapper + " " + contractAttr("data-asaka-remove-value", value)}, contractStep{Action: "wait_fn", Value: selected + "===" + contractJS(contractJS([]string{f.Options[1]}))})
+				} else {
+					steps = append(steps, contractStep{Action: "wait_fn", Value: selected + "===" + contractJS(value)})
+				}
+				emit("choose", f.Name, steps)
+			case contractRows(f.field):
+				count := contractRowCount(f.field, route.AsakaForm.initial[f.Name])
+				rows := wrapper + " [data-asaka-row]"
+				row := wrapper + " " + contractAttr("data-asaka-row", fmt.Sprint(count))
+				expr := "document.querySelectorAll(" + contractJS(rows) + ").length==="
+				steps = append(steps, contractStep{Action: "wait_fn", Value: expr + fmt.Sprint(count)}, contractStep{Action: "click", Selector: wrapper + " [data-asaka-add-row]"}, contractStep{Action: "wait_fn", Value: expr + fmt.Sprint(count+1)})
+				plain := f.field.SubFields
+				if f.Type == "builder" {
+					plain = f.field.Blocks[0].Fields
+				}
+				input := ""
+				if f.Type == "key_value" {
+					input = row + ` input[type="text"]`
+				} else {
+					for i, sub := range plain {
+						if sub.Type == "text" || sub.Type == "email" || sub.Type == "number" || sub.Type == "date" {
+							input = row + " > :last-child > :nth-child(" + fmt.Sprint(i+1) + ") input"
+							if f.Type == "repeater" && f.field.Compact {
+								input = row + " > td:nth-child(" + fmt.Sprint(i+2) + ") input"
+							}
+							steps = append(steps, contractStep{Action: "fill", Selector: input, Value: contractSample(sub)}, contractStep{Action: "assert_value", Selector: input, Value: contractSample(sub)})
+							break
+						}
+					}
+				}
+				if f.Type == "key_value" {
+					steps = append(steps, contractStep{Action: "fill", Selector: input, Value: "Example"}, contractStep{Action: "assert_value", Selector: input, Value: "Example"})
+				}
+				steps = append(steps, contractStep{Action: "click", Selector: row + " [data-asaka-remove-row]"}, contractStep{Action: "wait_fn", Value: expr + fmt.Sprint(count)})
+				emit("rows", f.Name, steps)
+			case contractEditor(f.field):
+				value := contractSample(f.field)
+				property := "value"
+				if f.Type == "rich_editor" {
+					property = "textContent"
+				}
+				steps = append(steps, contractStep{Action: "fill", Selector: f.Selector, Value: value}, contractStep{Action: "wait_fn", Value: "document.querySelector(" + contractJS(f.Selector) + ")?." + property + "===" + contractJS(value)})
+				emit("edit", f.Name, steps)
+			}
+		}
+		choiceState = map[string][]string{}
 		if len(f.VisibleWhen) > 0 {
 			c := f.VisibleWhen[0]
 			control, yes, no, ok := values(c)
@@ -140,7 +237,7 @@ func (route contractRoute) formScenarios() []contractRoute {
 					break
 				}
 				state[driver.Name] = value
-				prepare = append(prepare, set(driver, value))
+				prepare = append(prepare, set(driver, value)...)
 			}
 			if ok {
 				state[control.Name] = yes
@@ -154,18 +251,18 @@ func (route contractRoute) formScenarios() []contractRoute {
 				back, canReturn := reverse(f)
 				if canReturn {
 					target := contractAttr("data-asaka-form", scope) + " " + contractAttr("data-asaka-field", f.Name)
-					steps := append(prepare, set(control, yes))
+					steps := append(prepare, set(control, yes)...)
 					steps = append(steps, f.Reveal...)
 					steps = append(steps, contractStep{Action: "wait_visible", Selector: target})
 					if f.Editable {
 						steps = append(steps, contractStep{Action: "fill", Selector: f.Selector, Value: contractSample(f.field)})
 					}
 					steps = append(steps, back...)
-					steps = append(steps, set(control, no))
+					steps = append(steps, set(control, no)...)
 					steps = append(steps, f.Reveal...)
 					steps = append(steps, contractStep{Action: "wait_hidden", Selector: target})
 					steps = append(steps, back...)
-					steps = append(steps, set(control, yes))
+					steps = append(steps, set(control, yes)...)
 					steps = append(steps, f.Reveal...)
 					steps = append(steps, contractStep{Action: "wait_visible", Selector: target})
 					if f.Editable {
@@ -176,7 +273,8 @@ func (route contractRoute) formScenarios() []contractRoute {
 			}
 		}
 
-		if f.RequiredWhen != nil && !f.Required && f.Selector != "" {
+		choiceState = map[string][]string{}
+		if f.RequiredWhen != nil && !f.Required && contractNative(f.field) {
 			control, yes, no, ok := values(f.RequiredWhen)
 			if ok {
 				state := map[string]any{}
@@ -195,11 +293,11 @@ func (route contractRoute) formScenarios() []contractRoute {
 			back, canReturn := reverse(f)
 			if ok && canReturn {
 				expr := "document.querySelector(" + contractJS(f.Selector) + ")?.required==="
-				steps := []contractStep{set(control, yes)}
+				steps := set(control, yes)
 				steps = append(steps, f.Reveal...)
 				steps = append(steps, contractStep{Action: "wait_fn", Value: expr + "true"})
 				steps = append(steps, back...)
-				steps = append(steps, set(control, no))
+				steps = append(steps, set(control, no)...)
 				steps = append(steps, f.Reveal...)
 				steps = append(steps, contractStep{Action: "wait_fn", Value: expr + "false"})
 				emit("required", f.Name, steps)
@@ -262,4 +360,38 @@ func (route contractRoute) formScenarios() []contractRoute {
 		}
 	}
 	return out
+}
+
+func contractConditionsMatch(conditions []*Condition, state map[string]any) bool {
+	for _, condition := range conditions {
+		if !condition.Matches(state) {
+			return false
+		}
+	}
+	return true
+}
+
+func contractChoiceValues(initial any) []string {
+	data, _ := json.Marshal(initial)
+	if text, ok := initial.(string); ok {
+		text = strings.TrimSpace(text)
+		if !strings.HasPrefix(text, "[") {
+			data, _ = json.Marshal(strings.Split(text, ","))
+		} else {
+			data = []byte(text)
+		}
+	}
+	var values []any
+	if json.Unmarshal(data, &values) != nil {
+		return nil
+	}
+	var selected []string
+	for _, value := range values {
+		if value != nil {
+			if text := strings.TrimSpace(fmt.Sprint(value)); text != "" {
+				selected = append(selected, text)
+			}
+		}
+	}
+	return selected
 }

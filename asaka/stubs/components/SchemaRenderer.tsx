@@ -859,6 +859,7 @@ function SearchableSelect({
                 />
             )}
             <button
+                data-asaka-trigger
                 ref={triggerRef}
                 type="button"
                 aria-haspopup="listbox"
@@ -890,6 +891,7 @@ function SearchableSelect({
                     <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2 dark:border-slate-800">
                         <Search className="h-3.5 w-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
                         <input
+                            data-asaka-search
                             ref={inputRef} aria-label={t('searchPlaceholder')}
                             type="text"
                             value={query}
@@ -911,6 +913,7 @@ function SearchableSelect({
                                     <li key={opt.value}>
                                         <button
                                             type="button"
+                                            data-asaka-option={opt.value}
                                             role="option"
                                             aria-selected={isSelected}
                                             onClick={() => {
@@ -1019,6 +1022,7 @@ function MultiSelectField({
                                 <span>{opt ? tLabel(opt.label) : val}</span>
                                 <button
                                     type="button"
+                                    data-asaka-remove-value={val}
                                     ref={(button) => {
                                         if (button) removeButtonRefs.current.set(val, button);
                                         else removeButtonRefs.current.delete(val);
@@ -1043,6 +1047,7 @@ function MultiSelectField({
                     })
                 )}
                 <button
+                    data-asaka-trigger
                     ref={toggleRef}
                     type="button" aria-expanded={open} id={id}
                     aria-labelledby={[labelId, selected.length === 0 ? `${id}-placeholder` : undefined].filter(Boolean).join(' ') || undefined}
@@ -1061,7 +1066,8 @@ function MultiSelectField({
                         <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2 dark:border-slate-800">
                             <Search className="h-3.5 w-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
                             <input
-                                ref={inputRef} aria-label={t('searchPlaceholder')}
+                                data-asaka-search
+                            ref={inputRef} aria-label={t('searchPlaceholder')}
                                 type="text"
                                 value={query}
                                 onChange={(e) => setQuery(e.target.value)}
@@ -1080,6 +1086,7 @@ function MultiSelectField({
                                     <li key={opt.value}>
                                         <button
                                             type="button"
+                                            data-asaka-option={opt.value}
                                             onClick={() => toggleOption(opt.value)}
                                             className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-start text-xs transition ${
                                                 isSel
@@ -1530,6 +1537,7 @@ function FileUploadField({
                 }`}
             >
                 <input
+                    data-asaka-file-input
                     ref={fileInputRef} id={id} aria-labelledby={labelId}
                     type="file"
                     accept={field.accept}
@@ -1718,6 +1726,7 @@ function RichEditorField({
             <div
                 ref={editorRef} id={id} role="textbox" aria-multiline="true" aria-labelledby={labelId}
                 contentEditable
+                data-asaka-editor
                 suppressContentEditableWarning
                 onInput={emitHtml}
                 onBlur={handleBlur}
@@ -1820,7 +1829,7 @@ function MarkdownEditorField({
             </div>
 
             {tab === 'write' ? (
-                <textarea id={id} aria-labelledby={labelId}
+                <textarea data-asaka-editor id={id} aria-labelledby={labelId}
                     ref={taRef}
                     rows={6}
                     required={field.required}
@@ -1971,7 +1980,7 @@ function KeyValueField({
             </div>
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
                 {rows.map((row, idx) => (
-                    <div key={idx} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 px-2.5 py-2">
+                    <div data-asaka-row={idx} key={idx} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 px-2.5 py-2">
                         <input
                             type="text"
                             aria-label={field.key_label ? tLabel(field.key_label) : t('kvKeyPlaceholder')}
@@ -1996,6 +2005,7 @@ function KeyValueField({
                         />
                         <button
                             type="button"
+                            data-asaka-remove-row
                             onClick={() => {
                                 const next = rows.filter((_, i) => i !== idx);
                                 sync(next.length > 0 ? next : [{ k: '', v: '' }]);
@@ -2011,6 +2021,7 @@ function KeyValueField({
             <div className="border-t border-slate-100 bg-slate-50/60 px-3 py-2 dark:border-slate-800 dark:bg-slate-900/40">
                 <button
                     type="button"
+                    data-asaka-add-row
                     onClick={() => sync([...rows, { k: '', v: '' }])}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-700 hover:text-cyan-600 dark:text-cyan-400"
                 >
@@ -2078,7 +2089,7 @@ function CodeEditorField({
                         <div key={i}>{i + 1}</div>
                     ))}
                 </div>
-                <textarea id={id} aria-labelledby={labelId}
+                <textarea data-asaka-editor id={id} aria-labelledby={labelId}
                     rows={Math.min(14, Math.max(5, lines))}
                     spellCheck={false}
                     onBlur={() => { escapeTab.current = false; }}
@@ -2182,6 +2193,7 @@ function BuilderField({
                         return (
                             <div
                                 key={idx}
+                                data-asaka-row={idx}
                                 className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900/70"
                             >
                                 <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
@@ -2224,6 +2236,7 @@ function BuilderField({
                                         <button
                                             type="button"
                                             title={t('removeItem')}
+                                            data-asaka-remove-row
                                             onClick={() => removeBlock(idx)}
                                             className="rounded-md p-1 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:text-slate-400"
                                         >
@@ -2297,6 +2310,7 @@ function BuilderField({
                 {blocksDef.map((block) => (
                     <button
                         key={block.type}
+                        data-asaka-add-row={block.type}
                         type="button"
                         onClick={() => addBlock(block)}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-cyan-400 bg-cyan-50/70 px-3 py-1.5 text-xs font-semibold text-cyan-700 transition hover:bg-cyan-100/80 dark:border-cyan-800 dark:bg-cyan-950/40 dark:text-cyan-300 dark:hover:bg-cyan-950/70"
@@ -2427,6 +2441,7 @@ function RepeaterField({
                                     return (
                                         <tr
                                             key={idx}
+                                            data-asaka-row={idx}
                                             className="group transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
                                         >
                                             <td className="px-2 py-1 text-center font-mono text-[11px] text-slate-500 dark:text-slate-400">
@@ -2509,6 +2524,7 @@ function RepeaterField({
                                                     <button
                                                         type="button"
                                                         title={t('removeItem')}
+                                                        data-asaka-remove-row
                                                         onClick={() => removeRow(idx)}
                                                         className="rounded p-1 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400 dark:text-slate-400"
                                                     >
@@ -2526,6 +2542,7 @@ function RepeaterField({
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/70 px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-900/50">
                     <button
                         type="button"
+                        data-asaka-add-row
                         onClick={addRow}
                         className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-cyan-700 transition hover:bg-cyan-50 dark:text-cyan-400 dark:hover:bg-cyan-950/50"
                     >
@@ -2563,6 +2580,7 @@ function RepeaterField({
                         return (
                             <div
                                 key={idx}
+                                data-asaka-row={idx}
                                 className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs dark:border-slate-800 dark:bg-slate-900/70"
                             >
                                 <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-slate-100 pb-2 dark:border-slate-800">
@@ -2601,6 +2619,7 @@ function RepeaterField({
                                         <button
                                             type="button"
                                             title={t('removeItem')}
+                                            data-asaka-remove-row
                                             onClick={() => removeRow(idx)}
                                             className="rounded-md p-1 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400 dark:text-slate-400"
                                         >
@@ -2664,6 +2683,7 @@ function RepeaterField({
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <button
                     type="button"
+                    data-asaka-add-row
                     onClick={addRow}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-cyan-400 bg-cyan-50/70 px-3 py-1.5 text-xs font-semibold text-cyan-700 transition hover:bg-cyan-100/80 dark:border-cyan-800 dark:bg-cyan-950/40 dark:text-cyan-300 dark:hover:bg-cyan-950/70"
                 >
@@ -2951,7 +2971,10 @@ function FieldNodeView({
         field.type === 'custom' && field.custom_component ? getAsakaField(field.custom_component) : undefined;
 
     return (
-        <div data-asaka-field={field.name} className={field.span_full ? 'col-span-full' : ''}>
+        <div data-asaka-field={field.name}
+            data-asaka-value={field.type === 'select' || field.type === 'belongs_to'
+                ? (field.multiple ? JSON.stringify(parseStringArray(formValues[field.name])) : String(formValues[field.name] ?? ''))
+                : undefined} className={field.span_full ? 'col-span-full' : ''}>
             {!selfLabeled && (
                 <LabelTag id={`${fieldId}-label`} htmlFor={LabelTag === 'label' ? fieldId : undefined} className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     <bdi>{tLabel(field.label)}</bdi>

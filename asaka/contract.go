@@ -51,6 +51,9 @@ type contractManifest struct {
 }
 
 type contractRoute struct {
+	Actions         []contractEndpointAction  `json:"actions,omitempty"`
+	SampleID        string                    `json:"sample_id,omitempty"`
+	ViewsEndpoint   string                    `json:"views_endpoint,omitempty"`
 	FieldValidation []contractFieldValidation `json:"field_validation,omitempty"`
 	Form            *contractForm             `json:"form,omitempty"`
 	AsakaForm       *contractAsakaForm        `json:"asaka_form,omitempty"`
@@ -176,6 +179,11 @@ func (p *Panel) handleContractManifest(r *web.Request) *web.Response {
 			create = contractRoute{Name: create.Name, Path: create.Path, Kind: create.Kind, Resource: res.Slug, ExpectStatus: http.StatusForbidden, Hash: resHash}
 		}
 		routes = append(routes, create)
+		index := &routes[len(routes)-2]
+		if p.savedViews.Enabled && reqRes.Policy.AllowsView(r) {
+			index.ViewsEndpoint = base + "/views"
+		}
+		index.Actions, index.SampleID = p.contractEndpointActions(r, reqRes, base)
 
 		if sampleID, ok := p.sampleRecordID(r, res); ok {
 			routes = append(routes,
@@ -370,4 +378,62 @@ func contractAssetsHash() string {
 		}
 	}
 	return ""
+}
+
+type contractEndpointAction struct {
+	Name     string             `json:"name"`
+	Scope    string             `json:"scope"`
+	Endpoint string             `json:"endpoint"`
+	Offered  bool               `json:"offered"`
+	Form     *contractAsakaForm `json:"form,omitempty"`
+}
+
+func (p *Panel) contractEndpointActions(r *web.Request, res *Resource, base string) ([]contractEndpointAction, string) {
+	id, _ := p.sampleRecordID(r, res)
+	var record map[string]any
+	if id != "" {
+		record, _ = p.fetchRecordByID(r, res, id, false)
+	}
+	var out []contractEndpointAction
+	for _, group := range []struct {
+		scope   string
+		actions []Action
+	}{{"row", res.RowActions}, {"header", res.HeaderActions}, {"bulk", res.BulkActions}} {
+		for _, a := range group.actions {
+			if a.URL != "" || a.URLFunc != nil || (a.Run == nil && a.RunWithForm == nil && a.Each == nil && a.resume == nil) {
+				continue
+			}
+			shown := res.withoutPolicyColumns(record)
+			offered := res.Policy.AllowsView(r) && res.Policy.AllowsUpdate(r)
+			if group.scope == "header" {
+				shown = nil
+			} else {
+				offered = offered && record != nil && res.Policy.AllowsViewRecord(r, record) && res.Policy.AllowsUpdateRecord(r, record)
+				if record != nil && a.Visible != nil {
+					offered = offered && a.Visible(shown)
+				}
+				if record != nil && a.Disabled != nil {
+					offered = offered && !a.Disabled(shown)
+				}
+				if a.resume != nil && record != nil {
+					// A press with no run waiting is answered with a notice, not refused, so it is neither offered nor hidden.
+					if waiting, err := a.resume.waiting(r, shown); err != nil || !waiting {
+						continue
+					}
+				}
+			}
+			if a.Authorize != nil && (group.scope == "header" || record != nil) {
+				offered = offered && a.Authorize(r, shown)
+			}
+			item := contractEndpointAction{Name: a.Name, Scope: group.scope, Endpoint: base + "/actions/" + a.Name, Offered: offered}
+			if offered && len(a.Form) > 0 {
+				action := requestFormActions(r, []Action{a})[0]
+				route := contractRoute{Kind: "action:" + a.Name}
+				route.addForm(p.tr(r), action.Form, nil, nil, nil)
+				item.Form = route.AsakaForm
+			}
+			out = append(out, item)
+		}
+	}
+	return out, id
 }

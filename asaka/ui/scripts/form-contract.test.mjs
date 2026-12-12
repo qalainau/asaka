@@ -4,24 +4,44 @@ import test from 'node:test';
 import { transformWithOxc } from 'vite';
 
 const source = readFileSync(new URL('../../stubs/components/SchemaRenderer.tsx', import.meta.url), 'utf8');
-const { code } = await transformWithOxc(source, 'SchemaRenderer.tsx', { jsx: { runtime: 'classic', pragma: 'element', pragmaFrag: 'Fragment' } });
-const h = (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity).filter(v => v !== null && v !== false && v !== undefined) });
-function extract(start, end) { return code.slice(code.indexOf(start), code.indexOf(end, code.indexOf(start))); }
+const { code } = await transformWithOxc(source, 'SchemaRenderer.tsx', {
+    jsx: { runtime: 'classic', pragma: 'element', pragmaFrag: 'Fragment' },
+});
+const h = (type, props, ...children) => ({
+    type,
+    props: props ?? {},
+    children: children.flat(Infinity).filter((v) => v !== null && v !== false && v !== undefined),
+});
+function extract(start, end) {
+    return code.slice(code.indexOf(start), code.indexOf(end, code.indexOf(start)));
+}
 const conditions = extract('function evaluateCondition(', 'function withoutReadOnly(').replace(/export\s*$/, '');
 const dateSource = extract('function normalizeDateTimeLocal(', 'function getXsrfToken(');
 const fieldSource = extract('function FieldNodeView(', 'function WizardNodeView(');
 const schemaSource = extract('function SchemaNodeView(', 'export function SchemaRenderer(');
-const useState = initial => [typeof initial === 'function' ? initial() : initial, () => {}];
-const fieldView = new Function('element', 'useId', 'useState', `${dateSource}; ${fieldSource}; return FieldNodeView;`)(h, () => 'control', useState);
-const schemaView = new Function('element', 'FieldNodeView', `${conditions}; ${schemaSource}; return SchemaNodeView;`)(h, fieldView);
+const useState = (initial) => [typeof initial === 'function' ? initial() : initial, () => {}];
+const fieldView = new Function('element', 'useId', 'useState', `${dateSource}; ${fieldSource}; return FieldNodeView;`)(
+    h,
+    () => 'control',
+    useState,
+);
+const schemaView = new Function('element', 'FieldNodeView', `${conditions}; ${schemaSource}; return SchemaNodeView;`)(
+    h,
+    fieldView,
+);
 function nodes(tree, type) {
     if (!tree || typeof tree !== 'object') return [];
-    return [...(tree.type === type ? [tree] : []), ...tree.children.flatMap(child => nodes(child, type))];
+    return [...(tree.type === type ? [tree] : []), ...tree.children.flatMap((child) => nodes(child, type))];
 }
-const props = { formValues: {}, formErrors: {}, relationOptions: {}, onChange() {}, t: x => x, tLabel: x => x };
+const props = { formValues: {}, formErrors: {}, relationOptions: {}, onChange() {}, t: (x) => x, tLabel: (x) => x };
 
 test('reactive required and disabled rules reach the field and native control', () => {
-    const node = { kind: 'field', field: { name: 'detail', label: 'Detail', type: 'text', required: false }, required_when: { field: 'status', op: '==', value: 'done' }, disabled_when: { field: 'status', op: '==', value: 'cancelled' } };
+    const node = {
+        kind: 'field',
+        field: { name: 'detail', label: 'Detail', type: 'text', required: false },
+        required_when: { field: 'status', op: '==', value: 'done' },
+        disabled_when: { field: 'status', op: '==', value: 'cancelled' },
+    };
     for (const status of ['pending', 'done', 'cancelled']) {
         const element = schemaView({ ...props, formValues: { status }, node });
         assert.equal(element.props.field.required, status === 'done');
@@ -33,7 +53,15 @@ test('reactive required and disabled rules reach the field and native control', 
 
 test('native field selectors, validation attributes, and errors match the contract', () => {
     for (const type of ['text', 'email', 'number', 'textarea', 'datetime', 'select']) {
-        const field = { name: 'detail', label: 'Detail', type, min: 3, max: 12, required: true, options: [{ value: 'one', label: 'One' }] };
+        const field = {
+            name: 'detail',
+            label: 'Detail',
+            type,
+            min: 3,
+            max: 12,
+            required: true,
+            options: [{ value: 'one', label: 'One' }],
+        };
         const tree = fieldView({ ...props, field, formErrors: { detail: 'Invalid' } });
         assert.equal(tree.props['data-asaka-field'], 'detail');
         const control = [...nodes(tree, 'input'), ...nodes(tree, 'textarea'), ...nodes(tree, 'select')][0];
@@ -44,9 +72,12 @@ test('native field selectors, validation attributes, and errors match the contra
             assert.equal(control.props.maxLength, 12);
             assert.equal(control.props.min, undefined);
         }
-        if (type === 'number') { assert.equal(control.props.min, 3); assert.equal(control.props.max, 12); }
+        if (type === 'number') {
+            assert.equal(control.props.min, 3);
+            assert.equal(control.props.max, 12);
+        }
         if (type === 'datetime') assert.equal(control.props.type, 'datetime-local');
-        assert.equal(nodes(tree, 'p').find(p => p.props['data-asaka-error']).props['data-asaka-error'], 'detail');
+        assert.equal(nodes(tree, 'p').find((p) => p.props['data-asaka-error']).props['data-asaka-error'], 'detail');
     }
 });
 
@@ -54,18 +85,159 @@ test('wizard and tab identifiers retain declaration indices after visibility fil
     const keySource = extract('function schemaKey(', 'function TabsNodeView(');
     const tabsSource = extract('function TabsNodeView(', 'function FieldNodeView(');
     const wizardSource = extract('function WizardNodeView(', 'function CollapsibleSectionNodeView(');
-    const build = name => new Function('element', 'useState', 'SchemaNodeView', 'nodeHasError', 'gridColsClass', `${conditions}; ${keySource}; ${tabsSource}; ${wizardSource};return ${name};`)(h, useState, () => null, () => false, () => 'grid');
-    for (const [kind, name] of [['tabs', 'TabsNodeView'], ['wizard', 'WizardNodeView']]) {
-        const node = { kind, children: [{ kind: kind === 'tabs' ? 'tab' : 'step', label: 'First Step', visible_when: { field: 'show', op: 'truthy' } }, { kind: kind === 'tabs' ? 'tab' : 'step', label: 'Second' }] };
+    const build = (name) =>
+        new Function(
+            'element',
+            'useState',
+            'SchemaNodeView',
+            'nodeHasError',
+            'gridColsClass',
+            `${conditions}; ${keySource}; ${tabsSource}; ${wizardSource};return ${name};`,
+        )(
+            h,
+            useState,
+            () => null,
+            () => false,
+            () => 'grid',
+        );
+    for (const [kind, name] of [
+        ['tabs', 'TabsNodeView'],
+        ['wizard', 'WizardNodeView'],
+    ]) {
+        const node = {
+            kind,
+            children: [
+                {
+                    kind: kind === 'tabs' ? 'tab' : 'step',
+                    label: 'First Step',
+                    visible_when: { field: 'show', op: 'truthy' },
+                },
+                { kind: kind === 'tabs' ? 'tab' : 'step', label: 'Second' },
+            ],
+        };
         const tree = build(name)({ ...props, node });
         assert.equal(tree.props[kind === 'tabs' ? 'data-asaka-tabs' : 'data-asaka-wizard'], 'first-step');
         if (kind === 'tabs') {
             assert.equal(nodes(tree, 'button')[0].props['data-asaka-tab'], 1);
-            assert.equal(nodes(tree, 'div').find(n => n.props['data-asaka-tab-panel'] !== undefined).props['data-asaka-tab-panel'], 1);
+            assert.equal(
+                nodes(tree, 'div').find((n) => n.props['data-asaka-tab-panel'] !== undefined).props[
+                    'data-asaka-tab-panel'
+                ],
+                1,
+            );
         } else {
-            assert.equal(nodes(tree, 'div').find(n => n.props['data-asaka-step'] !== undefined).props['data-asaka-step'], 1);
-            assert.ok(nodes(tree, 'button').some(n => n.props['data-asaka-wizard-next'] !== undefined));
-            assert.ok(nodes(tree, 'button').some(n => n.props['data-asaka-wizard-previous'] !== undefined));
+            assert.equal(
+                nodes(tree, 'div').find((n) => n.props['data-asaka-step'] !== undefined).props['data-asaka-step'],
+                1,
+            );
+            assert.ok(nodes(tree, 'button').some((n) => n.props['data-asaka-wizard-next'] !== undefined));
+            assert.ok(nodes(tree, 'button').some((n) => n.props['data-asaka-wizard-previous'] !== undefined));
+        }
+    }
+});
+
+test('interactive fields expose stable hooks without changing their values', () => {
+    const icons = source
+        .match(/import \{([\s\S]*?)\} from 'lucide-react'/)[1]
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    const parsers = extract('function parseRepeaterItems(', 'function parseBoolValue(').replace(/\bexport\b/g, '');
+    const components = extract('function SearchableSelect(', 'function CreateOptionModal(').replace(/\bexport\b/g, '');
+    const hooks = {
+        element: h,
+        useState: (initial) => [
+            initial === false ? true : typeof initial === 'function' ? initial() : initial,
+            () => {},
+        ],
+        createContext: () => ({}),
+        useMemo: (fn) => fn(),
+        useRef: (initial) => ({ current: initial }),
+        useEffect() {},
+        usePopoverFocus: () => ({ current: null }),
+        useI18n: () => props,
+        useFormat: () => ({ money: (n) => String(n) }),
+        ...Object.fromEntries(icons.map((name) => [name, name])),
+    };
+    const build = (name) =>
+        new Function(...Object.keys(hooks), `${parsers}; ${components}; return ${name};`)(...Object.values(hooks));
+    for (const name of ['SearchableSelect', 'MultiSelectField']) {
+        const tree = build(name)({
+            ...props,
+            id: 'choice',
+            field: { name: 'status', label: 'Status', type: 'select', searchable: true },
+            options: [
+                { value: 'one', label: 'One' },
+                { value: 'two', label: 'Two' },
+            ],
+            value: name === 'MultiSelectField' ? ['one'] : 'one',
+        });
+        assert.equal(nodes(tree, 'button').filter((n) => n.props['data-asaka-trigger'] !== undefined).length, 1);
+        assert.equal(nodes(tree, 'input').filter((n) => n.props['data-asaka-search'] !== undefined).length, 1);
+        assert.deepEqual(
+            nodes(tree, 'button')
+                .filter((n) => n.props['data-asaka-option'] !== undefined)
+                .map((n) => n.props['data-asaka-option']),
+            ['one', 'two'],
+        );
+        if (name === 'MultiSelectField')
+            assert.equal(
+                nodes(tree, 'button').find((n) => n.props['data-asaka-remove-value']).props['data-asaka-remove-value'],
+                'one',
+            );
+    }
+    for (const [name, field, value] of [
+        ['KeyValueField', {}, { key: 'value' }],
+        ['BuilderField', { blocks: [{ type: 'text', label: 'Text', fields: [] }] }, [{ type: 'text', data: {} }]],
+        ['RepeaterField', { sub_fields: [] }, [{}]],
+        ['RepeaterField', { sub_fields: [], compact: true }, [{}]],
+    ]) {
+        const tree = build(name)({ ...props, field, value });
+        const all = [...nodes(tree, 'div'), ...nodes(tree, 'tr'), ...nodes(tree, 'button')];
+        for (const hook of ['data-asaka-row', 'data-asaka-add-row', 'data-asaka-remove-row']) {
+            assert.equal(all.filter((n) => n.props[hook] !== undefined).length, 1, `${name} ${hook}`);
+        }
+    }
+    for (const name of ['RichEditorField', 'MarkdownEditorField', 'CodeEditorField']) {
+        const start = source.indexOf(`function ${name}(`);
+        const end = source.indexOf('\nfunction ', start + 1);
+        assert.match(source.slice(start, end), /data-asaka-editor/);
+    }
+    const upload = source.slice(
+        source.indexOf('function FileUploadField('),
+        source.indexOf('function RichEditorField('),
+    );
+    assert.match(upload, /data-asaka-file-input/);
+    assert.match(upload, /onChange=\{\(e\) => void handleFiles\(e.target.files\)\}/);
+    assert.match(upload, /fetch\(`\$\{prefix\}\/upload`/); // File selection writes immediately, so there is no upload scenario.
+});
+
+test('choice wrappers report scalar and multiple values for selects and relations', () => {
+    const view = new Function(
+        'element',
+        'useId',
+        'useState',
+        'parseStringArray',
+        'MultiSelectField',
+        'SearchableSelect',
+        `${dateSource}; ${fieldSource}; return FieldNodeView;`,
+    )(
+        h,
+        () => 'control',
+        useState,
+        (value) => (Array.isArray(value) ? value : []),
+        () => null,
+        () => null,
+    );
+    for (const type of ['select', 'belongs_to']) {
+        for (const multiple of [false, true]) {
+            const value = multiple ? ['one', 'two'] : 'one';
+            const tree = view({
+                ...props,
+                field: { name: 'status', label: 'Status', type, searchable: true, multiple },
+                formValues: { status: value },
+            });
+            assert.equal(tree.props['data-asaka-value'], multiple ? '["one","two"]' : 'one');
         }
     }
 });

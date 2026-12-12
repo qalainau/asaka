@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/qalainau/asaka/asaka"
 )
@@ -25,9 +26,13 @@ type ContractTB interface {
 
 type ContractOption func(*contractOptions)
 type contractOptions struct {
-	writes  bool
-	role    string
-	prepare func(*http.Request)
+	savedViews bool
+	actions    bool
+	skip       map[string]bool
+	other      func(*http.Request)
+	writes     bool
+	role       string
+	prepare    func(*http.Request)
 }
 
 // ContractAs applies the identity to every request. The role labels failures and subtests only.
@@ -35,12 +40,40 @@ func ContractAs(role string, prepare func(*http.Request)) ContractOption {
 	return func(o *contractOptions) { o.role, o.prepare = role, prepare }
 }
 
-// ContractWrites opts into update requests that test read-only fields on sample records.
+// ContractWrites opts into valid creates, hidden action probes and read-only record saves.
 func ContractWrites() ContractOption {
 	return func(o *contractOptions) { o.writes = true }
 }
 
+// ContractActions runs offered actions last. Mail, HTTP and other external effects are not rolled back.
+func ContractActions(skip ...string) ContractOption {
+	return func(o *contractOptions) {
+		o.actions = true
+		o.skip = map[string]bool{}
+		for _, name := range skip {
+			o.skip[name] = true
+		}
+	}
+}
+
+// ContractSavedViews checks ownership using requests prepared as a second identity.
+func ContractSavedViews(other func(*http.Request)) ContractOption {
+	return func(o *contractOptions) { o.savedViews, o.other = true, other }
+}
+
+type contractForm struct {
+	Fields      []contractField
+	Initial     map[string]any
+	Unsupported []struct{ Field, Reason string }
+}
+type contractAction struct {
+	Name, Scope, Endpoint string
+	Offered               bool
+	Form                  *contractForm
+}
+
 type contractField struct {
+	Sample                       any
 	Name, Type, Selector         string
 	Required, Editable, Multiple bool
 	NotEditable                  bool               `json:"not_editable"`
@@ -51,22 +84,20 @@ type contractField struct {
 	Min, Max                     *int64
 }
 type contractRoute struct {
+	Actions                    []contractAction
+	SampleID                   string `json:"sample_id"`
+	ViewsEndpoint              string `json:"views_endpoint"`
 	Name, Path, Kind, Resource string
 	ExpectStatus               int `json:"expect_status"`
 	FieldValidation            []struct {
 		Field, Status string
 		Cases         json.RawMessage
 	} `json:"field_validation"`
-	Form *struct {
-		Fields      []contractField
-		Unsupported []struct{ Field, Reason string }
-	} `json:"asaka_form"`
+	Form *contractForm `json:"asaka_form"`
 }
 
 // CheckContract checks definitions, invalid create/edit/page requests, role-filtered
-// page props and record history. Without ContractWrites it sends only form
-// submissions that are invalid under the contract and never writes. ContractWrites opts into
-// saving sample records to check that not_editable values remain unchanged.
+// page props and record history. Writes, actions and saved view checks are opt-in.
 // serve runs one request against the app that mounts the panel.
 func CheckContract(t ContractTB, panel *asaka.Panel, serve func(*http.Request) *httptest.ResponseRecorder, opts ...ContractOption) {
 	t.Helper()
@@ -152,6 +183,29 @@ func CheckContract(t ContractTB, panel *asaka.Panel, serve func(*http.Request) *
 		})
 		if route.Kind == "resource_create" || ((route.Kind == "resource_edit" || route.Kind == "page") && route.Form != nil) {
 			run(route.Name+"/server", func(t ContractTB) { contractInvalidRequests(t, o.role, route, request) })
+		}
+		if route.Kind == "resource_create" && route.Form != nil && route.ExpectStatus == 0 && o.writes {
+			run(route.Name+"/create", func(t ContractTB) {
+				path, method := contractSubmit(route)
+				sample := contractSamples(route.Form)
+				contractWriteResult(t, o.role, route.Name, "<create>", sample, request(method, path, sample, false))
+			})
+		}
+		if route.Kind == "resource_index" {
+			if o.writes {
+				run(route.Name+"/actions-hidden", func(t ContractTB) { contractActions(t, o.role, route, request, false, nil) })
+			}
+			if o.savedViews && route.ViewsEndpoint != "" {
+				run(route.Name+"/saved-views", func(t ContractTB) {
+					other := func(method, path string, body map[string]any, inertia bool) *httptest.ResponseRecorder {
+						original := o.prepare
+						o.prepare = o.other
+						defer func() { o.prepare = original }()
+						return request(method, path, body, inertia)
+					}
+					contractSavedViews(t, o.role, route, request, other)
+				})
+			}
 		}
 		if route.Kind == "resource_edit" && route.Form != nil && o.writes {
 			run(route.Name+"/readonly", func(t ContractTB) { contractReadOnly(t, o.role, route, request) })
@@ -256,6 +310,13 @@ func CheckContract(t ContractTB, panel *asaka.Panel, serve func(*http.Request) *
 					run(route.Name+"/history", func(t ContractTB) { contractHistory(t, o.role, route, hidden, request) })
 				}
 			})
+		}
+	}
+	if o.actions {
+		for _, route := range manifest.Routes {
+			if route.Kind == "resource_index" {
+				run(route.Name+"/actions", func(t ContractTB) { contractActions(t, o.role, route, request, true, o.skip) })
+			}
 		}
 	}
 }
@@ -549,4 +610,210 @@ func contractInvalidRequests(t ContractTB, role string, route contractRoute, req
 			}
 		}
 	}
+}
+
+func contractSamples(form *contractForm) map[string]any {
+	payload := map[string]any{}
+	if form == nil {
+		return payload
+	}
+	state := map[string]any{}
+	for k, v := range form.Initial {
+		state[k] = v
+	}
+	for pass := 0; pass <= len(form.Fields); pass++ {
+		next := map[string]any{}
+		for name, value := range form.Initial {
+			if value != nil {
+				next[name] = value
+			}
+		}
+		for _, f := range form.Fields {
+			delete(next, f.Name)
+		}
+		for _, f := range form.Fields {
+			if f.NotEditable {
+				continue
+			}
+			scalar := !f.Multiple
+			switch f.Type {
+			case "text", "email", "textarea", "url", "tel", "number", "select", "date", "datetime", "time", "hidden", "toggle", "checkbox", "password", "color", "radio", "toggle_buttons", "slider", "rich_editor", "markdown_editor", "code_editor":
+			default:
+				scalar = false
+			}
+			// No sample can be made for the other types, so they go as the form first shows them, as a browser sends them.
+			if !scalar {
+				if value := form.Initial[f.Name]; value != nil {
+					next[f.Name] = value
+				}
+				continue
+			}
+			visible := true
+			for _, c := range f.VisibleWhen {
+				if c != nil && !c.Matches(state) {
+					visible = false
+				}
+			}
+			if !visible || (f.DisabledWhen != nil && f.DisabledWhen.Matches(state)) {
+				continue
+			}
+			required := f.Required || (f.RequiredWhen != nil && f.RequiredWhen.Matches(state))
+			value, exists := form.Initial[f.Name]
+			if !exists || (required && (value == nil || value == "")) {
+				value = f.Sample
+				if f.Type == "toggle" || f.Type == "checkbox" {
+					value = required
+				}
+			}
+			if f.Type == "select" && len(f.Options) > 0 {
+				listed := false
+				for _, option := range f.Options {
+					if value == option {
+						listed = true
+					}
+				}
+				if !listed {
+					value = f.Sample
+				}
+			}
+			if value != nil {
+				next[f.Name] = value
+			}
+		}
+		if reflect.DeepEqual(payload, next) {
+			return next
+		}
+		payload = next
+		state = map[string]any{}
+		for k, v := range form.Initial {
+			state[k] = v
+		}
+		for k, v := range payload {
+			state[k] = v
+		}
+	}
+	for _, f := range form.Fields {
+		for _, c := range f.VisibleWhen {
+			if c != nil && !c.Matches(state) {
+				delete(payload, f.Name)
+			}
+		}
+	}
+	return payload
+}
+
+func contractWriteResult(t ContractTB, role, route, field string, payload map[string]any, response *httptest.ResponseRecorder) {
+	if response.Code == http.StatusUnprocessableEntity {
+		t.Logf("%s route %s field %s: coverage gap: sample refused HTTP 422: %s", role, route, field, response.Body.String())
+		return
+	}
+	if response.Code < 200 || response.Code >= 400 {
+		t.Errorf("%s route %s field %s: expected 2xx or redirect, got HTTP %d %s; payload=%v", role, route, field, response.Code, response.Body.String(), payload)
+	}
+}
+
+func contractActions(t ContractTB, role string, route contractRoute, request contractRequest, offered bool, skip map[string]bool) {
+	for _, a := range route.Actions {
+		if a.Offered != offered || (offered && skip[a.Name]) {
+			continue
+		}
+		if a.Scope != "header" && route.SampleID == "" {
+			t.Logf("%s route %s field %s: coverage gap: %s action has no sample record", role, route.Name, a.Name, a.Scope)
+			continue
+		}
+		payload := map[string]any{"data": contractSamples(a.Form)}
+		if a.Scope != "header" {
+			payload["ids"] = []any{contractID(route.SampleID)}
+		}
+		response := request(http.MethodPost, a.Endpoint, payload, false)
+		if offered {
+			contractWriteResult(t, role, route.Name, a.Name, payload, response)
+		} else if response.Code != http.StatusForbidden && response.Code != http.StatusNotFound && !contractRefusedEveryRecord(response) {
+			t.Errorf("%s route %s field %s: hidden %s action expected 403, 404 or a redirect with X-Asaka-Done: 0, got HTTP %d %s; request POST %s payload=%v", role, route.Name, a.Name, a.Scope, response.Code, response.Body.String(), a.Endpoint, payload)
+		}
+	}
+}
+
+func contractSavedViews(t ContractTB, role string, route contractRoute, owner, other contractRequest) {
+	endpoint := route.ViewsEndpoint
+	list := func(request contractRequest) ([]map[string]any, bool) {
+		response := request(http.MethodGet, endpoint, nil, false)
+		var views []map[string]any
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &views) != nil {
+			t.Errorf("%s route %s field <saved-views>: expected list HTTP 200 JSON, got HTTP %d %s", role, route.Name, response.Code, response.Body.String())
+			return nil, false
+		}
+		return views, true
+	}
+	find := func(views []map[string]any, id any) map[string]any {
+		for _, view := range views {
+			if reflect.DeepEqual(view["id"], id) {
+				return view
+			}
+		}
+		return nil
+	}
+	for _, shared := range []bool{false, true} {
+		payload := map[string]any{"name": fmt.Sprintf("Contract %d shared=%v", time.Now().UnixNano(), shared), "shared": shared, "query": map[string]string{"search": "contract"}}
+		response := owner(http.MethodPost, endpoint, payload, false)
+		var created map[string]any
+		if response.Code != http.StatusCreated || json.Unmarshal(response.Body.Bytes(), &created) != nil || created["id"] == nil {
+			t.Errorf("%s route %s field <saved-views>: expected create HTTP 201 with id, got HTTP %d %s", role, route.Name, response.Code, response.Body.String())
+			return
+		}
+		path := endpoint + "/" + fmt.Sprint(created["id"])
+		defer func() {
+			response := owner(http.MethodDelete, path, nil, false)
+			if response.Code != http.StatusNoContent {
+				t.Errorf("%s route %s field <saved-views>: owner delete expected 204, got HTTP %d %s", role, route.Name, response.Code, response.Body.String())
+			}
+		}()
+		before, ok := list(owner)
+		if !ok {
+			return
+		}
+		original := find(before, created["id"])
+		if original == nil {
+			t.Errorf("%s route %s field <saved-views>: owner's created view missing", role, route.Name)
+			return
+		}
+		views, ok := list(other)
+		if !ok {
+			return
+		}
+		seen := find(views, created["id"])
+		if seen != nil && seen["mine"] == true {
+			t.Errorf("%s route %s field <saved-views>: panel's SavedViewsConfig.Owner does not tell the two identities apart", role, route.Name)
+			return
+		}
+		if (seen != nil) != shared {
+			t.Errorf("%s route %s field <saved-views>: other identity sees view=%v, shared=%v", role, route.Name, seen != nil, shared)
+		}
+		for _, method := range []string{http.MethodPut, http.MethodDelete} {
+			response := other(method, path, map[string]any{"name": "Changed by other", "shared": shared, "query": map[string]string{"search": "changed"}}, false)
+			if response.Code != http.StatusForbidden && response.Code != http.StatusNotFound {
+				t.Errorf("%s route %s field <saved-views>: other identity %s expected 403 or 404, got HTTP %d %s", role, route.Name, method, response.Code, response.Body.String())
+			}
+			after, ok := list(owner)
+			if !ok {
+				return
+			}
+			if !reflect.DeepEqual(original, find(after, created["id"])) {
+				t.Errorf("%s route %s field <saved-views>: owner's view changed after other identity %s", role, route.Name, method)
+			}
+		}
+	}
+}
+
+// The screen sends a numeric id as a number.
+func contractID(id string) any {
+	if n, err := strconv.ParseInt(id, 10, 64); err == nil {
+		return n
+	}
+	return id
+}
+
+// A row or bulk action answers a web request with a redirect to the list and says how many records it ran on.
+func contractRefusedEveryRecord(response *httptest.ResponseRecorder) bool {
+	return response.Code >= 300 && response.Code < 400 && response.Header().Get("X-Asaka-Done") == "0"
 }

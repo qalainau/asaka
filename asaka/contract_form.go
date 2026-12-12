@@ -1,6 +1,7 @@
 package asaka
 
 import (
+	"encoding/json"
 	"fmt"
 	"go.laravel.com/web"
 	"regexp"
@@ -56,6 +57,7 @@ type contractFormAction struct {
 	Handler     string `json:"handler"`
 }
 type contractAsakaForm struct {
+	Initial     map[string]any `json:"initial"`
 	initial     map[string]any
 	Contract    string                   `json:"contract"`
 	Fields      []contractContractField  `json:"fields,omitempty"`
@@ -65,6 +67,7 @@ type contractAsakaForm struct {
 	Unsupported []contractUnsupported    `json:"unsupported,omitempty"`
 }
 type contractContractField struct {
+	Sample       any            `json:"sample"`
 	Name         string         `json:"name"`
 	Label        string         `json:"label"`
 	Type         string         `json:"type"`
@@ -146,6 +149,78 @@ func contractNative(f Field) bool {
 	}
 	return false
 }
+func contractChoice(f Field) bool {
+	return f.Type == "select" && f.OptionsResolver == nil && len(f.Options) > 0
+}
+
+func contractEditor(f Field) bool {
+	return f.Type == "rich_editor" || f.Type == "markdown_editor" || f.Type == "code_editor"
+}
+
+func contractRows(f Field) bool {
+	return f.Type == "repeater" || f.Type == "builder" || f.Type == "key_value"
+}
+
+func contractRowCount(f Field, initial any) int {
+	data, _ := json.Marshal(initial)
+	if text, ok := initial.(string); ok {
+		data = []byte(text)
+	}
+	if f.Type == "key_value" {
+		var object map[string]any
+		_ = json.Unmarshal(data, &object)
+		if len(object) == 0 {
+			return 1
+		}
+		return len(object)
+	}
+	var rows []json.RawMessage
+	_ = json.Unmarshal(data, &rows)
+	count := 0
+	for _, row := range rows {
+		if len(row) == 0 {
+			continue
+		}
+		if f.Type == "builder" {
+			var block map[string]any
+			if json.Unmarshal(row, &block) != nil || block["type"] == nil || fmt.Sprint(block["type"]) == "" {
+				continue
+			}
+			count++
+		} else if row[0] == '{' || row[0] == '[' {
+			count++
+		}
+	}
+	return count
+}
+
+func contractBrowserGap(f Field, initial any) string {
+	switch {
+	case f.Type == "custom":
+		return "custom"
+	case f.Type == "file_upload":
+		return "file_upload" // Choosing a file immediately posts it to the upload endpoint.
+	case f.Type == "belongs_to":
+		return "belongs_to"
+	case f.OptionsResolver != nil:
+		return "options_resolver"
+	case f.AfterStateUpdated != nil:
+		return "after_state_updated"
+	case f.Type == "select" && len(f.Options) == 0:
+		return "empty_options"
+	case f.Type == "select" && f.Multiple && len(f.Options) < 2:
+		return "multiple_select_needs_two_options"
+	case f.Type == "builder" && len(f.Blocks) == 0:
+		return "builder_without_blocks"
+	case contractRows(f):
+		count := int64(contractRowCount(f, initial))
+		if (f.Max != nil && count >= *f.Max) || (f.Min != nil && count < *f.Min) {
+			return "row_bounds"
+		}
+	}
+	return ""
+}
+
 func contractText(f Field) bool {
 	return f.Type == "text" || f.Type == "email" || f.Type == "textarea" || f.Type == "url" || f.Type == "tel"
 }
@@ -153,6 +228,15 @@ func contractEditable(f Field, disabled *Condition) bool {
 	return (f.Type == "text" || f.Type == "email" || f.Type == "number" || f.Type == "textarea") && !f.Disabled && !f.ReadOnly && !f.NotEditable && disabled == nil
 }
 func contractSample(f Field) string {
+	if (f.Type == "select" || f.Type == "radio" || f.Type == "toggle_buttons") && len(f.Options) > 0 {
+		return f.Options[0].Value
+	}
+	if f.Type == "url" {
+		return "https://example.com"
+	}
+	if f.Type == "date" {
+		return "2026-01-01"
+	}
 	if f.Type == "number" {
 		if f.Min != nil {
 			return fmt.Sprint(*f.Min)
@@ -297,7 +381,13 @@ func (route *contractRoute) addForm(t translator, nodes []SchemaNode, fields []F
 	for k, v := range state {
 		initial[k] = v
 	}
-	contract := &contractAsakaForm{Contract: "asaka-form/1", initial: initial}
+	exported := map[string]any{}
+	for name, value := range initial {
+		if allowed[name] {
+			exported[name] = value
+		}
+	}
+	contract := &contractAsakaForm{Contract: "asaka-form/1", initial: initial, Initial: exported}
 	form := &contractForm{}
 	unsupported := func(field, reason string) {
 		contract.Unsupported = append(contract.Unsupported, contractUnsupported{field, reason})
@@ -365,12 +455,17 @@ func (route *contractRoute) addForm(t translator, nodes []SchemaNode, fields []F
 				} else if strings.HasPrefix(route.Kind, "action:") {
 					scope = route.Kind
 				}
+				wrapper := contractAttr("data-asaka-form", scope) + " " + contractAttr("data-asaka-field", f.Name)
 				if contractNative(f) {
-					sel = contractAttr("data-asaka-form", scope) + " " + contractAttr("data-asaka-field", f.Name) + " " + contractAttr("name", f.Name)
+					sel = wrapper + " " + contractAttr("name", f.Name)
+				} else if contractChoice(f) || contractRows(f) {
+					sel = wrapper
+				} else if contractEditor(f) {
+					sel = wrapper + " [data-asaka-editor]"
 				}
 				req := safeCondition(n.RequiredCond, f.Name)
 				dis := safeCondition(n.DisabledCond, f.Name)
-				cf := contractContractField{Name: f.Name, Label: f.Label, Type: f.Type, Selector: sel, Required: f.Required, VisibleWhen: cs, RequiredWhen: req, DisabledWhen: dis, Min: f.Min, Max: f.Max, Step: f.Step, Multiple: f.Multiple, Editable: contractEditable(f, n.DisabledCond), NotEditable: f.NotEditable, field: f, visible: shown, blocked: block != ""}
+				cf := contractContractField{Sample: contractSampleValue(f), Name: f.Name, Label: f.Label, Type: f.Type, Selector: sel, Required: f.Required, VisibleWhen: cs, RequiredWhen: req, DisabledWhen: dis, Min: f.Min, Max: f.Max, Step: f.Step, Multiple: f.Multiple, Editable: contractEditable(f, n.DisabledCond), NotEditable: f.NotEditable, field: f, visible: shown, blocked: block != ""}
 				if f.Type != "belongs_to" && f.OptionsResolver == nil {
 					for _, o := range f.Options {
 						cf.Options = append(cf.Options, o.Value)
@@ -386,13 +481,15 @@ func (route *contractRoute) addForm(t translator, nodes []SchemaNode, fields []F
 				}
 				route.FieldValidation = append(route.FieldValidation, contractFieldChecks(t, f, shown, sel, n.DisabledCond))
 				contract.Fields = append(contract.Fields, cf)
-				for _, x := range []struct {
-					yes    bool
-					reason string
-				}{{f.Type == "repeater", "repeater"}, {f.Type == "builder", "builder"}, {f.Type == "key_value", "key_value"}, {f.Type == "rich_editor", "rich_editor"}, {f.Type == "markdown_editor", "markdown_editor"}, {f.Type == "code_editor", "code_editor"}, {f.Type == "file_upload", "file_upload"}, {f.Type == "custom", "custom"}, {f.Type == "select" && f.Searchable, "searchable_select"}, {f.Type == "select" && f.Multiple, "multiple_select"}, {f.Type == "belongs_to", "belongs_to"}, {f.OptionsResolver != nil, "options_resolver"}, {f.AfterStateUpdated != nil, "after_state_updated"}} {
-					if x.yes {
-						unsupported(f.Name, x.reason)
-					}
+				reason := contractBrowserGap(f, initial[f.Name])
+				if reason != "" {
+					unsupported(f.Name, reason)
+				}
+				if f.OptionsResolver != nil && reason != "options_resolver" {
+					unsupported(f.Name, "options_resolver")
+				}
+				if f.AfterStateUpdated != nil && reason != "after_state_updated" {
+					unsupported(f.Name, "after_state_updated")
 				}
 				continue
 			}
@@ -511,4 +608,22 @@ func requestFormActions(r *web.Request, actions []Action) []Action {
 		out = append(out, a)
 	}
 	return out
+}
+
+func contractSampleValue(f Field) any {
+	switch f.Type {
+	case "toggle", "checkbox":
+		return false
+	case "color":
+		return "#336699"
+	case "slider":
+		f.Type = "number"
+		return contractSample(f)
+	case "datetime":
+		return "2026-01-01T12:00"
+	case "time":
+		return "12:00"
+	default:
+		return contractSample(f)
+	}
 }

@@ -2,6 +2,23 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.43.0] - 2026-12-12
+
+### Added
+- `ContractWrites()` sends one valid sample create per allowed resource form and posts every row, header and bulk handler action the identity is not offered and fails unless it is refused (403, 404, or a redirect with `X-Asaka-Done: 0`). A refused sample create (422) logs the fields and messages as a coverage gap; server errors fail.
+- `asakatest.ContractActions(skip ...string)` runs offered handler actions once, with form samples, after the other checks. Skip actions that change the identity or remove the sample. Mail, HTTP and other external effects survive a database rollback.
+- `asakatest.ContractSavedViews(other func(*http.Request))` checks private/shared visibility and owner-only updates and deletes, checks the owner's view stays unchanged, and removes the test views. An owner resolver that gives both identities the same owner fails explicitly.
+- The manifest includes field samples and initial values, handler action scopes, endpoints and offered flags, and saved view endpoints for resources the identity may view.
+- `<route>-choose-<field>` exercises static native and searchable selects, with multi-select picking two options and then removing one; static searchable selects and multi-selects can also drive visible and required scenarios when both condition states can be reached.
+- `<route>-rows-<field>` adds one `repeater`, `builder`, or `key_value` row, checks the count, fills the first plain input if present, removes the added row, and checks the original count.
+- `<route>-edit-<field>` fills `rich_editor`, `markdown_editor`, and `code_editor` fields and checks the text. Each scenario starts with `page.goto` and never submits the form.
+- These scenarios rely on stable `data-asaka-*` attributes. Select controls expose `data-asaka-trigger`, `data-asaka-search`, `data-asaka-option="<value>"`, and `data-asaka-remove-value="<value>"`, while the field wrapper exposes `data-asaka-value` as a single string or a JSON string array. Collection controls expose `data-asaka-add-row`, `data-asaka-row`, and `data-asaka-remove-row`, and editors and file inputs expose `data-asaka-editor` and `data-asaka-file-input`.
+- MCP implementation version now reports `0.43.0`.
+
+### Fixed
+- **A row action hidden or disabled for a record still ran when its URL was posted by hand.** `Visible` and `Disabled` were checked for API requests and queued actions, but a plain web request checked only the policy and `Authorize`. They are now checked for every request; such a record is refused like a policy refusal (the redirect's result names it, and nothing runs). Found by the new hidden-action check.
+- A row or bulk action's redirect now carries `X-Asaka-Done: <n>`, the number of records it ran on, so a client without the session can tell that nothing ran.
+
 ## [v0.42.0] - 2026-12-12
 
 ### Added

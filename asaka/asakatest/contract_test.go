@@ -1,8 +1,11 @@
 package asakatest_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"go.laravel.com/db"
+	"go.laravel.com/db/sqlite"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -335,5 +338,233 @@ func TestCheckContractCoverageGaps(t *testing.T) {
 				t.Fatalf("want gap %s; logs=%v", want, report.logs)
 			}
 		})
+	}
+}
+
+func contractDatabase(t *testing.T, p *asaka.Panel) (func(*http.Request) *httptest.ResponseRecorder, *db.DB) {
+	t.Helper()
+	conn, err := db.Open(db.Config{URL: "sqlite://" + t.TempDir() + "/contract.sqlite"}, sqlite.Driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if _, err := conn.ExecContext(context.Background(), `CREATE TABLE forms (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, guard TEXT, status TEXT, detail TEXT, conditional TEXT, amount INTEGER, secret TEXT, locked TEXT, created_at TEXT, updated_at TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(context.Background(), `INSERT INTO forms (title, guard, status) VALUES ('Seed', 'Seed', 'no')`); err != nil {
+		t.Fatal(err)
+	}
+	p.Resources[0].Table = "forms"
+	p.WithDialect(asaka.DialectSQLite)
+	h := asakatest.New(t, p)
+	return func(req *http.Request) *httptest.ResponseRecorder {
+		return h.Serve(req.WithContext(conn.Context(req.Context())))
+	}, conn
+}
+
+func TestCheckContractValidCreates(t *testing.T) {
+	for _, status := range []int{302, 422, 500} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			p := contractPanel()
+			p.Resources[0].FormSchema = append(p.Resources[0].FormSchema, asaka.Field{Name: "locked", Type: "text", NotEditable: true}.Node())
+			p.Resources[0].Hooks.BeforeCreate = func(_ context.Context, data map[string]any) (map[string]any, error) {
+				if data["title"] == "Example" && data["guard"] == "Example" {
+					if data["status"] != "yes" || data["detail"] == nil || data["conditional"] == nil {
+						t.Errorf("inconsistent create: %v", data)
+					}
+					if _, exists := data["locked"]; exists {
+						t.Error("not_editable field supplied")
+					}
+					if status == 500 {
+						panic("create hook failed")
+					}
+				}
+				return data, nil
+			}
+			if status == 422 {
+				p.Resources[0].FormSchema[0].Field.Validator = func(val any) string {
+					if val == "Example" {
+						return "custom create rule"
+					}
+					return ""
+				}
+			}
+			serve, conn := contractDatabase(t, p)
+			report := &contractReport{}
+			asakatest.CheckContract(report, p, serve)
+			var before int
+			if err := conn.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM forms`).Scan(&before); err != nil {
+				t.Fatal(err)
+			}
+			if before != 1 {
+				t.Fatalf("unopted create: count=%d", before)
+			}
+			asakatest.CheckContract(report, p, serve, asakatest.ContractWrites())
+			if status == 500 {
+				if !strings.Contains(strings.Join(report.errors, "\n"), "field <create>: expected 2xx or redirect, got HTTP 500") {
+					t.Fatal(report.errors)
+				}
+			} else if len(report.errors) != 0 {
+				t.Fatal(report.errors)
+			}
+			var count int
+			if err := conn.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM forms`).Scan(&count); err != nil {
+				t.Fatal(err)
+			}
+			if status == 302 && count != 2 {
+				t.Fatalf("valid create count=%d; logs=%v", count, report.logs)
+			}
+			if status == 422 && !strings.Contains(strings.Join(report.logs, "\n"), "custom create rule") {
+				t.Fatal(report.logs)
+			}
+		})
+	}
+}
+
+func TestCheckContractHiddenActionCore(t *testing.T) {
+	p := contractPanel()
+	ran := 0
+	p.Resources[0].RowActions = []asaka.Action{
+		asaka.NewAction("hidden", "Hidden").WithVisible(func(map[string]any) bool { return false }).WithRun(func(context.Context, []int64) (string, error) { ran++; return "", nil }),
+	}
+	serve, _ := contractDatabase(t, p)
+	report := &contractReport{}
+	asakatest.CheckContract(report, p, serve, asakatest.ContractWrites())
+	if ran != 0 || len(report.errors) != 0 {
+		t.Fatalf("ran=%d errors=%v", ran, report.errors)
+	}
+}
+
+func TestCheckContractActions(t *testing.T) {
+	for _, status := range []int{302, 422, 403, 500} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			p := contractPanel()
+			calls := map[string]int{}
+			for _, scope := range []string{"row", "header", "bulk"} {
+				a := asaka.NewAction(scope, scope).WithForm(asaka.TextInput("note", "Note").MakeRequired().Node()).WithRunForm(func(_ context.Context, ids []int64, data map[string]any) (string, error) {
+					calls[scope]++
+					if data["note"] != "Example" || (scope == "header" && len(ids) != 0) || (scope != "header" && (len(ids) != 1 || ids[0] != 1)) {
+						t.Errorf("%s ids=%v data=%v", scope, ids, data)
+					}
+					return "", nil
+				})
+				switch scope {
+				case "row":
+					p.Resources[0].RowActions = []asaka.Action{a}
+				case "header":
+					p.Resources[0].HeaderActions = []asaka.Action{a}
+				case "bulk":
+					p.Resources[0].BulkActions = []asaka.Action{a}
+				}
+			}
+			p.Resources[0].HeaderActions = append(p.Resources[0].HeaderActions, asaka.NewAction("skip", "Skip").WithRun(func(context.Context, []int64) (string, error) { t.Error("skipped action ran"); return "", nil }))
+			serve, _ := contractDatabase(t, p)
+			report := &contractReport{}
+			asakatest.CheckContract(report, p, serve)
+			if len(calls) != 0 {
+				t.Fatalf("unopted actions: %v", calls)
+			}
+			started := false
+			asakatest.CheckContract(report, p, func(req *http.Request) *httptest.ResponseRecorder {
+				action := strings.Contains(req.URL.Path, "/actions/")
+				if started && !action {
+					t.Errorf("check after action: %s %s", req.Method, req.URL.Path)
+				}
+				started = started || action
+				rec := serve(req)
+				if strings.Contains(req.URL.Path, "/actions/") && status != 302 {
+					rec.Code = status
+					rec.Body.Reset()
+					_ = json.NewEncoder(rec.Body).Encode(map[string]any{"errors": map[string]string{"note": "custom rule"}})
+				}
+				return rec
+			}, asakatest.ContractActions("skip"))
+			for _, scope := range []string{"row", "header", "bulk"} {
+				if calls[scope] != 1 {
+					t.Errorf("%s ran %d times", scope, calls[scope])
+				}
+			}
+			if (len(report.errors) > 0) != (status == 403 || status == 500) {
+				t.Fatal(report.errors)
+			}
+			if status == 422 && !strings.Contains(strings.Join(report.logs, "\n"), "custom rule") {
+				t.Fatal(report.logs)
+			}
+		})
+	}
+}
+
+func TestCheckContractSavedViews(t *testing.T) {
+	for _, constant := range []bool{false, true} {
+		t.Run(fmt.Sprintf("constant=%v", constant), func(t *testing.T) {
+			p := contractPanel().WithSavedViews(asaka.SavedViewsConfig{Enabled: true, Owner: func(r *web.Request) string {
+				if constant {
+					return "constant"
+				}
+				return r.Header.Get("X-Owner")
+			}})
+			serve, conn := contractDatabase(t, p)
+			report := &contractReport{}
+			asakatest.CheckContract(report, p, serve,
+				asakatest.ContractAs("owner", func(r *http.Request) { r.Header.Set("X-Owner", "owner") }),
+				asakatest.ContractSavedViews(func(r *http.Request) { r.Header.Set("X-Owner", "other") }))
+			if constant {
+				if !strings.Contains(strings.Join(report.errors, "\n"), "SavedViewsConfig.Owner does not tell the two identities apart") {
+					t.Fatal(report.errors)
+				}
+			} else if len(report.errors) != 0 {
+				t.Fatal(report.errors)
+			}
+			var count int
+			if err := conn.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM asaka_saved_views`).Scan(&count); err != nil {
+				t.Fatal(err)
+			}
+			if count != 0 {
+				t.Fatalf("views left=%d", count)
+			}
+		})
+	}
+}
+
+func TestCheckContractHiddenActionResponses(t *testing.T) {
+	for _, scope := range []string{"row", "header", "bulk"} {
+		for _, status := range []int{200, 302, 403, 404, 422, 500} {
+			t.Run(fmt.Sprintf("%s/%d", scope, status), func(t *testing.T) {
+				report := &contractReport{}
+				posts := 0
+				serve := func(req *http.Request) *httptest.ResponseRecorder {
+					rec := httptest.NewRecorder()
+					if strings.HasSuffix(req.URL.Path, "manifest.json") {
+						_ = json.NewEncoder(rec).Encode(map[string]any{"version": "1", "routes": []any{map[string]any{
+							"name": "forms-index", "kind": "resource_index", "resource": "forms", "sample_id": "1",
+							"actions": []any{map[string]any{"name": "hidden", "scope": scope, "endpoint": "/admin/forms/actions/hidden", "offered": false}},
+						}}})
+						return rec
+					}
+					if req.Method == "GET" {
+						rec.WriteHeader(404)
+						return rec
+					}
+					posts++
+					var payload struct{ IDs []any }
+					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+						t.Fatal(err)
+					}
+					if req.Method != "POST" || req.URL.Path != "/admin/forms/actions/hidden" || (scope == "header" && len(payload.IDs) != 0) || (scope != "header" && (len(payload.IDs) != 1 || fmt.Sprint(payload.IDs[0]) != "1")) {
+						t.Fatalf("request %s %s ids=%v", req.Method, req.URL.Path, payload.IDs)
+					}
+					rec.WriteHeader(status)
+					return rec
+				}
+				asakatest.CheckContract(report, contractPanel(), serve)
+				if posts != 0 {
+					t.Fatal("hidden action posted without ContractWrites")
+				}
+				asakatest.CheckContract(report, contractPanel(), serve, asakatest.ContractWrites())
+				if posts != 1 || (len(report.errors) > 0) != (status != 403 && status != 404) {
+					t.Fatalf("posts=%d errors=%v", posts, report.errors)
+				}
+			})
+		}
 	}
 }

@@ -3,6 +3,7 @@ package asaka
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -493,4 +494,180 @@ func TestContractPermissionScenarioChecksInactiveTabs(t *testing.T) {
 		return
 	}
 	t.Fatal("docs-create-permission-fields route missing")
+}
+
+func TestContractInteractiveFieldScenarios(t *testing.T) {
+	options := []Option{{Value: "pending", Label: "Pending"}, {Value: "done", Label: "Done"}}
+	for _, choice := range []Field{
+		{Name: "status", Type: "select", Searchable: true, Options: options},
+		{Name: "status", Type: "select", Searchable: true, Multiple: true, Options: options, Default: []string{"done"}},
+	} {
+		t.Run(fmt.Sprint(choice.Multiple), func(t *testing.T) {
+			route := contractRoute{Name: "settings", Kind: "page", Path: "/settings"}
+			route.addForm(translator{}, Schema(choice.Node(),
+				TextInput("detail", "Detail").Node().VisibleWhen("status", "==", "done"),
+				TextInput("required", "Required").Node().RequiredWhen("status", "==", "done"),
+				Field{Name: "lines", Type: "repeater", SubFields: []Field{TextInput("title", "Title")}}.Node(),
+				Field{Name: "blocks", Type: "builder", Blocks: []BuilderBlock{{Type: "text", Fields: []Field{TextInput("body", "Body")}}}}.Node(),
+				Field{Name: "metadata", Type: "key_value"}.Node(),
+				Field{Name: "rich", Type: "rich_editor"}.Node(),
+				Field{Name: "markdown", Type: "markdown_editor"}.Node(),
+				Field{Name: "code", Type: "code_editor"}.Node(),
+			), nil, nil, nil)
+			if len(route.AsakaForm.Unsupported) != 0 {
+				t.Fatalf("interactive fields still unsupported: %+v", route.AsakaForm.Unsupported)
+			}
+			scenarios := map[string][]contractStep{}
+			for _, scenario := range route.formScenarios() {
+				if scenario.Path != route.Path || scenario.Kind != "form_scenario" {
+					t.Fatalf("scenario route: %+v", scenario)
+				}
+				scenarios[scenario.Name] = scenario.Steps
+				for _, step := range scenario.Steps {
+					switch step.Action {
+					case "click", "fill", "select", "wait_visible", "wait_hidden", "wait_fn", "assert_value", "assert_disabled", "assert_eval", "scroll":
+					default:
+						t.Fatalf("new or writing step: %+v", step)
+					}
+				}
+			}
+			for _, name := range []string{"choose-status", "visible-detail", "required-required", "rows-lines", "rows-blocks", "rows-metadata", "edit-rich", "edit-markdown", "edit-code"} {
+				if len(scenarios["settings-"+name]) == 0 {
+					t.Errorf("missing %s", name)
+				}
+			}
+			choose, _ := json.Marshal(scenarios["settings-choose-status"])
+			for _, hook := range []string{"data-asaka-trigger", "data-asaka-option", "data-asaka-value"} {
+				if !strings.Contains(string(choose), hook) {
+					t.Errorf("choice does not exercise %s: %s", hook, choose)
+				}
+			}
+			if choice.Multiple && !strings.Contains(string(choose), "data-asaka-remove-value") {
+				t.Fatal("multi select does not remove a chosen value")
+			}
+			for _, name := range []string{"lines", "blocks", "metadata"} {
+				steps := scenarios["settings-rows-"+name]
+				initial := "0"
+				if name == "metadata" {
+					initial = "1"
+				}
+				if !strings.HasSuffix(steps[0].Value, "==="+initial) || steps[len(steps)-1].Value != steps[0].Value {
+					t.Fatalf("rows must return to original count: %+v", steps)
+				}
+				if steps[3].Action != "fill" || steps[len(steps)-2].Action != "click" || !strings.Contains(steps[len(steps)-2].Selector, "data-asaka-remove-row") {
+					t.Fatalf("rows must type and remove: %+v", steps)
+				}
+			}
+			for _, name := range []string{"rich", "markdown", "code"} {
+				steps := scenarios["settings-edit-"+name]
+				if steps[0].Action != "fill" || !strings.Contains(steps[0].Selector, "data-asaka-editor") || steps[1].Action != "wait_fn" {
+					t.Fatalf("editor does not check typed text: %+v", steps)
+				}
+			}
+		})
+	}
+}
+
+func TestContractInteractiveFieldGapsAndBounds(t *testing.T) {
+	max := int64(1)
+	min := int64(2)
+	fields := []Field{
+		{Name: "file", Type: "file_upload"}, {Name: "relation", Type: "belongs_to"}, {Name: "custom", Type: "custom"},
+		{Name: "remote", Type: "select", Searchable: true, OptionsResolver: func(context.Context, map[string]any) ([]Option, error) { panic("must not resolve") }},
+		{Name: "callback", Type: "code_editor", AfterStateUpdated: func(context.Context, map[string]any, func(string, any)) { panic("must not update") }},
+		{Name: "empty", Type: "select", Searchable: true},
+		{Name: "one", Type: "select", Multiple: true, Options: []Option{{Value: "one"}}},
+		{Name: "no_blocks", Type: "builder"},
+		{Name: "full", Type: "repeater", Max: &max, Default: `[{"title":"Existing"}]`},
+		{Name: "below_min", Type: "repeater", Min: &min},
+		{Name: "safe", Type: "repeater", Min: &max, Max: &min, Default: []map[string]any{{"title": "Existing"}}, SubFields: []Field{TextInput("title", "Title")}, Compact: true},
+		{Name: "locked", Type: "code_editor", NotEditable: true},
+	}
+	route := contractRoute{Name: "records-create", Kind: "resource_create"}
+	nodes := Schema(Section("Collapsed", Field{Name: "collapsed", Type: "rich_editor"}.Node()).MakeCollapsed(), Field{Name: "unavailable", Type: "key_value"}.Node().VisibleWhen("missing", "==", "yes"))
+	for _, field := range fields {
+		nodes = append(nodes, field.Node())
+	}
+	route.addForm(translator{}, nodes, nil, nil, nil)
+	gaps := map[string]string{}
+	for _, gap := range route.AsakaForm.Unsupported {
+		gaps[gap.Field] = gap.Reason
+	}
+	for field, reason := range map[string]string{"file": "file_upload", "relation": "belongs_to", "custom": "custom", "remote": "options_resolver", "callback": "after_state_updated", "empty": "empty_options", "one": "multiple_select_needs_two_options", "no_blocks": "builder_without_blocks", "full": "row_bounds", "below_min": "row_bounds", "collapsed": "collapsed_section", "unavailable": "condition_unavailable"} {
+		if gaps[field] != reason {
+			t.Errorf("%s: got gap %q, want %q", field, gaps[field], reason)
+		}
+	}
+	seen := false
+	for _, scenario := range route.formScenarios() {
+		if strings.HasSuffix(scenario.Name, "permission-fields") {
+			continue
+		}
+		if scenario.Name != "records-create-rows-safe" {
+			t.Fatalf("unsafe scenario: %s", scenario.Name)
+		}
+		seen = true
+		if !strings.HasSuffix(scenario.Steps[0].Value, "===1") || !strings.Contains(scenario.Steps[3].Selector, "td:nth-child(2)") {
+			t.Fatalf("compact rows / existing state: %+v", scenario.Steps)
+		}
+	}
+	if !seen {
+		t.Fatal("safe row bounds should allow a scenario")
+	}
+}
+
+func TestContractInteractiveScenariosRevealConditionsAndLayouts(t *testing.T) {
+	choice := Field{Name: "status", Type: "select", Searchable: true, Default: "pending", Options: []Option{{Value: "pending"}, {Value: "done"}}}
+	route := contractRoute{Name: "settings", Kind: "page"}
+	route.addForm(translator{}, Schema(choice.Node(),
+		Field{Name: "conditional", Type: "rich_editor"}.Node().VisibleWhen("status", "==", "done"),
+		Tabs(Tab("Main", TextInput("title", "Title").Node()), Tab("Extra", Field{Name: "extra", Type: "code_editor"}.Node())),
+		Wizard(WizardStep("Start", TextInput("intro", "Intro").Node()), WizardStep("Finish", Field{Name: "finish", Type: "markdown_editor"}.Node())),
+	), nil, nil, nil)
+	found := map[string]bool{}
+	for _, scenario := range route.formScenarios() {
+		switch scenario.Name {
+		case "settings-edit-conditional":
+			if !strings.Contains(scenario.Steps[0].Selector, "data-asaka-trigger") || !strings.Contains(scenario.Steps[1].Selector, "data-asaka-option") {
+				t.Fatalf("condition is not made visible: %+v", scenario.Steps)
+			}
+		case "settings-edit-extra":
+			if !strings.Contains(scenario.Steps[0].Selector, `data-asaka-tab="1"`) {
+				t.Fatalf("tab is not revealed: %+v", scenario.Steps)
+			}
+		case "settings-edit-finish":
+			if !strings.Contains(scenario.Steps[0].Selector, "data-asaka-wizard-next") {
+				t.Fatalf("wizard is not revealed: %+v", scenario.Steps)
+			}
+		default:
+			continue
+		}
+		found[scenario.Name] = true
+	}
+	if len(found) != 3 {
+		t.Fatalf("missing interactive reveal scenarios: %+v", found)
+	}
+}
+
+func TestContractInteractiveInitialValues(t *testing.T) {
+	for _, initial := range []any{[]string{"one", "two"}, `["one", "two"]`, "one, two"} {
+		values := contractChoiceValues(initial)
+		if len(values) != 2 || values[0] != "one" || values[1] != "two" {
+			t.Errorf("initial selection %v: %v", initial, values)
+		}
+	}
+	for _, tc := range []struct {
+		kind  string
+		value string
+		count int
+	}{
+		{"repeater", `[null, 1, {"title":"Existing"}]`, 1},
+		{"builder", `[{"type":"text"}, {"data":{}}, null]`, 1},
+		{"key_value", `{}`, 1},
+		{"key_value", `{"a":"one", "b":"two"}`, 2},
+	} {
+		if count := contractRowCount(Field{Type: tc.kind}, tc.value); count != tc.count {
+			t.Errorf("%s initial count: got %d, want %d", tc.kind, count, tc.count)
+		}
+	}
 }
