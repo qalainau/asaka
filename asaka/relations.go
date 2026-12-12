@@ -520,6 +520,11 @@ func (p *Panel) handleRelatedAttach(r *web.Request, res *Resource) *web.Response
 		} else if len(errs) > 0 {
 			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
 		}
+		if errs, err := p.uploadFieldErrors(r, rel.PivotFields, cleaned); err != nil {
+			return web.Fail(err)
+		} else if len(errs) > 0 {
+			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
+		}
 		for _, pf := range rel.PivotFields {
 			cols = append(cols, fmt.Sprintf(`"%s"`, pf.Name))
 			vals = append(vals, cleaned[pf.Name])

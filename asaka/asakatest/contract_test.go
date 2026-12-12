@@ -2,6 +2,7 @@ package asakatest_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"go.laravel.com/db"
@@ -9,6 +10,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -686,12 +689,156 @@ func TestCheckContractRelationAndUploadWrites(t *testing.T) {
 			if tc.noSample && !strings.Contains(logs, "coverage gap: file_upload_no_sample") {
 				t.Fatal(logs)
 			}
-			if uploads > 0 && (!strings.Contains(logs, "upload_accept_not_enforced") || !strings.Contains(logs, "upload_max_size_not_enforced")) {
+			if uploads > 0 && (!strings.Contains(logs, "upload_accept_no_outside_sample") || !strings.Contains(logs, "upload_max_size_no_sample")) {
 				t.Fatal(logs)
 			}
 			if !tc.disabled && !tc.noSample && !tc.uploadFailure && !tc.missingURL && !strings.Contains(logs, "uploaded /uploads/contract.txt") {
 				t.Fatal(logs)
 			}
 		})
+	}
+}
+
+func TestCheckContractUploadSaveProbes(t *testing.T) {
+	for _, tc := range []struct {
+		name                               string
+		bypassAccept, bypassSize, multiple bool
+		want                               string
+	}{
+		{name: "enforced"},
+		{name: "multiple", multiple: true},
+		{name: "accept-bypassed", bypassAccept: true, want: "upload accept expected 422"},
+		{name: "size-bypassed", bypassSize: true, want: "upload max_size expected 422"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report := &contractReport{}
+			panel := asaka.New("Test", "/admin").WithoutAuth()
+			uploads, probes := 0, 0
+			samples := map[string]any{
+				"upload_file":          map[string]any{"name": "contract.txt", "mime": "text/plain", "base64": base64.StdEncoding.EncodeToString([]byte("Example\n"))},
+				"upload_reject_file":   map[string]any{"name": "contract.pdf", "mime": "application/pdf", "base64": base64.StdEncoding.EncodeToString([]byte("%PDF-1.4\n"))},
+				"upload_oversize_file": map[string]any{"name": "contract.txt", "mime": "text/plain", "base64": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x\n", 1024)))},
+			}
+			file := map[string]any{"name": "attachment", "type": "file_upload", "editable": true, "multiple": tc.multiple, "accept": "text/plain", "max_size_kb": 1, "upload_endpoint": "/admin/upload"}
+			for name, value := range samples {
+				file[name] = value
+			}
+			form := map[string]any{"fields": []any{map[string]any{"name": "title", "type": "text", "sample": "Example"}, file}, "initial": map[string]any{}}
+			serve := func(req *http.Request) *httptest.ResponseRecorder {
+				rec := httptest.NewRecorder()
+				switch {
+				case strings.HasSuffix(req.URL.Path, "manifest.json"):
+					_ = json.NewEncoder(rec).Encode(map[string]any{"version": "2", "routes": []any{map[string]any{"name": "records-create", "kind": "resource_create", "path": "/admin/records/create", "asaka_form": form}}})
+				case req.URL.Path == "/admin/upload":
+					uploads++
+					if err := req.ParseMultipartForm(4096); err != nil {
+						t.Fatal(err)
+					}
+					uploaded, header, err := req.FormFile("file")
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer uploaded.Close()
+					data, err := io.ReadAll(uploaded)
+					if err != nil {
+						t.Fatal(err)
+					}
+					kind := "good"
+					if header.Filename == "contract.pdf" {
+						kind = "accept"
+					} else if len(data) > 1024 {
+						kind = "max_size"
+					}
+					if kind != "good" && req.FormValue("max_size_kb") != "20480" {
+						t.Fatal("probe did not override client size limit")
+					}
+					_ = json.NewEncoder(rec).Encode(map[string]any{"url": "/uploads/asaka/" + kind + "_contract.txt"})
+				case req.Method == http.MethodPost:
+					var payload map[string]any
+					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+						t.Fatal(err)
+					}
+					if payload["title"] != "Example" {
+						t.Fatalf("invalid companion fields: %v", payload)
+					}
+					value := payload["attachment"]
+					if tc.multiple {
+						list, ok := value.([]any)
+						if !ok || len(list) != 1 {
+							t.Fatal(payload)
+						}
+						value = list[0]
+					}
+					switch value {
+					case "/uploads/asaka/accept_contract.txt":
+						probes++
+						if !tc.bypassAccept {
+							rec.WriteHeader(422)
+						}
+					case "/uploads/asaka/max_size_contract.txt":
+						probes++
+						if !tc.bypassSize {
+							rec.WriteHeader(422)
+						}
+					case "/uploads/asaka/good_contract.txt":
+					default:
+						t.Fatalf("unexpected sample: %v", payload)
+					}
+				default:
+					_ = json.NewEncoder(rec).Encode(map[string]any{"props": map[string]any{}})
+				}
+				return rec
+			}
+			asakatest.CheckContract(report, panel, serve, asakatest.ContractWrites())
+			errors := strings.Join(report.errors, "\n")
+			if tc.want == "" && errors != "" || tc.want != "" && !strings.Contains(errors, tc.want) {
+				t.Fatalf("want %q, got %s", tc.want, errors)
+			}
+			if uploads != 3 || probes != 2 {
+				t.Fatalf("uploads=%d probes=%d", uploads, probes)
+			}
+			logs := strings.Join(report.logs, "\n")
+			for _, name := range []string{"good", "accept", "max_size"} {
+				if !strings.Contains(logs, "uploaded /uploads/asaka/"+name+"_contract.txt") {
+					t.Fatal(logs)
+				}
+			}
+		})
+	}
+}
+
+func TestCheckContractUploadProbesOnPanel(t *testing.T) {
+	t.Setenv("APP_ENV", "testing")
+	panel := contractPanel()
+	panel.Resources[0].FormSchema[1] = asaka.FileUploadInput("guard", "Attachment").WithAccept("text/plain").WithMaxSizeKB(1).Node()
+	serve, _ := contractDatabase(t, panel)
+	uploaded := []string{}
+	t.Cleanup(func() {
+		for _, name := range uploaded {
+			_ = os.Remove(filepath.Join("public/uploads/asaka", name))
+		}
+	})
+	report := &contractReport{}
+	asakatest.CheckContract(report, panel, func(req *http.Request) *httptest.ResponseRecorder {
+		response := serve(req)
+		if req.URL.Path == "/admin/upload" && response.Code == 200 {
+			var result struct{ URL string }
+			if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			uploaded = append(uploaded, filepath.Base(result.URL))
+		}
+		return response
+	}, asakatest.ContractWrites())
+	if len(report.errors) != 0 {
+		t.Fatal(report.errors)
+	}
+	if len(uploaded) != 3 {
+		t.Fatalf("uploaded=%v logs=%v", uploaded, report.logs)
+	}
+	for _, name := range uploaded {
+		if !strings.Contains(strings.Join(report.logs, "\n"), "uploaded /uploads/asaka/"+name) {
+			t.Fatal(report.logs)
+		}
 	}
 }

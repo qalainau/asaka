@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -596,6 +598,22 @@ func (p *Panel) checkUniqueFieldsCached(ctx context.Context, conn *db.DB, res *R
 	if err != nil {
 		return nil, err
 	}
+	if r, ok := ctx.(*web.Request); ok {
+		cleaned := map[string]any{}
+		for i, col := range cols {
+			cleaned[strings.Trim(col, `"`)] = vals[i]
+		}
+		uploads, err := p.uploadFieldErrors(r, fields, cleaned)
+		if err != nil {
+			return nil, err
+		}
+		if errs == nil {
+			errs = map[string]string{}
+		}
+		for name, message := range uploads {
+			errs[name] = message
+		}
+	}
 	fieldByQuotedCol := make(map[string]Field, len(fields))
 	for _, f := range fields {
 		if f.Unique {
@@ -696,6 +714,82 @@ func (p *Panel) belongsToFieldErrors(ctx context.Context, fields []Field, cleane
 		vals = append(vals, cleaned[f.Name])
 	}
 	return p.belongsToErrors(ctx, db.From(ctx), fields, cols, vals, "", nil, nil)
+}
+
+func uploadAccepts(accept, name string) bool {
+	if strings.TrimSpace(accept) == "" {
+		return true
+	}
+	ext := strings.ToLower(filepath.Ext(name))
+	mime := allowedUploadExtensions[ext]
+	for _, entry := range strings.Split(strings.ToLower(accept), ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "*/*" || (entry != "" && entry == ext) || (mime != "" && (entry == mime || entry == strings.SplitN(mime, "/", 2)[0]+"/*")) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Panel) uploadFieldErrors(r *web.Request, fields []Field, cleaned map[string]any) (map[string]string, error) {
+	errs := map[string]string{}
+	for _, f := range fields {
+		value, present := cleaned[f.Name]
+		if !present || f.SkipSave || f.Type != "file_upload" {
+			continue
+		}
+		var urls []string
+		if f.Multiple {
+			switch v := value.(type) {
+			case string:
+				_ = json.Unmarshal([]byte(v), &urls)
+			case []string:
+				urls = v
+			case []any:
+				for _, item := range v {
+					if url, ok := item.(string); ok {
+						urls = append(urls, url)
+					}
+				}
+			}
+		} else if url, ok := value.(string); ok {
+			urls = []string{url}
+		}
+		for _, url := range urls {
+			name, ok := strings.CutPrefix(url, "/uploads/asaka/")
+			if !ok || name == "" || strings.Contains(name, "..") || strings.ContainsAny(name, `/\`) {
+				continue
+			}
+			if !uploadAccepts(f.Accept, name) {
+				errs[f.Name] = p.tr(r).T("valUploadAccept", "label", p.tr(r).L(f.Label), "accept", f.Accept)
+				break
+			}
+			if f.MaxSizeKB <= 0 {
+				continue
+			}
+			var size int64
+			var sizeErr error
+			if p.uploadDisk != "" {
+				disk, err := p.uploadDiskOf(r)
+				if err != nil {
+					return nil, err
+				}
+				size, sizeErr = disk.Size(r, uploadDiskDir+"/"+name)
+			}
+			if p.uploadDisk == "" || sizeErr != nil {
+				info, err := os.Stat(filepath.Join(uploadBaseDir, name))
+				sizeErr = err
+				if err == nil {
+					size = info.Size()
+				}
+			}
+			if sizeErr == nil && size > int64(f.MaxSizeKB)*1024 {
+				errs[f.Name] = p.tr(r).T("valUploadSize", "label", p.tr(r).L(f.Label), "n", f.MaxSizeKB)
+				break
+			}
+		}
+	}
+	return errs, nil
 }
 
 // fkCache keeps what belongsToErrors found for a (table, key) while one import

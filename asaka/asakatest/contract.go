@@ -77,6 +77,8 @@ type contractField struct {
 	UploadEndpoint               string `json:"upload_endpoint"`
 	Accept                       string
 	MaxSizeKB                    int                 `json:"max_size_kb"`
+	UploadRejectFile             *contractUploadFile `json:"upload_reject_file"`
+	UploadOversizeFile           *contractUploadFile `json:"upload_oversize_file"`
 	UploadFile                   *contractUploadFile `json:"upload_file"`
 	UploadGap                    string              `json:"upload_gap"`
 	Sample                       any
@@ -201,7 +203,17 @@ func CheckContract(t ContractTB, panel *asaka.Panel, serve func(*http.Request) *
 				})
 				sample := contractSamples(route.Form)
 				contractRelations(t, o.role, route, request, sample)
-				contractWriteResult(t, o.role, route.Name, "<create>", sample, request(method, path, sample, false))
+				created := request(method, path, sample, false)
+				contractWriteResult(t, o.role, route.Name, "<create>", sample, created)
+				if created.Code < 200 || created.Code >= 400 {
+					return
+				}
+				contractUploadProbes(t, o.role, route, request, func(req *http.Request) *httptest.ResponseRecorder {
+					if o.prepare != nil {
+						o.prepare(req)
+					}
+					return serve(req)
+				})
 			})
 		}
 		if route.Kind == "resource_index" {

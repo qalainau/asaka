@@ -269,6 +269,16 @@ func (p *Panel) relatedPrepare(r *web.Request, rel *RelationTab, tenantRes *Reso
 			return nil, nil, web.Fail(err)
 		}
 	}
+	uploads, err := p.uploadFieldErrors(r, writable, cleaned)
+	if err != nil {
+		return nil, nil, web.Fail(err)
+	}
+	if errs == nil {
+		errs = map[string]string{}
+	}
+	for name, message := range uploads {
+		errs[name] = message
+	}
 	if len(errs) > 0 {
 		return nil, nil, web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
 	}

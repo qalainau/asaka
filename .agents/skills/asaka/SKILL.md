@@ -504,7 +504,7 @@ For the browser, the README has a self-contained Playwright step runner and spec
 - **Manifest fields:** `upload_endpoint`, `accept`, `max_size_kb`, `upload_file` (`{name, mime, base64}`), and `upload_gap`.
 - **`ContractWrites` flow:** Before allowed `create` requests, `ContractWrites` sends a multipart `POST` with a tiny PNG, TXT, CSV, or PDF file matching `Accept` for each editable, available upload field, then uses the returned URL/path as the sample value (or as an array when multiple uploads are enabled).
 - **Disk cleanup:** Uploaded files remain on the upload disk after runs. Callers performing cleanup should remove only newly created `*_contract.png`, `*_contract.txt`, `*_contract.csv`, and `*_contract.pdf` files. Files uploaded during browser runs also remain on disk.
-- **Validation gaps (`upload_accept_not_enforced`, `upload_max_size_not_enforced`):** The upload route enforces panel-wide type/content checks and size limits, while per-field `Accept` and `MaxSizeKB` are not bound server-side (`max_size_kb` is client-supplied).
+- `ContractWrites` (manifest version `2`, v0.46+) probes outside-`Accept` (`png`/`txt`/`csv`/`pdf`) and oversized (`MaxSizeKB + 1` KB when `0 < limit <= 1024`, uploading with a larger size allowance) saves, adds `upload_reject_file` and `upload_oversize_file` (`name`/`mime`/`base64`), logs every uploaded URL, stores `contract.<ext>` as `*_contract.<ext>` for cleanup, removes `upload_accept_not_enforced` and `upload_max_size_not_enforced`, and reports `upload_accept_no_outside_sample`, `upload_max_size_no_sample`, and `upload_max_size_too_large_to_probe`.
 - **Other upload gaps:** `uploads_disabled`, `upload_endpoint_unavailable`, and `file_upload_no_sample`.
 
 - Upload steps call `setInputFiles` and then wait via the generated `wait_fn` until `data-asaka-uploaded-file` is present.
@@ -670,3 +670,9 @@ go test ./asaka/stubs
 ### Your own pages inside AdminLayout (v0.36+)
 
 - An app route that renders its own Inertia page inside `AdminLayout` starts from `props := panel.PageProps(r)` (shared `panel`, `nav`, `flash`, `notifications`, and `asaka.assistant` with `WithAssistant`), then adds its own top-level keys (not `asaka`; never mutate nested values). Only inside `panel.WithGuard` (nav counts and tenant list are in the props). Without it the assistant launcher, flash and queued toasts are missing on that page. `PanelMeta(r)` gives only `panel`.
+
+### Upload validation (v0.46+)
+
+- `file_upload` `Accept` and `MaxSizeKB` are enforced at form save for `/uploads/asaka/<basename>` panel upload URLs only; other URLs are unchanged, and the upload endpoint keeps panel-wide extension/content checks and a client-supplied size limit capped at 20 MB.
+- `Accept` matches comma-separated extensions, exact MIME types, MIME wildcards, and `*/*` via the extension table (no file reads). `MaxSizeKB` reads storage `Size` metadata or local `stat`; missing/unreadable files are allowed, while bad disk configuration errors surface.
+- Covers resource create/update (including model-backed writes), inline edits, action forms, page submits/page actions, related record create/update, pivot attach, and create-option forms. Nested repeater/builder child uploads are not checked (matching `belongs_to` coverage).

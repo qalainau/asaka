@@ -2,6 +2,17 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.46.0] - 2026-12-13
+
+### Fixed
+- **Enforce `file_upload` `Accept` and `MaxSizeKB` at form save for panel upload URLs only:** Previously, a hand-made request could upload any panel-permitted file and save its `/uploads/asaka/<basename>` URL even when it violated a field's type or size restrictions. Form saves now validate `Accept` and `MaxSizeKB` for `/uploads/asaka/<basename>` URLs only, leaving other URLs unchanged. `Accept` matches comma-separated extensions, exact MIME types, MIME wildcards, and `*/*` against the extension table without reading files. `MaxSizeKB` checks storage `Size` metadata or local `stat`, allowing missing or unreadable files while surfacing bad disk configuration errors. Enforcement covers resource create and update (including model-backed writes), inline edits, action forms, page submits and page actions, related record create and update, pivot attach, and create-option forms; nested repeater and builder child uploads are not checked, matching `belongs_to` validation coverage. Upload endpoint behavior is unchanged, retaining panel-wide extension/content checks and the client-supplied size limit capped at 20 MB.
+
+### Added
+- **`ContractWrites` upload enforcement probes:** After a valid upload and create, `ContractWrites` now probes outside-`Accept` uploads using built-in `png`, `txt`, `csv`, and `pdf` samples and probes oversized uploads at `MaxSizeKB + 1` KB when `0 < MaxSizeKB <= 1024`, sending a larger size allowance on the upload request so save-time validation is tested. Manifest version stays `2` and adds `upload_reject_file` and `upload_oversize_file` (`name`, `mime`, and `base64`, matching `upload_file`). Added gaps `upload_accept_no_outside_sample`, `upload_max_size_no_sample`, and `upload_max_size_too_large_to_probe`, and removed `upload_accept_not_enforced` and `upload_max_size_not_enforced`. Every successful uploaded URL is logged, and `contract.<ext>` probe files are stored as `*_contract.<ext>` for existing cleanup.
+
+### Changed
+- Updated MCP server version to `0.46.0`.
+
 ## [v0.45.0] - 2026-12-13
 
 ### Added

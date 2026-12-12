@@ -316,6 +316,12 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 		return web.JSON(map[string]any{"error": msg}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
+	if errs, err := p.uploadFieldErrors(r, []Field{*targetField}, map[string]any{targetField.Name: dbVal}); err != nil {
+		return web.Fail(err)
+	} else if msg := errs[targetField.Name]; msg != "" {
+		return web.JSON(map[string]any{"error": msg}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
 	conn := db.From(r)
 	if targetField.Unique {
 		dup, err := p.checkUnique(r, conn, res, targetField.Name, dbVal, id)
@@ -556,6 +562,11 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
 		}
 		if errs, err := p.belongsToFieldErrors(r, formFields, cleaned); err != nil {
+			return web.Fail(err)
+		} else if len(errs) > 0 {
+			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
+		}
+		if errs, err := p.uploadFieldErrors(r, formFields, cleaned); err != nil {
 			return web.Fail(err)
 		} else if len(errs) > 0 {
 			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)

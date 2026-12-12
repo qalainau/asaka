@@ -543,6 +543,11 @@ func (p *Panel) handleInlineUpdateModel(r *web.Request, res *Resource) *web.Resp
 	} else if msg := belongs[targetField.Name]; msg != "" {
 		return web.JSON(map[string]any{"error": msg}).WithStatus(http.StatusUnprocessableEntity)
 	}
+	if errs, err := p.uploadFieldErrors(r, []Field{*targetField}, map[string]any{targetField.Name: dbVal}); err != nil {
+		return web.Fail(err)
+	} else if msg := errs[targetField.Name]; msg != "" {
+		return web.JSON(map[string]any{"error": msg}).WithStatus(http.StatusUnprocessableEntity)
+	}
 	if targetField.Unique {
 		dup, err := p.checkUnique(r, db.From(r), res, targetField.Name, dbVal, key)
 		if err != nil {

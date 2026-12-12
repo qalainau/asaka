@@ -87,7 +87,7 @@ func TestContractRelationSamplesAndUploadMetadata(t *testing.T) {
 					t.Fatal(reasons)
 				}
 				file := fields[2]
-				if file.UploadEndpoint != "/admin/upload" || file.Accept != "text/csv" || file.MaxSizeKB != 10 || !file.Multiple || file.UploadFile == nil || file.UploadFile.MIME != "text/csv" {
+				if file.UploadEndpoint != "/admin/upload" || file.Accept != "text/csv" || file.MaxSizeKB != 10 || !file.Multiple || file.UploadFile == nil || file.UploadFile.MIME != "text/csv" || file.UploadRejectFile == nil || file.UploadRejectFile.MIME == "text/csv" || file.UploadOversizeFile == nil {
 					t.Fatalf("upload metadata: %+v", file)
 				}
 			}

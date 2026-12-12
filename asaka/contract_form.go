@@ -74,31 +74,33 @@ type contractFormRequest struct {
 }
 
 type contractContractField struct {
-	UploadEndpoint string         `json:"upload_endpoint,omitempty"`
-	Accept         string         `json:"accept,omitempty"`
-	MaxSizeKB      int            `json:"max_size_kb,omitempty"`
-	UploadFile     *contractFile  `json:"upload_file,omitempty"`
-	UploadGap      string         `json:"upload_gap,omitempty"`
-	Sample         any            `json:"sample"`
-	Name           string         `json:"name"`
-	Label          string         `json:"label"`
-	Type           string         `json:"type"`
-	Selector       string         `json:"selector,omitempty"`
-	Required       bool           `json:"required"`
-	VisibleWhen    []*Condition   `json:"visible_when"`
-	RequiredWhen   *Condition     `json:"required_when"`
-	DisabledWhen   *Condition     `json:"disabled_when"`
-	Options        []string       `json:"options,omitempty"`
-	Min            *int64         `json:"min"`
-	Max            *int64         `json:"max"`
-	Step           *float64       `json:"step"`
-	Multiple       bool           `json:"multiple"`
-	Editable       bool           `json:"editable"`
-	NotEditable    bool           `json:"not_editable"`
-	Reveal         []contractStep `json:"reveal,omitempty"`
-	field          Field
-	visible        bool
-	blocked        bool
+	UploadEndpoint     string         `json:"upload_endpoint,omitempty"`
+	Accept             string         `json:"accept,omitempty"`
+	MaxSizeKB          int            `json:"max_size_kb,omitempty"`
+	UploadRejectFile   *contractFile  `json:"upload_reject_file,omitempty"`
+	UploadOversizeFile *contractFile  `json:"upload_oversize_file,omitempty"`
+	UploadFile         *contractFile  `json:"upload_file,omitempty"`
+	UploadGap          string         `json:"upload_gap,omitempty"`
+	Sample             any            `json:"sample"`
+	Name               string         `json:"name"`
+	Label              string         `json:"label"`
+	Type               string         `json:"type"`
+	Selector           string         `json:"selector,omitempty"`
+	Required           bool           `json:"required"`
+	VisibleWhen        []*Condition   `json:"visible_when"`
+	RequiredWhen       *Condition     `json:"required_when"`
+	DisabledWhen       *Condition     `json:"disabled_when"`
+	Options            []string       `json:"options,omitempty"`
+	Min                *int64         `json:"min"`
+	Max                *int64         `json:"max"`
+	Step               *float64       `json:"step"`
+	Multiple           bool           `json:"multiple"`
+	Editable           bool           `json:"editable"`
+	NotEditable        bool           `json:"not_editable"`
+	Reveal             []contractStep `json:"reveal,omitempty"`
+	field              Field
+	visible            bool
+	blocked            bool
 }
 type contractLayout struct {
 	initialIndex int
@@ -506,6 +508,7 @@ func (route *contractRoute) addForm(t translator, nodes []SchemaNode, fields []F
 				}
 				if f.Type == "file_upload" {
 					cf.Accept, cf.MaxSizeKB, cf.UploadFile = f.Accept, f.MaxSizeKB, contractUploadFile(f)
+					cf.UploadRejectFile, cf.UploadOversizeFile = contractUploadRejectFile(f), contractUploadOversizeFile(f)
 					if len(requests) > 0 {
 						q := requests[0]
 						if q.panel.uploadsExempt {
