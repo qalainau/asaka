@@ -169,20 +169,31 @@ export function ToastStack({
 // instead of opening a second one. A browser keeps only a few connections to one
 // host over HTTP/1.1, and a held stream per tab would leave a save without one.
 let watched = '';
+let watchedClient = '';
 const WATCH_EVENT = 'asaka:watch-record';
 
 export const RECORD_SAVED_EVENT = 'asaka:record-saved';
+export const PAGE_SAVED_EVENT = 'asaka:page-saved';
+export const PRESENCE_EVENT = 'asaka:presence';
+export const COMMENT_EVENT = 'asaka:comment';
+export const COLLAB_DOC_EVENT = 'asaka:collab-doc';
 
 export type RecordSaved = { resource: string; key: string; version: string; client?: string };
+export type PageSaved = { target: string; client?: string };
 
-// watchRecord asks for the saves of one record until the returned function is called.
-// Each save arrives as a window event named RECORD_SAVED_EVENT, whose detail is a RecordSaved.
-export function watchRecord(resource: string, key: string | number): () => void {
-    watched = `${resource}/${key}`;
+// watchRecord asks for the saves and live collaboration events of one record or
+// custom page until the returned function is called.
+export function watchRecord(resourceOrTarget: string, key?: string | number, clientId = ''): () => void {
+    const nextWatch = key !== undefined ? `${resourceOrTarget}/${key}` : resourceOrTarget;
+    watched = nextWatch;
+    watchedClient = clientId;
     window.dispatchEvent(new Event(WATCH_EVENT));
     return () => {
-        watched = '';
-        window.dispatchEvent(new Event(WATCH_EVENT));
+        if (watched === nextWatch && watchedClient === clientId) {
+            watched = '';
+            watchedClient = '';
+            window.dispatchEvent(new Event(WATCH_EVENT));
+        }
     };
 }
 
@@ -199,9 +210,13 @@ export function NotificationBell({ prefix }: { prefix: string }) {
     const toastTimersRef = useRef<number[]>([]);
     const seenIdsRef = useRef<Set<number>>(new Set());
     const [watch, setWatch] = useState(watched);
+    const [watchClient, setWatchClient] = useState(watchedClient);
 
     useEffect(() => {
-        const sync = () => setWatch(watched);
+        const sync = () => {
+            setWatch(watched);
+            setWatchClient(watchedClient);
+        };
         window.addEventListener(WATCH_EVENT, sync);
         sync();
         return () => window.removeEventListener(WATCH_EVENT, sync);
@@ -236,14 +251,33 @@ export function NotificationBell({ prefix }: { prefix: string }) {
     useEffect(() => {
         if (typeof EventSource === 'undefined') return;
 
-        const es = new EventSource(`${prefix}/notifications/stream${watch ? `?watch=${encodeURIComponent(watch)}` : ''}`);
+        const query = watch
+            ? `?watch=${encodeURIComponent(watch)}${watchClient ? `&client=${encodeURIComponent(watchClient)}` : ''}`
+            : '';
+        const es = new EventSource(`${prefix}/notifications/stream${query}`);
+        let lastSavedSig = '';
         const onRecordSaved = (event: MessageEvent) => {
             try {
-                window.dispatchEvent(new CustomEvent<RecordSaved>(RECORD_SAVED_EVENT, { detail: JSON.parse(event.data) as RecordSaved }));
+                const detail = JSON.parse(event.data) as RecordSaved;
+                const sig = `${detail.resource}/${detail.key}@${detail.version}:${detail.client ?? ''}`;
+                if (sig === lastSavedSig) return;
+                lastSavedSig = sig;
+                window.dispatchEvent(new CustomEvent<RecordSaved>(RECORD_SAVED_EVENT, { detail }));
             } catch {
                 // an event that cannot be read says nothing
             }
         };
+        const forwardEvent = (domEvent: string) => (event: MessageEvent) => {
+            try {
+                window.dispatchEvent(new CustomEvent(domEvent, { detail: JSON.parse(event.data) }));
+            } catch {
+                // ignore malformed payload
+            }
+        };
+        const onPageSaved = forwardEvent(PAGE_SAVED_EVENT);
+        const onPresence = forwardEvent(PRESENCE_EVENT);
+        const onComment = forwardEvent(COMMENT_EVENT);
+        const onCollabDoc = forwardEvent(COLLAB_DOC_EVENT);
         const onNotification = (event: MessageEvent) => {
             let incoming: AsakaNotification;
             try {
@@ -275,15 +309,25 @@ export function NotificationBell({ prefix }: { prefix: string }) {
 
         es.addEventListener('notification', onNotification as EventListener);
         es.addEventListener('record-saved', onRecordSaved as EventListener);
+        es.addEventListener('collab-saved', onRecordSaved as EventListener);
+        es.addEventListener('page-saved', onPageSaved as EventListener);
+        es.addEventListener('presence', onPresence as EventListener);
+        es.addEventListener('comment', onComment as EventListener);
+        es.addEventListener('collab-doc', onCollabDoc as EventListener);
 
         return () => {
             es.removeEventListener('notification', onNotification as EventListener);
             es.removeEventListener('record-saved', onRecordSaved as EventListener);
+            es.removeEventListener('collab-saved', onRecordSaved as EventListener);
+            es.removeEventListener('page-saved', onPageSaved as EventListener);
+            es.removeEventListener('presence', onPresence as EventListener);
+            es.removeEventListener('comment', onComment as EventListener);
+            es.removeEventListener('collab-doc', onCollabDoc as EventListener);
             es.close();
             toastTimersRef.current.forEach((t) => window.clearTimeout(t));
             toastTimersRef.current = [];
         };
-    }, [prefix, watch]);
+    }, [prefix, watch, watchClient]);
 
     const markRead = async (id: number) => {
         await fetch(`${prefix}/notifications/${id}/read`, { method: 'POST', headers: asakaHeaders(false) });

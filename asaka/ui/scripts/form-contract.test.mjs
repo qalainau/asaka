@@ -16,11 +16,14 @@ function extract(start, end) {
     return code.slice(code.indexOf(start), code.indexOf(end, code.indexOf(start)));
 }
 const conditions = extract('function evaluateCondition(', 'function withoutReadOnly(').replace(/export\s*$/, '');
+const styleSource = code.includes('FIELD_INPUT_CLASS')
+    ? extract('const FIELD_INPUT_CLASS', 'function gridColsClass(')
+    : '';
 const dateSource = extract('function normalizeDateTimeLocal(', 'function getXsrfToken(');
 const fieldSource = extract('function FieldNodeView(', 'function WizardNodeView(');
 const schemaSource = extract('function SchemaNodeView(', 'export function SchemaRenderer(');
 const useState = (initial) => [typeof initial === 'function' ? initial() : initial, () => {}];
-const fieldView = new Function('element', 'useId', 'useState', `${dateSource}; ${fieldSource}; return FieldNodeView;`)(
+const fieldView = new Function('element', 'useId', 'useState', `${styleSource}; ${dateSource}; ${fieldSource}; return FieldNodeView;`)(
     h,
     () => 'control',
     useState,
@@ -228,7 +231,7 @@ test('choice wrappers report scalar and multiple values for selects and relation
         'parseStringArray',
         'MultiSelectField',
         'SearchableSelect',
-        `${dateSource}; ${fieldSource}; return FieldNodeView;`,
+        `${styleSource}; ${dateSource}; ${fieldSource}; return FieldNodeView;`,
     )(
         h,
         () => 'control',

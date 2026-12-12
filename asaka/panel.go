@@ -26,6 +26,7 @@ type PanelLink struct {
 // Panel holds registered admin resources, custom pages, widgets, clusters, auth, tenancy, and theme settings.
 type Panel struct {
 	savedViews         SavedViewsConfig
+	collaboration      CollaborationConfig
 	assistant          *AssistantConfig
 	assistantLimitOnce sync.Once
 	assistantLimitOK   bool
@@ -632,6 +633,7 @@ func (p *Panel) mount(route *routing.Router) {
 
 	p.mountSystemPages(route)
 	p.mountContract(route)
+	p.mountCollaboration(route)
 
 	// Resource routes
 	for _, res := range p.Resources {
@@ -736,6 +738,9 @@ func (p *Panel) panelMeta(r *web.Request) map[string]any {
 	}
 	if len(p.LabelTranslations) > 0 {
 		meta["label_translations"] = p.LabelTranslations
+	}
+	if cm := p.collaborationMeta(r); cm != nil {
+		meta["collaboration"] = cm
 	}
 	if p.accounts != nil {
 		if u := p.accounts.user(r); u != nil {

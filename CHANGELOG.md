@@ -2,6 +2,19 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.47.0] - 2026-12-13
+
+### Added
+- **Realtime presence & field-level focus (`CollaborationConfig.Presence`):** `Panel.WithCollaboration` displays active collaborators viewing or editing record detail (`ResourceView`), record edit (`ResourceEdit`), and custom pages (`CustomPage`), plus live per-field focus badges over Asaka's existing single `/notifications/stream` SSE connection with zero external WebSocket daemons. Presence rooms are isolated by `(panel, target, tenant)`, clamp read-only viewers to `view` mode, strip `VisibleFor`-hidden field names per subscriber, preserve the anti-oracle stream invariant of `/notifications/stream`, and clean up immediately on SSE disconnect or `pagehide`.
+- **Record & custom-page comments with `@mentions` (`CollaborationConfig.Comments`):** Adds `asaka_comments` to `asaka.Package` migrations (tested across PostgreSQL, MySQL 8.4, and SQLite) with live SSE create/update/delete synchronization, owner-only edits and deletes (`CanDeleteComment` moderator hook), `@mention` keyboard autocomplete, persistent `Bell` notifications with direct record/page action links, and multi-tenant directory isolation.
+- **Live collaborative form & rich-text editing (`CollaborationConfig.LiveFields`):** Watching edit tabs fetch caller-scoped `GET {prefix}/_collab/state` on remote saves (`AllowsViewRecord`, `BeforeFill`, and `VisibleFor` enforced), automatically adopting untouched fields with an `Updated live` badge and advancing `_version` while preserving dirty inputs with inline one-click **Use remote** / **Keep mine** conflict resolution. `RichEditorInput` and `MarkdownEditorInput` sync concurrent keystrokes live via `POST {prefix}/_collab/doc` using a zero-dependency, HTML-tag-aware 3-way token merge (`asaka.MergeCollabText`) with server-side HTML sanitization and selection-preserving DOM updates. Individual resources and pages can opt out via `DisablePresence`, `DisableComments`, and `DisableLiveFields`.
+
+### Fixed
+- Fixed `asaka/ui` `form-contract.test.mjs` isolated `FieldNodeView` harness so `FIELD_INPUT_CLASS` / `FIELD_LABEL_CLASS` style constants are bound in both test scopes.
+
+### Changed
+- Embedded UI stubs now include `components/Collaboration.tsx` (35 stub files), and MCP server version is `0.47.0`.
+
 ## [v0.46.0] - 2026-12-13
 
 ### Fixed

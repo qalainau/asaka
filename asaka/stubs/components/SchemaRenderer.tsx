@@ -29,9 +29,10 @@ import {
     UploadCloud,
     X,
 } from 'lucide-react';
-import { type ClipboardEvent, type ComponentType, createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ClipboardEvent, type ComponentType, createContext, type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import AssistantChat, { AssistantSectionContext } from '@/components/AssistantChat';
+import { CollabContext, FieldCollaborationBadges } from '@/components/Collaboration';
 
 import { useDialogFocus, usePopoverFocus } from '@/lib/useDialogFocus';
 import { asakaHeaders } from '@/lib/csrf';
@@ -683,6 +684,7 @@ type InternalRendererProps = {
     tLabel: (enText: string) => string;
     prefix?: string;
     resourceSlug?: string;
+    fieldAddon?: (fieldName: string) => ReactNode;
 };
 
 const COLOR_PRESETS = [
@@ -1636,9 +1638,46 @@ function RichEditorField({
 
     useEffect(() => {
         const clean = sanitizeRichHTML(value);
-        if (editorRef.current && clean !== lastInternalHtml.current && editorRef.current.innerHTML !== clean) {
-            editorRef.current.innerHTML = clean;
+        const el = editorRef.current;
+        if (el && clean !== lastInternalHtml.current && el.innerHTML !== clean) {
+            let savedOffset: number | null = null;
+            if (typeof document !== 'undefined' && document.activeElement === el && typeof window.getSelection === 'function') {
+                const sel = window.getSelection();
+                if (sel && sel.rangeCount > 0 && el.contains(sel.anchorNode)) {
+                    const pre = sel.getRangeAt(0).cloneRange();
+                    pre.selectNodeContents(el);
+                    pre.setEnd(sel.anchorNode!, sel.anchorOffset);
+                    savedOffset = pre.toString().length;
+                }
+            }
+            el.innerHTML = clean;
             lastInternalHtml.current = clean;
+            if (savedOffset !== null && typeof window.getSelection === 'function') {
+                const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+                let remaining = savedOffset;
+                let targetNode: Node | null = null;
+                let targetPos = 0;
+                while (walker.nextNode()) {
+                    const node = walker.currentNode;
+                    const len = (node.textContent ?? '').length;
+                    if (remaining <= len) {
+                        targetNode = node;
+                        targetPos = remaining;
+                        break;
+                    }
+                    remaining -= len;
+                    targetNode = node;
+                    targetPos = len;
+                }
+                if (targetNode) {
+                    const range = document.createRange();
+                    range.setStart(targetNode, targetPos);
+                    range.collapse(true);
+                    const sel = window.getSelection();
+                    sel?.removeAllRanges();
+                    sel?.addRange(range);
+                }
+            }
         }
     }, [value]);
 
@@ -2875,6 +2914,7 @@ function TabsNodeView({
     tLabel,
     prefix,
     resourceSlug,
+    fieldAddon,
 }: Omit<InternalRendererProps, 'nodes'> & { node: SchemaNode }) {
     const visibleTabs = (node.children ?? []).filter(
         (child) => child.kind === 'tab' && evaluateCondition(child.visible_when, formValues),
@@ -2928,6 +2968,7 @@ function TabsNodeView({
                         tLabel={tLabel}
                         prefix={prefix}
                         resourceSlug={resourceSlug}
+                        fieldAddon={fieldAddon}
                     />
                 ))}
             </div>
@@ -2945,6 +2986,7 @@ function FieldNodeView({
     tLabel,
     prefix = '/admin',
     resourceSlug,
+    fieldAddon,
 }: Omit<InternalRendererProps, 'nodes'> & { field: SchemaField }) {
     const fieldId = useId();
     const [extraOptions, setExtraOptions] = useState<SchemaOption[]>([]);
@@ -2979,10 +3021,17 @@ function FieldNodeView({
         field.type === 'custom' && field.custom_component ? getAsakaField(field.custom_component) : undefined;
 
     return (
-        <div data-asaka-field={field.name}
-            data-asaka-value={field.type === 'select' || field.type === 'belongs_to'
-                ? (field.multiple ? JSON.stringify(parseStringArray(formValues[field.name])) : String(formValues[field.name] ?? ''))
-                : undefined} className={field.span_full ? 'col-span-full' : ''}>
+        <div
+            data-asaka-field={field.name}
+            data-asaka-value={
+                field.type === 'select' || field.type === 'belongs_to'
+                    ? field.multiple
+                        ? JSON.stringify(parseStringArray(formValues[field.name]))
+                        : String(formValues[field.name] ?? '')
+                    : undefined
+            }
+            className={field.span_full ? 'col-span-full' : ''}
+        >
             {!selfLabeled && (
                 <LabelTag id={`${fieldId}-label`} htmlFor={LabelTag === 'label' ? fieldId : undefined} className={FIELD_LABEL_CLASS}>
                     <bdi>{tLabel(field.label)}</bdi>
@@ -2992,6 +3041,7 @@ function FieldNodeView({
                     )}
                 </LabelTag>
             )}
+            {fieldAddon ? fieldAddon(field.name) : null}
 
             <fieldset disabled={field.not_editable || field.disabled} className={`m-0 min-w-0 border-0 p-0 ${field.not_editable ? 'opacity-70' : ''}`}>
             {field.type === 'checkbox' ? (
@@ -3286,6 +3336,7 @@ function WizardNodeView({
     tLabel,
     prefix,
     resourceSlug,
+    fieldAddon,
 }: Omit<InternalRendererProps, 'nodes'> & { node: SchemaNode }) {
     const steps = (node.children ?? []).filter((s) => evaluateCondition(s.visible_when, formValues));
     const [activeStep, setActiveStep] = useState(0);
@@ -3338,6 +3389,7 @@ function WizardNodeView({
                             tLabel={tLabel}
                             prefix={prefix}
                             resourceSlug={resourceSlug}
+                            fieldAddon={fieldAddon}
                         />
                     ))}
                 </div>
@@ -3379,6 +3431,7 @@ function CollapsibleSectionNodeView({
     tLabel,
     prefix,
     resourceSlug,
+    fieldAddon,
 }: Omit<InternalRendererProps, 'nodes'> & { node: SchemaNode }) {
     const [collapsed, setCollapsed] = useState(Boolean(node.collapsed));
     const sectionSave = useContext(SectionSaveContext);
@@ -3440,6 +3493,7 @@ function CollapsibleSectionNodeView({
                                 tLabel={tLabel}
                                 prefix={prefix}
                                 resourceSlug={resourceSlug}
+                                fieldAddon={fieldAddon}
                             />
                         ))}
                     </div>
@@ -3472,6 +3526,7 @@ function SchemaNodeView({
     tLabel,
     prefix,
     resourceSlug,
+    fieldAddon,
 }: Omit<InternalRendererProps, 'nodes'> & { node: SchemaNode }) {
     if (!evaluateCondition(node.visible_when, formValues)) {
         return null;
@@ -3492,6 +3547,7 @@ function SchemaNodeView({
                     tLabel={tLabel}
                     prefix={prefix}
                     resourceSlug={resourceSlug}
+                    fieldAddon={fieldAddon}
                 />
             );
 
@@ -3510,6 +3566,7 @@ function SchemaNodeView({
                             tLabel={tLabel}
                             prefix={prefix}
                             resourceSlug={resourceSlug}
+                            fieldAddon={fieldAddon}
                         />
                     ))}
                 </div>
@@ -3527,6 +3584,7 @@ function SchemaNodeView({
                     tLabel={tLabel}
                     prefix={prefix}
                     resourceSlug={resourceSlug}
+                    fieldAddon={fieldAddon}
                 />
             );
 
@@ -3542,6 +3600,7 @@ function SchemaNodeView({
                     tLabel={tLabel}
                     prefix={prefix}
                     resourceSlug={resourceSlug}
+                    fieldAddon={fieldAddon}
                 />
             );
 
@@ -3566,6 +3625,7 @@ function SchemaNodeView({
                                 tLabel={tLabel}
                                 prefix={prefix}
                                 resourceSlug={resourceSlug}
+                                fieldAddon={fieldAddon}
                             />
                         ))}
                     </div>
@@ -3587,6 +3647,7 @@ function SchemaNodeView({
                                 tLabel={tLabel}
                                 prefix={prefix}
                                 resourceSlug={resourceSlug}
+                                fieldAddon={fieldAddon}
                             />
                         </div>
                     ))}
@@ -3635,6 +3696,7 @@ function SchemaNodeView({
                             tLabel={tLabel}
                             prefix={prefix}
                             resourceSlug={resourceSlug}
+                            fieldAddon={fieldAddon}
                         />
                     ))}
                 </div>
@@ -3653,6 +3715,7 @@ function SchemaNodeView({
                     tLabel={tLabel}
                     prefix={prefix}
                     resourceSlug={resourceSlug}
+                    fieldAddon={fieldAddon}
                 />
             );
 
@@ -3676,12 +3739,37 @@ export function SchemaRenderer({
 }: RendererProps) {
     const resolvedValues = formValues ?? formData ?? {};
     const i18n = useI18n();
+    const collabCtx = useContext(CollabContext);
     const resolvedT = t ?? i18n.t;
     const resolvedTLabel = tLabel ?? i18n.tLabel;
     const resolvedPrefix = uploadEndpoint ? uploadEndpoint.replace(/\/upload$/, '') : prefix;
+    const fieldAddon = collabCtx
+        ? (fieldName: string) => <FieldCollaborationBadges fieldName={fieldName} emptyLabel={resolvedT('emptyValue')} />
+        : undefined;
 
     return (
-        <div className="flex flex-col gap-[var(--asaka-field-gap,16px)]">
+        <div
+            onFocusCapture={
+                collabCtx
+                    ? (e) => {
+                          const f = (e.target as HTMLElement | null)?.closest?.('[data-asaka-field]')?.getAttribute('data-asaka-field');
+                          if (f) collabCtx.onFieldFocus(f);
+                      }
+                    : undefined
+            }
+            onBlurCapture={
+                collabCtx
+                    ? (e) => {
+                          const wrap = (e.target as HTMLElement | null)?.closest?.('[data-asaka-field]');
+                          const f = wrap?.getAttribute('data-asaka-field');
+                          if (f && !wrap?.contains(e.relatedTarget as Node | null)) {
+                              collabCtx.onFieldBlur(f);
+                          }
+                      }
+                    : undefined
+            }
+            className="flex flex-col gap-[var(--asaka-field-gap,16px)]"
+        >
             {nodes.map((node, idx) => (
                 <SchemaNodeView
                     key={node.field?.name || node.label || `root-${idx}`}
@@ -3694,6 +3782,7 @@ export function SchemaRenderer({
                     tLabel={resolvedTLabel}
                     prefix={resolvedPrefix}
                     resourceSlug={resourceSlug}
+                    fieldAddon={fieldAddon}
                 />
             ))}
         </div>

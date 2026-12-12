@@ -1,9 +1,17 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { ArrowLeft, Eye, Loader2, Save, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import ActionModal, { type ActionDef } from '@/components/ActionModal';
 import AdminLayout, { type NavItemDef, type PanelMeta } from '@/components/AdminLayout';
+import {
+    CollabContext,
+    CommentsPanel,
+    type FieldConflictInfo,
+    PresenceBar,
+    useLiveDocCollaboration,
+    usePresenceWatcher,
+} from '@/components/Collaboration';
 import { type AsakaNotification, RECORD_SAVED_EVENT, type RecordSaved, watchRecord } from '@/components/NotificationCenter';
 import RelationManagerPanel, { type RelationTabDef } from '@/components/RelationManagerPanel';
 import SchemaRenderer, {
@@ -64,6 +72,9 @@ type ResourceSchemaProp = {
     header_actions?: ActionDef[];
     row_actions?: ActionDef[];
     relations?: RelationTabDef[];
+    disable_presence?: boolean;
+    disable_comments?: boolean;
+    disable_live_fields?: boolean;
 };
 
 export default function ResourceEdit({
@@ -145,9 +156,109 @@ export default function ResourceEdit({
             ? resource.form_schema
             : (resource.fields ?? []).map((f) => ({ kind: 'field', field: f }));
 
+    const targetKey = `${resource.slug}/${id}`;
+    const presenceEnabled = Boolean(panel.collaboration?.presence && !resource.disable_presence);
+    const commentsEnabled = Boolean(panel.collaboration?.comments && !resource.disable_comments);
+    const liveFieldsEnabled = Boolean(panel.collaboration?.live_fields && !resource.disable_live_fields && recordVersion);
+    const collabWatchActive = presenceEnabled || commentsEnabled || liveFieldsEnabled;
+
+    const { peers, fieldPeers, onFieldFocus, onFieldBlur } = usePresenceWatcher({
+        prefix: panel.prefix,
+        target: targetKey,
+        clientId,
+        mode: 'edit',
+        presenceEnabled,
+        watchEnabled: collabWatchActive,
+    });
+
+    const docFieldTypes = useMemo(() => {
+        const map: Record<string, 'rich_editor' | 'markdown_editor'> = {};
+        for (const f of collectFieldsFromSchema(nodes)) {
+            if ((f.type === 'rich_editor' || f.type === 'markdown_editor') && !f.not_editable && !f.disabled && !f.read_only) {
+                map[f.name] = f.type;
+            }
+        }
+        return map;
+    }, [nodes]);
+
+    const getDocFieldValue = useCallback((field: string) => String(form.current.formData[field] ?? ''), []);
+    const applyMergedDocValue = useCallback((field: string, merged: string) => {
+        setFormData((prev) => ({ ...prev, [field]: merged }));
+    }, []);
+
+    const { liveDocAuthors, pushDocEdit, resetDocBaselines } = useLiveDocCollaboration({
+        enabled: liveFieldsEnabled,
+        prefix: panel.prefix,
+        target: targetKey,
+        clientId,
+        docFieldTypes,
+        getCurrentValue: getDocFieldValue,
+        applyMergedValue: applyMergedDocValue,
+    });
+
+    const [liveUpdatedFields, setLiveUpdatedFields] = useState<Record<string, boolean>>({});
+    const [rawConflicts, setRawConflicts] = useState<Record<string, unknown>>({});
+    const pendingRemoteVersionRef = useRef<string | undefined>(undefined);
+    const liveTimersRef = useRef<Record<string, number>>({});
+
+    const markFieldLiveUpdated = useCallback((field: string) => {
+        setLiveUpdatedFields((prev) => ({ ...prev, [field]: true }));
+        if (liveTimersRef.current[field]) window.clearTimeout(liveTimersRef.current[field]);
+        liveTimersRef.current[field] = window.setTimeout(() => {
+            setLiveUpdatedFields((prev) => {
+                const next = { ...prev };
+                delete next[field];
+                return next;
+            });
+        }, 4200);
+    }, []);
+
+    useEffect(() => {
+        return () => {
+            Object.values(liveTimersRef.current).forEach((id) => window.clearTimeout(id));
+        };
+    }, []);
+
+    const fieldConflicts = useMemo(() => {
+        const out: Record<string, FieldConflictInfo> = {};
+        for (const [field, remoteValue] of Object.entries(rawConflicts)) {
+            out[field] = {
+                remoteValue,
+                onUseRemote: () => {
+                    setFormData((prev) => ({ ...prev, [field]: remoteValue }));
+                    setOriginal((prev) => ({ ...prev, [field]: remoteValue }));
+                    setRawConflicts((prev) => {
+                        const next = { ...prev };
+                        delete next[field];
+                        if (Object.keys(next).length === 0 && pendingRemoteVersionRef.current) {
+                            setVersion(pendingRemoteVersionRef.current);
+                            pendingRemoteVersionRef.current = undefined;
+                        }
+                        return next;
+                    });
+                },
+                onKeepMine: () => {
+                    setOriginal((prev) => ({ ...prev, [field]: remoteValue }));
+                    setRawConflicts((prev) => {
+                        const next = { ...prev };
+                        delete next[field];
+                        if (Object.keys(next).length === 0 && pendingRemoteVersionRef.current) {
+                            setVersion(pendingRemoteVersionRef.current);
+                            pendingRemoteVersionRef.current = undefined;
+                        }
+                        return next;
+                    });
+                },
+            };
+        }
+        return out;
+    }, [rawConflicts]);
+
     const handleFieldChange = async (name: string, value: unknown) => {
         const nextState = { ...formData, [name]: value };
+        form.current = { formData: nextState, original: form.current.original };
         setFormData(nextState);
+        pushDocEdit(name);
         const fieldDef = (resource.fields ?? []).find((f) => f.name === name);
         if (fieldDef && (fieldDef as unknown as { live?: boolean }).live) {
             try {
@@ -175,19 +286,77 @@ export default function ResourceEdit({
     // notifications stream, which the layout holds, and it tells this page).
     useEffect(() => {
         if (!recordVersion) return;
-        const onSaved = (event: Event) => {
-            const saved = (event as CustomEvent<RecordSaved>).detail;
-            if (saved.resource === resource.slug && String(saved.key) === String(id) && saved.client !== clientId) {
+        const adoptRemoteState = async () => {
+            try {
+                const res = await fetch(`${panel.prefix}/_collab/state?target=${encodeURIComponent(targetKey)}`, {
+                    headers: { Accept: 'application/json' },
+                });
+                if (!res.ok) {
+                    setRemoteSaved(true);
+                    return;
+                }
+                const data = (await res.json()) as { version?: string; record?: Record<string, unknown> };
+                if (!data.record) {
+                    setRemoteSaved(true);
+                    return;
+                }
+                const now = form.current;
+                const nextOriginal = { ...now.original };
+                const nextData = { ...now.formData };
+                const conflicts: Record<string, unknown> = {};
+                let anyClash = false;
+
+                for (const [k, remoteVal] of Object.entries(data.record)) {
+                    const remoteMoved = !sameValue(remoteVal, now.original[k]);
+                    const localEdited = !sameValue(now.formData[k], now.original[k]);
+                    if (!localEdited) {
+                        nextOriginal[k] = remoteVal;
+                        nextData[k] = remoteVal;
+                        if (remoteMoved) {
+                            markFieldLiveUpdated(k);
+                        }
+                    } else if (remoteMoved && !sameValue(now.formData[k], remoteVal)) {
+                        anyClash = true;
+                        conflicts[k] = remoteVal;
+                    } else if (remoteMoved && sameValue(now.formData[k], remoteVal)) {
+                        nextOriginal[k] = remoteVal;
+                    }
+                }
+
+                setOriginal(nextOriginal);
+                setFormData(nextData);
+                resetDocBaselines(data.record);
+
+                if (anyClash) {
+                    pendingRemoteVersionRef.current = data.version;
+                    setRawConflicts((prev) => ({ ...prev, ...conflicts }));
+                } else if (data.version) {
+                    setVersion(data.version);
+                    setStale(null);
+                    setRemoteSaved(false);
+                }
+            } catch {
                 setRemoteSaved(true);
             }
         };
+
+        const onSaved = (event: Event) => {
+            const saved = (event as CustomEvent<RecordSaved>).detail;
+            if (saved.resource === resource.slug && String(saved.key) === String(id) && saved.client !== clientId) {
+                if (liveFieldsEnabled) {
+                    void adoptRemoteState();
+                } else {
+                    setRemoteSaved(true);
+                }
+            }
+        };
         window.addEventListener(RECORD_SAVED_EVENT, onSaved);
-        const unwatch = watchRecord(resource.slug, id);
+        const unwatch = collabWatchActive ? () => {} : watchRecord(resource.slug, id);
         return () => {
             window.removeEventListener(RECORD_SAVED_EVENT, onSaved);
             unwatch();
         };
-    }, [resource.slug, id, recordVersion, clientId]);
+    }, [resource.slug, id, recordVersion, clientId, liveFieldsEnabled, collabWatchActive, panel.prefix, targetKey, markFieldLiveUpdated, resetDocBaselines]);
 
     const save = async (version: string | undefined) => {
         setSaving(true);
@@ -389,6 +558,7 @@ export default function ResourceEdit({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                        <PresenceBar peers={peers} />
                         {(resource.header_actions ?? []).map((act) => (
                             <button
                                 key={act.name}
@@ -487,7 +657,7 @@ export default function ResourceEdit({
                                 type="button"
                                 disabled={saving}
                                 onClick={saveMine}
-                                className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                                className="rounded-lg bg-amber-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-900 disabled:opacity-50"
                             >
                                 {t('staleSaveMine')}
                             </button>
@@ -505,7 +675,7 @@ export default function ResourceEdit({
                             <button
                                 type="button"
                                 onClick={reload}
-                                className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+                                className="rounded-lg bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-800"
                             >
                                 {t('remoteReload')}
                             </button>
@@ -532,15 +702,26 @@ export default function ResourceEdit({
                         )}
                         <ScreenContext.Provider value="edit">
                             <SectionSaveContext.Provider value={{ saving: savingSection, save: (node) => void saveSection(node) }}>
-                                <SchemaRenderer
-                                    nodes={nodes}
-                                    formData={formData}
-                                    formErrors={errors}
-                                    relationOptions={dynamicOptions}
-                                    resourceSlug={resource.slug}
-                                    uploadEndpoint={`${panel.prefix}/upload`}
-                                    onChange={handleFieldChange}
-                                />
+                                <CollabContext.Provider
+                                    value={{
+                                        fieldPeers,
+                                        liveUpdatedFields,
+                                        fieldConflicts,
+                                        liveDocAuthors,
+                                        onFieldFocus,
+                                        onFieldBlur,
+                                    }}
+                                >
+                                    <SchemaRenderer
+                                        nodes={nodes}
+                                        formData={formData}
+                                        formErrors={errors}
+                                        relationOptions={dynamicOptions}
+                                        resourceSlug={resource.slug}
+                                        uploadEndpoint={`${panel.prefix}/upload`}
+                                        onChange={handleFieldChange}
+                                    />
+                                </CollabContext.Provider>
                             </SectionSaveContext.Provider>
                         </ScreenContext.Provider>
                     </div>
@@ -595,6 +776,14 @@ export default function ResourceEdit({
                 )}
 
                 {recordHistory && <Link className="text-sm font-semibold text-cyan-700 underline focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-cyan-400" href={`${panel.prefix}/${resource.slug}/${encodeURIComponent(id)}#history`}>{t('history')}</Link>}
+
+                {commentsEnabled && (
+                    <CommentsPanel
+                        prefix={panel.prefix}
+                        target={targetKey}
+                        viewer={panel.collaboration?.viewer}
+                    />
+                )}
 
                 <WidgetRenderer widgets={footer_widgets} />
             </div>

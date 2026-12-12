@@ -1,11 +1,12 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { ArrowLeft, FileText, Pencil, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import ActionModal, { type ActionDef } from '@/components/ActionModal';
 import AdminLayout, { type NavItemDef, type PanelMeta } from '@/components/AdminLayout';
+import { CommentsPanel, newCollabClientId, PresenceBar, usePresenceWatcher } from '@/components/Collaboration';
 import InfolistRenderer, { type InfolistNode } from '@/components/InfolistRenderer';
-import type { AsakaNotification } from '@/components/NotificationCenter';
+import { type AsakaNotification, RECORD_SAVED_EVENT, type RecordSaved } from '@/components/NotificationCenter';
 import RecordHistory from '@/components/RecordHistory';
 import RelationManagerPanel, { type RelationTabDef } from '@/components/RelationManagerPanel';
 import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer';
@@ -22,6 +23,9 @@ type ResourceSchemaProp = {
     header_actions?: ActionDef[];
     row_actions?: ActionDef[];
     relations?: RelationTabDef[];
+    disable_presence?: boolean;
+    disable_comments?: boolean;
+    disable_live_fields?: boolean;
 };
 
 export default function ResourceView({
@@ -54,6 +58,32 @@ export default function ResourceView({
     const [activeAction, setActiveAction] = useState<ActionDef | null>(null);
     const [activeRelIdx, setActiveRelIdx] = useState(0);
     const relations = resource.relations ?? [];
+    const clientId = useRef(newCollabClientId()).current;
+    const targetKey = `${resource.slug}/${id}`;
+    const presenceEnabled = Boolean(panel.collaboration?.presence && !resource.disable_presence);
+    const commentsEnabled = Boolean(panel.collaboration?.comments && !resource.disable_comments);
+    const liveFieldsEnabled = Boolean(panel.collaboration?.live_fields && !resource.disable_live_fields);
+
+    const { peers } = usePresenceWatcher({
+        prefix: panel.prefix,
+        target: targetKey,
+        clientId,
+        mode: 'view',
+        presenceEnabled,
+        watchEnabled: presenceEnabled || commentsEnabled || liveFieldsEnabled,
+    });
+
+    useEffect(() => {
+        if (!liveFieldsEnabled) return;
+        const onSaved = (ev: Event) => {
+            const detail = (ev as CustomEvent<RecordSaved>).detail;
+            if (detail?.resource === resource.slug && String(detail.key) === String(id)) {
+                router.reload({ only: ['record', 'recordVersion', 'record_meta'] });
+            }
+        };
+        window.addEventListener(RECORD_SAVED_EVENT, onSaved);
+        return () => window.removeEventListener(RECORD_SAVED_EVENT, onSaved);
+    }, [liveFieldsEnabled, resource.slug, id]);
 
     const handleDelete = () => {
         if (!window.confirm(t('confirmDelete', { label: tLabel(resource.singular_label), id }))) return;
@@ -95,6 +125,7 @@ export default function ResourceView({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                        <PresenceBar peers={peers} />
                         {(resource.header_actions ?? []).map((act) => (
                             <button
                                 key={act.name}
@@ -202,6 +233,14 @@ export default function ResourceView({
                 )}
 
                 {recordHistory && recordVersion && <RecordHistory key={`${resource.slug}/${id}`} endpoint={`${panel.prefix}/${resource.slug}/${encodeURIComponent(id)}/history`} version={recordVersion} />}
+
+                {commentsEnabled && (
+                    <CommentsPanel
+                        prefix={panel.prefix}
+                        target={targetKey}
+                        viewer={panel.collaboration?.viewer}
+                    />
+                )}
 
                 <WidgetRenderer widgets={footer_widgets} />
             </div>

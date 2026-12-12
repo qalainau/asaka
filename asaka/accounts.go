@@ -37,9 +37,10 @@ type Accounts[U auth.MustVerifyEmail] struct {
 	UpdateProfile        func(context.Context, *U, ProfileChange) error
 }
 type accountRoutes struct {
-	mount func(*routing.Router)
-	guard func(*web.Request, bool) *web.Response
-	user  func(*web.Request) map[string]any
+	mount     func(*routing.Router)
+	guard     func(*web.Request, bool) *web.Response
+	user      func(*web.Request) map[string]any
+	directory func(*web.Request) []Collaborator
 }
 
 // WithAccounts installs account pages. U must be the application's auth.Session user model
@@ -51,13 +52,36 @@ func WithAccounts[U auth.MustVerifyEmail, P interface {
 	p.Auth = nil
 	p.anonymous = false
 	a := &accounts[U, P]{p: p, cfg: cfg}
-	p.accounts = &accountRoutes{mount: a.mount, guard: a.guard, user: func(r *web.Request) map[string]any {
-		u := auth.User[U](r)
-		if u == nil {
-			return nil
-		}
-		return a.view(u)
-	}}
+	p.accounts = &accountRoutes{
+		mount: a.mount,
+		guard: a.guard,
+		user: func(r *web.Request) map[string]any {
+			u := auth.User[U](r)
+			if u == nil {
+				return nil
+			}
+			return a.view(u)
+		},
+		directory: func(r *web.Request) []Collaborator {
+			users, err := model.Query[U]().OrderBy("id").Limit(100).Get(r)
+			if err != nil {
+				return nil
+			}
+			out := make([]Collaborator, 0, len(users))
+			for i := range users {
+				v := a.view(&users[i])
+				id := strings.TrimSpace(fmt.Sprint(v["id"]))
+				name := strings.TrimSpace(fmt.Sprint(v["name"]))
+				if name == "" {
+					name = strings.TrimSpace(fmt.Sprint(v["email"]))
+				}
+				if id != "" && name != "" {
+					out = append(out, Collaborator{ID: id, Name: name, Recipient: id})
+				}
+			}
+			return out
+		},
+	}
 	return p
 }
 

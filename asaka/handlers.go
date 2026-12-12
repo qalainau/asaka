@@ -16,30 +16,33 @@ import (
 )
 
 type ResourceSchema struct {
-	Slug            string         `json:"slug"`
-	Label           string         `json:"label"`
-	SingularLabel   string         `json:"singular_label"`
-	Icon            string         `json:"icon"`
-	Group           string         `json:"group"`
-	Cluster         string         `json:"cluster,omitempty"`
-	PaginationMode  string         `json:"pagination_mode,omitempty"`
-	PageMode        string         `json:"page_mode,omitempty"`
-	HasViewPage     bool           `json:"has_view_page,omitempty"`
-	SoftDeletes     bool           `json:"soft_deletes,omitempty"`
-	ReorderColumn   string         `json:"reorder_column,omitempty"`
-	TableLayout     string         `json:"table_layout,omitempty"`
-	PollIntervalSec int            `json:"poll_interval_sec,omitempty"`
-	Columns         []Column       `json:"columns"`
-	Filters         []Filter       `json:"filters"`
-	Tabs            []TableTab     `json:"tabs,omitempty"`
-	Groups          []TableGroup   `json:"groups,omitempty"`
-	Fields          []Field        `json:"fields"`
-	FormSchema      []SchemaNode   `json:"form_schema,omitempty"`
-	InfolistSchema  []InfolistNode `json:"infolist_schema,omitempty"`
-	HeaderActions   []Action       `json:"header_actions,omitempty"`
-	RowActions      []Action       `json:"row_actions,omitempty"`
-	BulkActions     []Action       `json:"bulk_actions,omitempty"`
-	Relations       []RelationTab  `json:"relations,omitempty"`
+	Slug              string         `json:"slug"`
+	Label             string         `json:"label"`
+	SingularLabel     string         `json:"singular_label"`
+	Icon              string         `json:"icon"`
+	Group             string         `json:"group"`
+	Cluster           string         `json:"cluster,omitempty"`
+	PaginationMode    string         `json:"pagination_mode,omitempty"`
+	PageMode          string         `json:"page_mode,omitempty"`
+	HasViewPage       bool           `json:"has_view_page,omitempty"`
+	SoftDeletes       bool           `json:"soft_deletes,omitempty"`
+	ReorderColumn     string         `json:"reorder_column,omitempty"`
+	TableLayout       string         `json:"table_layout,omitempty"`
+	PollIntervalSec   int            `json:"poll_interval_sec,omitempty"`
+	Columns           []Column       `json:"columns"`
+	Filters           []Filter       `json:"filters"`
+	Tabs              []TableTab     `json:"tabs,omitempty"`
+	Groups            []TableGroup   `json:"groups,omitempty"`
+	Fields            []Field        `json:"fields"`
+	FormSchema        []SchemaNode   `json:"form_schema,omitempty"`
+	InfolistSchema    []InfolistNode `json:"infolist_schema,omitempty"`
+	HeaderActions     []Action       `json:"header_actions,omitempty"`
+	RowActions        []Action       `json:"row_actions,omitempty"`
+	BulkActions       []Action       `json:"bulk_actions,omitempty"`
+	Relations         []RelationTab  `json:"relations,omitempty"`
+	DisablePresence   bool           `json:"disable_presence,omitempty"`
+	DisableComments   bool           `json:"disable_comments,omitempty"`
+	DisableLiveFields bool           `json:"disable_live_fields,omitempty"`
 }
 
 type relationJoin struct {

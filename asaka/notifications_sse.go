@@ -85,6 +85,10 @@ func (p *Panel) handleNotificationsStream(r *web.Request) *web.Response {
 			saved, unwatch = defaultRecordHub.subscribe(watch.resource, watch.key, watch.tenant, watch.scoped)
 			defer unwatch()
 		}
+		collabCh, uncollab := p.collabStreamFromRequest(r)
+		if uncollab != nil {
+			defer uncollab()
+		}
 
 		if _, err := io.WriteString(w, ": connected\n\n"); err != nil {
 			return err
@@ -118,6 +122,13 @@ func (p *Panel) handleNotificationsStream(r *web.Request) *web.Response {
 					continue
 				}
 				if _, err := fmt.Fprintf(w, "event: record-saved\ndata: %s\n\n", payload); err != nil {
+					return err
+				}
+			case msg, ok := <-collabCh:
+				if !ok {
+					return nil
+				}
+				if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", msg.Event, msg.Data); err != nil {
 					return err
 				}
 			case <-ticker.C:

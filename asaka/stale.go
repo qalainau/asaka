@@ -492,11 +492,28 @@ func (h *recordHub) publish(ev recordEvent, tenant any, scoped bool) {
 func (p *Panel) publishSaved(r *web.Request, res *Resource, key any, client string) {
 	_, tenant, scoped := p.tenantScope(r, res)
 	skey := fmt.Sprint(sqlKey(key))
-	if !defaultRecordHub.listening(res.Slug, skey, tenant, scoped) {
-		return
+	var version string
+	versionLoaded := false
+	if defaultRecordHub.listening(res.Slug, skey, tenant, scoped) {
+		version, _ = p.recordVersion(r, res, key)
+		versionLoaded = true
+		defaultRecordHub.publish(recordEvent{Resource: res.Slug, Key: skey, Version: version, Client: client}, tenant, scoped)
 	}
-	version, _ := p.recordVersion(r, res, key)
-	defaultRecordHub.publish(recordEvent{Resource: res.Slug, Key: skey, Version: version, Client: client}, tenant, scoped)
+	if p.hasCollaboration() {
+		tenantStr, tenantKind, hasTenant, err := p.collabTenantEncoding(r, res)
+		if err == nil {
+			canonical := res.Slug + "/" + skey
+			scopeKey := collabScopeKeyOf(p.idKey(), canonical, tenantStr, tenantKind, hasTenant)
+			defaultCollabDocHub.markScopeSaved(scopeKey, time.Now())
+			if !versionLoaded {
+				version, _ = p.recordVersion(r, res, key)
+			}
+			ev := recordEvent{Resource: res.Slug, Key: skey, Version: version, Client: client}
+			defaultCollabStreamHub.publish(scopeKey, "collab-saved", func(collabSSESub) (any, bool) {
+				return ev, true
+			})
+		}
+	}
 }
 
 // recordWatch is a record that the notifications stream was asked to report on.

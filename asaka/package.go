@@ -235,6 +235,7 @@ func packageMigrations() []db.Migration {
 		{Name: "2026_12_06_000002_create_asaka_roles_tables", Run: execDDL(rbacDDL)},
 		{Name: "2026_12_07_000001_create_asaka_action_runs_table", Run: execDDL(actionRunsDDL)},
 		{Name: "2026_12_11_000001_create_asaka_saved_views_table", Run: execDDL(savedViewsDDL)},
+		{Name: "2026_12_13_000001_create_asaka_comments_table", Run: execDDL(commentsDDL)},
 	}
 }
 

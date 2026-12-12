@@ -171,6 +171,12 @@ export type PanelMeta = {
         tenants: { id: string; name: string; slug?: string }[];
         can_create?: boolean;
     } | null;
+    collaboration?: {
+        presence?: boolean;
+        comments?: boolean;
+        live_fields?: boolean;
+        viewer?: { id: string; name: string; avatar?: string };
+    } | null;
 };
 
 const PRIMARY_ACCENT: Record<string, { bg: string; active: string; badge: string }> = {

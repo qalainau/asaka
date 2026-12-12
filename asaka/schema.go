@@ -1085,4 +1085,9 @@ type Resource struct {
 	// link to the create form filled from the row (see Replication). Nil means
 	// the Resource cannot be replicated.
 	Replicate *Replication
+	// DisablePresence, DisableComments, and DisableLiveFields opt a single
+	// Resource out when Panel.WithCollaboration enables them panel-wide.
+	DisablePresence   bool
+	DisableComments   bool
+	DisableLiveFields bool
 }

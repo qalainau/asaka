@@ -23,22 +23,25 @@ type Cluster struct {
 // Page defines a custom Filament-style admin page (e.g. Settings, Reports, Tools)
 // that can render a FormSchema with OnSubmit, Widgets, Infolist, HeaderActions, or custom Inertia props.
 type Page struct {
-	Slug           string
-	Title          string
-	Description    string
-	Icon           string
-	Group          string
-	Cluster        string
-	NavigationSort int
-	Component      string // Optional custom Inertia component; defaults to "Admin/CustomPage"
-	SubmitLabel    string
-	FormSchema     []SchemaNode
-	InfolistSchema []InfolistNode
-	HeaderActions  []Action
-	Widgets        []Widget
-	CanAccess      func(*web.Request) bool
-	LoadState      func(ctx context.Context) (map[string]any, error)
-	OnSubmit       func(ctx context.Context, data map[string]any) (string, error)
+	Slug              string
+	Title             string
+	Description       string
+	Icon              string
+	Group             string
+	Cluster           string
+	NavigationSort    int
+	Component         string // Optional custom Inertia component; defaults to "Admin/CustomPage"
+	SubmitLabel       string
+	FormSchema        []SchemaNode
+	InfolistSchema    []InfolistNode
+	HeaderActions     []Action
+	Widgets           []Widget
+	CanAccess         func(*web.Request) bool
+	LoadState         func(ctx context.Context) (map[string]any, error)
+	OnSubmit          func(ctx context.Context, data map[string]any) (string, error)
+	DisablePresence   bool
+	DisableComments   bool
+	DisableLiveFields bool
 }
 
 func (p *Panel) handleCustomPage(r *web.Request, page *Page) *web.Response {
@@ -75,17 +78,20 @@ func (p *Panel) handleCustomPage(r *web.Request, page *Page) *web.Response {
 
 	props := p.sharedPageProps(r)
 	props["page"] = map[string]any{
-		"slug":            page.Slug,
-		"title":           page.Title,
-		"description":     page.Description,
-		"icon":            page.Icon,
-		"group":           page.Group,
-		"cluster":         page.Cluster,
-		"submit_label":    submitLabel,
-		"form_schema":     page.FormSchema,
-		"infolist_schema": page.InfolistSchema,
-		"header_actions":  page.HeaderActions,
-		"has_submit":      page.OnSubmit != nil,
+		"slug":                page.Slug,
+		"title":               page.Title,
+		"description":         page.Description,
+		"icon":                page.Icon,
+		"group":               page.Group,
+		"cluster":             page.Cluster,
+		"submit_label":        submitLabel,
+		"form_schema":         page.FormSchema,
+		"infolist_schema":     page.InfolistSchema,
+		"header_actions":      page.HeaderActions,
+		"has_submit":          page.OnSubmit != nil,
+		"disable_presence":    page.DisablePresence,
+		"disable_comments":    page.DisableComments,
+		"disable_live_fields": page.DisableLiveFields,
 	}
 	props["state"] = state
 	props["widgets"] = resolveWidgets(r, page.Widgets, nil)
@@ -105,6 +111,8 @@ func (p *Panel) handleCustomPageSubmit(r *web.Request, page *Page) *web.Response
 	if err != nil {
 		return web.Fail(err)
 	}
+	clientID := sanitizeClientID(stringValue(payload["_client"]))
+	delete(payload, "_client")
 
 	var formFields []Field
 	formFields = schemaValidationFields(page.FormSchema, payload)
@@ -146,6 +154,7 @@ func (p *Panel) handleCustomPageSubmit(r *web.Request, page *Page) *web.Response
 	if err != nil {
 		return web.Fail(err)
 	}
+	p.syncCollabAfterPageSave(r, page, cleaned, clientID)
 	if strings.TrimSpace(msg) == "" {
 		msg = p.tr(r).T("flashSaved", "title", p.tr(r).L(page.Title))
 	}

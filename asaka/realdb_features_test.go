@@ -478,3 +478,56 @@ func TestRealDBDoctor(t *testing.T) {
 		t.Fatalf("expected missing column issue on %s, got: %+v", e.dialect(), issues)
 	}
 }
+
+func TestRealDBCollaborationComments(t *testing.T) {
+	e := realDBSetup(t, func(p *asaka.Panel) {
+		p.WithCollaboration(asaka.CollaborationConfig{
+			Presence:   true,
+			Comments:   true,
+			LiveFields: true,
+			Viewer: func(*web.Request) asaka.Collaborator {
+				return asaka.Collaborator{ID: "u1", Name: "Alice"}
+			},
+		})
+	})
+	realDBSeed(t, e)
+	e.exec(t, `DROP TABLE IF EXISTS "asaka_comments"`)
+	t.Cleanup(func() {
+		e.exec(t, `DROP TABLE IF EXISTS "asaka_comments"`)
+	})
+
+	created := e.do("POST", "/admin/_collab/comments", map[string]any{
+		"target": "widgets/1",
+		"body":   "RealDB comment check — 日本語 & العربية",
+	})
+	realDBStatus(t, created, http.StatusCreated)
+	var postBody map[string]any
+	if err := json.Unmarshal(created.Body.Bytes(), &postBody); err != nil {
+		t.Fatal(err)
+	}
+	comment := postBody["comment"].(map[string]any)
+	id := int64(comment["id"].(float64))
+
+	listed := e.do("GET", "/admin/_collab/comments?target=widgets/1", nil)
+	realDBStatus(t, listed, http.StatusOK)
+	var listBody map[string]any
+	if err := json.Unmarshal(listed.Body.Bytes(), &listBody); err != nil {
+		t.Fatal(err)
+	}
+	items := listBody["comments"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["body"] != "RealDB comment check — 日本語 & العربية" {
+		t.Fatalf("unexpected comments on %s: %+v", e.dialect(), items)
+	}
+
+	updated := e.do("PUT", fmt.Sprintf("/admin/_collab/comments/%d", id), map[string]any{
+		"target": "widgets/1",
+		"body":   "Updated RealDB comment",
+	})
+	realDBStatus(t, updated, http.StatusOK)
+
+	deleted := e.do("DELETE", fmt.Sprintf("/admin/_collab/comments/%d?target=widgets/1", id), nil)
+	realDBStatus(t, deleted, http.StatusOK)
+	if n := e.scalar(t, `SELECT COUNT(*) FROM "asaka_comments"`); n != 0 {
+		t.Fatalf("expected 0 comments remaining on %s, got %d", e.dialect(), n)
+	}
+}

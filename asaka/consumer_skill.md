@@ -70,6 +70,7 @@ func NewPanel() *asaka.Panel {
 - **Multi-tenancy**: `p.WithTenancy("tenant_id", asaka.TenantConfig{Label: "Workspace", ListTenants: ...})` or `p.WithTenantScope("tenant_id", resolver)`. Tenants fail closed when unresolved.
 - **Opt-in RBAC**: `p.WithRBAC(asaka.RBACConfig{Enabled: true, SuperAdminRole: "super_admin", RegisterRolesResource: true})`.
 - **Saved views & record history**: `p.WithSavedViews(asaka.SavedViewsConfig{Enabled: true})`, `p.EnableActivityLog = true`, `p.WithRecordHistory(true)` (needs `activity_logs.changes` column).
+- **Realtime collaboration (presence, comments, live editing)**: `p.WithCollaboration(asaka.CollaborationConfig{Presence: true, Comments: true, LiveFields: true})` (adds `asaka_comments` via `asaka.Package`; optional `Viewer`, `Directory`, `CanComment`, `CanDeleteComment` hooks; per-resource/page opt-outs `DisablePresence`, `DisableComments`, `DisableLiveFields`).
 - **Queued CSV & private uploads**: `p.WithQueuedCSV()`, `p.WithUploadDisk("s3")` (disk must be private, never `Public: true`).
 
 ---
