@@ -123,18 +123,93 @@ func TestInstallExtensionsWritesTheViteAdapterAndTheStub(t *testing.T) {
 	}
 }
 
-func TestInstallWithoutExtensionsDoesNotWriteThem(t *testing.T) {
+func TestInstallDefaultUsesBundledUIAndWritesSkillAndScaffolds(t *testing.T) {
 	t.Chdir(t.TempDir())
+	if err := os.WriteFile("go.mod", []byte("module example.com/acme\n\ngo 1.27\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join("tests", "feature"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := runInstall(nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"vite.asaka.ts", filepath.Join("resources", "js", "asaka-extensions.ts")} {
+	for _, path := range []string{"vite.asaka.ts", filepath.Join("resources", "js", "asaka-extensions.ts"), filepath.Join("resources", "js", "pages", "Admin", "Dashboard.tsx")} {
 		if _, err := os.Stat(path); err == nil {
-			t.Errorf("a default install wrote %s", path)
+			t.Errorf("a default bundled install should not write %s", path)
 		}
 	}
-	if _, err := os.Stat(filepath.Join("resources", "js", "pages", "Admin", "Dashboard.tsx")); err != nil {
-		t.Errorf("a default install lacks the UI pages: %v", err)
+	skillBytes, err := os.ReadFile(filepath.Join(".agents", "skills", "asaka", "SKILL.md"))
+	if err != nil {
+		t.Fatalf("expected consumer SKILL.md to be installed: %v", err)
+	}
+	if !strings.Contains(string(skillBytes), "asakatest.VerifyApp") || !strings.Contains(string(skillBytes), "WithBundledUI()") {
+		t.Errorf("installed SKILL.md missing canonical workflow:\n%s", string(skillBytes))
+	}
+	panelBytes, err := os.ReadFile(filepath.Join("admin", "panel.go"))
+	if err != nil {
+		t.Fatalf("expected admin/panel.go to be scaffolded: %v", err)
+	}
+	if !strings.Contains(string(panelBytes), "WithBundledUI()") || !strings.Contains(string(panelBytes), "WithStrictModelColumns(true)") {
+		t.Errorf("unexpected admin/panel.go:\n%s", string(panelBytes))
+	}
+	contractTestBytes, err := os.ReadFile(filepath.Join("tests", "feature", "admin_contract_test.go"))
+	if err != nil {
+		t.Fatalf("expected tests/feature/admin_contract_test.go to be scaffolded: %v", err)
+	}
+	if !strings.Contains(string(contractTestBytes), "asakatest.VerifyApp(t, admin.Panel, client, asakatest.ContractWrites())") {
+		t.Errorf("unexpected admin_contract_test.go:\n%s", string(contractTestBytes))
+	}
+}
+
+func TestInstallPublishUICopiesPagesAndAutoUpgradesOnForce(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	if err := runInstall([]string{"--publish-ui"}); err != nil {
+		t.Fatal(err)
+	}
+	dashPath := filepath.Join("resources", "js", "pages", "Admin", "Dashboard.tsx")
+	if _, err := os.Stat(dashPath); err != nil {
+		t.Fatalf("--publish-ui lacks the UI pages: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(".agents", "skills", "asaka", "SKILL.md")); err != nil {
+		t.Fatalf("--publish-ui lacks SKILL.md: %v", err)
+	}
+
+	// Simulate upgrading an app that already published UI files via `asaka install --force`.
+	if err := os.WriteFile(dashPath, []byte("// outdated\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runInstall([]string{"--force"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(dashPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) == "// outdated\n" {
+		t.Fatal("expected `asaka install --force` to upgrade existing published UI stubs")
+	}
+}
+
+func TestRunSkillCommand(t *testing.T) {
+	t.Chdir(t.TempDir())
+	custom := filepath.Join("custom", "SKILL.md")
+	if err := runSkill([]string{"--path=" + custom}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(custom, []byte("edited"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runSkill([]string{"--path=" + custom}); err == nil {
+		t.Fatal("expected error without --force when skill already exists")
+	}
+	if err := runSkill([]string{"--path=" + custom, "--force"}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(custom)
+	if !strings.Contains(string(got), "Asaka") {
+		t.Fatalf("expected overwritten skill content, got %q", string(got))
 	}
 }

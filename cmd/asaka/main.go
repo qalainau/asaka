@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/qalainau/asaka/asaka"
 	"github.com/qalainau/asaka/asaka/stubs"
 )
 
@@ -22,6 +23,11 @@ func main() {
 	case "install":
 		if err := runInstall(os.Args[2:]); err != nil {
 			fmt.Fprintf(os.Stderr, "asaka install: %v\n", err)
+			os.Exit(1)
+		}
+	case "skill":
+		if err := runSkill(os.Args[2:]); err != nil {
+			fmt.Fprintf(os.Stderr, "asaka skill: %v\n", err)
 			os.Exit(1)
 		}
 	case "make:resource":
@@ -65,32 +71,85 @@ Usage:
   asaka <command> [arguments] [flags]
 
 Commands:
-  install [--mount]                            Copy Asaka Core React/TypeScript UI files into resources/js/
-                                               (--mount: print the older routes/web.go Mount setup, not the package setup)
-  install --extensions                         For Panel.WithBundledUI: write vite.asaka.ts and
-                                               resources/js/asaka-extensions.ts (copies no UI files)
-  make:resource <Name> [--from-db] [--table=...] [--dsn=...] [--dir=admin]
-                                               Generate a new asaka.Resource Go file (optionally from PostgreSQL)
+  install [--publish-ui] [--extensions] [--mount]
+                                               Set up Asaka with WithBundledUI(), install the version-matched
+                                               .agents/skills/asaka/SKILL.md, and scaffold admin/panel.go +
+                                               contract test when go.mod is present (copies no UI TSX files).
+                                               Pass --publish-ui to copy the 20 Core React/TypeScript UI files,
+                                               or --extensions to scaffold vite.asaka.ts + asaka-extensions.ts.
+  skill [--path=.agents/skills/asaka/SKILL.md] [--force]
+                                               Write/update the version-matched Asaka AI agent skill
+  make:resource <Name> [--from-model] [--model-dir=models] [--from-db] [--table=...] [--dsn=...] [--dir=admin]
+                                               Generate a new asaka.Resource Go file (from Go model or DB schema)
   make:page <Name>                             Generate a new custom asaka.Page Go file
-  make:widget <Name> [--type=stats|chart|table] [--chart=line|bar|area|pie|doughnut|scatter|bubble|radar|polarArea] Generate a new asaka.Widget Go file
+  make:widget <Name> [--type=stats|chart|table] [--chart=line|bar|area|pie|doughnut|scatter|bubble|radar|polarArea]
+                                               Generate a new asaka.Widget Go file
   make:relation-manager <Resource> <Relation>  Generate a new CRUD asaka.RelationTab Go file
   serve --sqlite=<path> [--port=8090]          Start a zero-config SQLite admin UI in one command
 
 Flags:
   --force, -f    Overwrite existing files
-  --from-db      Introspect PostgreSQL table schema for make:resource
-  --dsn=...      PostgreSQL connection string (defaults to DATABASE_URL or .env)`)
+  --publish-ui   Copy Asaka's 20 Core React/TypeScript UI files into resources/js/
+  --from-model   Introspect Go model struct in models/ for make:resource
+  --from-db      Introspect PostgreSQL, MySQL, or SQLite table schema for make:resource
+  --dsn=...      Database connection URL (defaults to DATABASE_URL or .env)`)
+}
+
+func runSkill(args []string) error {
+	fsFlags := flag.NewFlagSet("skill", flag.ContinueOnError)
+	var dst string
+	var force bool
+	fsFlags.StringVar(&dst, "path", asaka.DefaultSkillPath, "destination SKILL.md path")
+	fsFlags.BoolVar(&force, "force", false, "overwrite existing SKILL.md")
+	fsFlags.BoolVar(&force, "f", false, "overwrite existing SKILL.md (shorthand)")
+
+	if err := fsFlags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	created, err := asaka.WriteConsumerSkill(dst, force)
+	if err != nil {
+		return err
+	}
+	if created {
+		fmt.Printf("Created Asaka agent skill %s\n", dst)
+	} else {
+		fmt.Printf("Updated Asaka agent skill %s\n", dst)
+	}
+	return nil
+}
+
+func installSkillIfNeeded(force, noSkill bool) error {
+	if noSkill {
+		return nil
+	}
+	created, err := asaka.WriteConsumerSkill(asaka.DefaultSkillPath, force)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			fmt.Printf("  skip   %s (already exists; pass --force to update)\n", asaka.DefaultSkillPath)
+			return nil
+		}
+		return err
+	}
+	if created {
+		fmt.Printf("  create %s\n", asaka.DefaultSkillPath)
+	} else {
+		fmt.Printf("  update %s\n", asaka.DefaultSkillPath)
+	}
+	return nil
 }
 
 func runInstall(args []string) error {
 	fsFlags := flag.NewFlagSet("install", flag.ContinueOnError)
-	var force bool
+	var force, mount, extensions, publishUI, noSkill bool
 	fsFlags.BoolVar(&force, "force", false, "overwrite existing files")
 	fsFlags.BoolVar(&force, "f", false, "overwrite existing files (shorthand)")
-	var mount bool
 	fsFlags.BoolVar(&mount, "mount", false, "print the older Mount setup (routes/web.go) instead of the package setup")
-	var extensions bool
 	fsFlags.BoolVar(&extensions, "extensions", false, "write vite.asaka.ts and resources/js/asaka-extensions.ts for Panel.WithBundledUI, and copy no UI files")
+	fsFlags.BoolVar(&publishUI, "publish-ui", false, "copy Asaka's 20 Core React/TypeScript UI files into resources/js/")
+	fsFlags.BoolVar(&noSkill, "no-skill", false, "do not write .agents/skills/asaka/SKILL.md")
 
 	if err := fsFlags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -100,12 +159,115 @@ func runInstall(args []string) error {
 	}
 
 	if extensions {
+		if err := installSkillIfNeeded(force, noSkill); err != nil {
+			return err
+		}
 		return installExtensions(force)
 	}
 
+	// Automatically preserve published-UI upgrades when resources/js/pages/Admin/Dashboard.tsx already exists.
+	_, dashErr := os.Stat(filepath.Join("resources", "js", "pages", "Admin", "Dashboard.tsx"))
+	if publishUI || dashErr == nil {
+		return installPublishedUI(force, mount, noSkill)
+	}
+
+	return installBundledSetup(force, mount, noSkill)
+}
+
+func installBundledSetup(force, mount, noSkill bool) error {
+	fmt.Println("Setting up Asaka (WithBundledUI — zero copied UI files) ...")
+	if err := installSkillIfNeeded(force, noSkill); err != nil {
+		return err
+	}
+
+	modPath := readGoModulePath("go.mod")
+	if modPath != "" {
+		if err := scaffoldBundledAdminFiles(modPath, force); err != nil {
+			return err
+		}
+	}
+
+	fmt.Println("\nNext steps:")
+	step := 1
+	fmt.Print(panelStep(step, mount))
+	step++
+	if !mount {
+		step++
+	}
+	fmt.Printf("  %d. Generate resources from your Go models and verify:\n       go run github.com/qalainau/asaka/cmd/asaka make:resource Order --from-model\n       go test ./...\n", step)
+	return nil
+}
+
+func scaffoldBundledAdminFiles(modPath string, force bool) error {
+	panelPath := filepath.Join("admin", "panel.go")
+	if !dirHasGoFiles("admin") || (force && fileExists(panelPath)) {
+		panelSrc := fmt.Sprintf(`package admin
+
+import "github.com/qalainau/asaka/asaka"
+
+// Panel is registered in bootstrap/app.go via asaka.Package(admin.Panel).
+var Panel = NewPanel()
+
+func NewPanel() *asaka.Panel {
+	return asaka.New("Admin", "/admin").
+		WithBundledUI().
+		WithStrictModelColumns(true).
+		WithoutAuth() // Replace with asaka.WithAccounts[models.User](p, ...) or .WithAuthGuard(...) before production
+}
+`)
+		existed := fileExists(panelPath)
+		if err := os.MkdirAll("admin", 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(panelPath, []byte(panelSrc), 0o644); err != nil {
+			return err
+		}
+		if existed {
+			fmt.Printf("  update %s\n", panelPath)
+		} else {
+			fmt.Printf("  create %s\n", panelPath)
+		}
+	}
+
+	if dirExists(filepath.Join("tests", "feature")) {
+		testPath := filepath.Join("tests", "feature", "admin_contract_test.go")
+		if !fileExists(testPath) || force {
+			existed := fileExists(testPath)
+			testSrc := fmt.Sprintf(`package feature_test
+
+import (
+	"testing"
+
+	%q
+	"github.com/qalainau/asaka/asaka/asakatest"
+	%q
+)
+
+func TestAdminPanelHoldsItsContract(t *testing.T) {
+	client := tests.New(t)
+	asakatest.VerifyApp(t, admin.Panel, client, asakatest.ContractWrites())
+}
+`, modPath+"/admin", modPath+"/tests")
+			if err := os.WriteFile(testPath, []byte(testSrc), 0o644); err != nil {
+				return err
+			}
+			if existed {
+				fmt.Printf("  update %s\n", testPath)
+			} else {
+				fmt.Printf("  create %s\n", testPath)
+			}
+		}
+	}
+	return nil
+}
+
+func installPublishedUI(force, mount, noSkill bool) error {
 	var created, updated, skipped int
 
 	fmt.Println("Installing Asaka Core UI files into resources/js/ ...")
+	if err := installSkillIfNeeded(force, noSkill); err != nil {
+		return err
+	}
 	for _, rel := range stubs.Paths {
 		data, err := fs.ReadFile(stubs.Files, rel)
 		if err != nil {
@@ -175,9 +337,32 @@ func runInstall(args []string) error {
 // form, or the older Mount form with --mount.
 func panelStep(step int, mount bool) string {
 	if mount {
-		return fmt.Sprintf("  %d. Register and mount your panel in routes/web.go:\n       asaka.New(\"Admin\", \"/admin\").WithAuthGuard(requireAuth).Register(...).Mount(route)\n       (or .WithAuth(asaka.AuthConfig{...}); .WithoutAuth() mounts publicly, for demos only)\n\n", step)
+		return fmt.Sprintf("  %d. Register and mount your panel in routes/web.go:\n       asaka.New(\"Admin\", \"/admin\").WithAuthGuard(requireAuth).Register(...).Mount(route)\n       (or asaka.WithAccounts[models.User](panel, ...); .WithoutAuth() mounts publicly, for demos only)\n\n", step)
 	}
-	return fmt.Sprintf("  %d. Install Asaka as a package in bootstrap/app.go (no routes/web.go change):\n       Packages: []laravel.Package{asaka.Package(admin.NewPanel())},\n       where admin.NewPanel() is asaka.New(\"Admin\", \"/admin\").WithAuthGuard(requireAuth).Register(...)\n       (or .WithAuth(asaka.AuthConfig{...}); .WithoutAuth() serves publicly, for demos only)\n\n  %d. Create Asaka's tables:\n       laravel migrate\n\n", step, step+1)
+	return fmt.Sprintf("  %d. Install Asaka as a package in bootstrap/app.go (no routes/web.go change):\n       Packages: []laravel.Package{asaka.Package(admin.NewPanel())},\n       where admin.NewPanel() is asaka.New(\"Admin\", \"/admin\").WithBundledUI().WithAuthGuard(requireAuth).Register(...)\n       (or asaka.WithAccounts[models.User](panel, ...); .WithoutAuth() serves publicly, for demos only)\n\n  %d. Create Asaka's tables:\n       laravel migrate\n\n", step, step+1)
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+func dirExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func dirHasGoFiles(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".go") {
+			return true
+		}
+	}
+	return false
 }
 
 const darkVariantDirective = "@custom-variant dark (&:where(.dark, .dark *));"

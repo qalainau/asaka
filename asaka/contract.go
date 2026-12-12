@@ -95,12 +95,15 @@ func (p *Panel) contractEnabled() bool {
 }
 
 func (p *Panel) mountContract(route *routing.Router) {
-	if !p.contractEnabled() {
-		return
-	}
-	route.Get(p.Prefix+"/_contract/manifest.json", p.withGuard(func(r *web.Request) *web.Response {
+	guarded := p.withGuard(func(r *web.Request) *web.Response {
 		return p.handleContractManifest(r)
-	}))
+	})
+	route.Get(p.Prefix+"/_contract/manifest.json", func(r *web.Request) *web.Response {
+		if !p.contractEnabled() {
+			return web.Text("Not Found").WithStatus(http.StatusNotFound)
+		}
+		return guarded(r)
+	})
 }
 
 func (p *Panel) handleContractManifest(r *web.Request) *web.Response {

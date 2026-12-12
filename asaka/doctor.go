@@ -17,17 +17,103 @@ type DoctorIssue struct {
 	Message  string `json:"message"`
 }
 
-// Doctor introspects the active PostgreSQL schema via information_schema.columns
-// and validates every registered resource, column, field, filter, relation,
-// soft-delete, reorder, and tenancy configuration against it.
+// Doctor introspects the active database schema (PostgreSQL, MySQL/MariaDB, or
+// SQLite) and validates every registered resource, column, field, filter,
+// relation, soft-delete, reorder, and tenancy configuration against it.
 func (p *Panel) Doctor(ctx context.Context) ([]DoctorIssue, error) {
 	qctx, cancel := p.queryCtx(ctx)
 	defer cancel()
 
-	rows, err := db.From(ctx).QueryContext(
-		qctx,
-		`SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema()`,
-	)
+	conn := db.From(ctx)
+	tables, err := introspectLiveSchemaTables(qctx, conn, p.effectiveDialect(ctx))
+	if err != nil {
+		return nil, err
+	}
+	issues := validatePanelAgainstSchema(p, tables)
+	seen := make(map[string]bool, len(issues))
+	for _, iss := range issues {
+		seen[iss.Resource+"\x00"+iss.Location] = true
+	}
+	for _, iss := range p.ValidateModels() {
+		if !seen[iss.Resource+"\x00"+iss.Location] {
+			issues = append(issues, iss)
+		}
+	}
+	return issues, nil
+}
+
+func (p *Panel) effectiveDialect(ctx context.Context) Dialect {
+	var conn *db.DB
+	func() {
+		defer func() { _ = recover() }()
+		conn = db.From(ctx)
+	}()
+	if conn != nil {
+		return dialectOf(conn)
+	}
+	if p != nil {
+		return p.Dialect.Normalized()
+	}
+	return DialectPostgres
+}
+
+func introspectLiveSchemaTables(ctx context.Context, conn *db.DB, d Dialect) (map[string]map[string]bool, error) {
+	if conn == nil {
+		return nil, fmt.Errorf("asaka doctor: no active database connection in context")
+	}
+	switch d.Normalized() {
+	case DialectSQLite:
+		tblRows, err := conn.QueryContext(ctx, `SELECT name FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'`)
+		if err != nil {
+			return nil, fmt.Errorf("asaka doctor: query sqlite_master: %w", err)
+		}
+		var tableNames []string
+		for tblRows.Next() {
+			var name string
+			if err := tblRows.Scan(&name); err != nil {
+				tblRows.Close()
+				return nil, fmt.Errorf("asaka doctor: scan sqlite_master: %w", err)
+			}
+			tableNames = append(tableNames, name)
+		}
+		tblRows.Close()
+		if err := tblRows.Err(); err != nil {
+			return nil, fmt.Errorf("asaka doctor: iterate sqlite_master: %w", err)
+		}
+		tables := make(map[string]map[string]bool, len(tableNames))
+		for _, tbl := range tableNames {
+			tables[tbl] = make(map[string]bool)
+			colRows, err := conn.QueryContext(ctx, `PRAGMA table_info(`+quoteIdent(tbl)+`)`)
+			if err != nil {
+				return nil, fmt.Errorf("asaka doctor: PRAGMA table_info(%s): %w", tbl, err)
+			}
+			for colRows.Next() {
+				var cid, notNull, pk int
+				var colName, colType string
+				var dflt any
+				if err := colRows.Scan(&cid, &colName, &colType, &notNull, &dflt, &pk); err != nil {
+					colRows.Close()
+					return nil, fmt.Errorf("asaka doctor: scan PRAGMA table_info(%s): %w", tbl, err)
+				}
+				tables[tbl][colName] = true
+			}
+			colRows.Close()
+			if err := colRows.Err(); err != nil {
+				return nil, fmt.Errorf("asaka doctor: iterate PRAGMA table_info(%s): %w", tbl, err)
+			}
+		}
+		return tables, nil
+
+	case DialectMySQL:
+		return queryInformationSchemaColumns(ctx, conn, `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = DATABASE()`)
+
+	default:
+		return queryInformationSchemaColumns(ctx, conn, `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema()`)
+	}
+}
+
+func queryInformationSchemaColumns(ctx context.Context, conn *db.DB, query string) (map[string]map[string]bool, error) {
+	rows, err := conn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("asaka doctor: query information_schema.columns: %w", err)
 	}
@@ -47,8 +133,7 @@ func (p *Panel) Doctor(ctx context.Context) ([]DoctorIssue, error) {
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("asaka doctor: iterate column metadata: %w", err)
 	}
-
-	return validatePanelAgainstSchema(p, tables), nil
+	return tables, nil
 }
 
 func validatePanelAgainstSchema(p *Panel, tables map[string]map[string]bool) []DoctorIssue {
@@ -290,8 +375,20 @@ func validatePanelAgainstSchema(p *Panel, tables map[string]map[string]bool) []D
 
 // FormatDoctorReport formats a list of DoctorIssues into a crisp human-readable report.
 func FormatDoctorReport(issues []DoctorIssue) string {
+	return FormatDoctorReportForDialect(issues, DialectPostgres)
+}
+
+// FormatDoctorReportForDialect formats DoctorIssues naming the active database dialect.
+func FormatDoctorReportForDialect(issues []DoctorIssue, d Dialect) string {
 	if len(issues) == 0 {
-		return "✓ All Asaka resources match the PostgreSQL schema."
+		name := "PostgreSQL"
+		switch d.Normalized() {
+		case DialectSQLite:
+			name = "SQLite"
+		case DialectMySQL:
+			name = "MySQL"
+		}
+		return fmt.Sprintf("✓ All Asaka resources match the %s schema.", name)
 	}
 
 	var b strings.Builder

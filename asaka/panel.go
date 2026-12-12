@@ -69,26 +69,27 @@ type Panel struct {
 	ExposeQuerySQL        bool
 	QueryTimeout          time.Duration
 	// BulkLimit is the most rows one bulk delete or bulk action may take (0 means 10,000). A Resource's own BulkLimit wins.
-	BulkLimit        int
-	AsyncRunner      func(ctx context.Context, fn func(context.Context))
-	RBAC             *RBACConfig
-	Dialect          Dialect
-	PDFRenderer      func(r *web.Request, res *Resource, records []map[string]any, single bool) ([]byte, error)
-	PDFFontPath      string
-	PDFFontBytes     []byte
-	PDFFontBoldPath  string
-	PDFFontBoldBytes []byte
-	ServerTiming     bool
-	BackupEnabled    bool
-	dbStatsFn        DBPoolStatsProvider
-	changesOnce      sync.Once
-	changesColumn    bool
-	nullableColumns  sync.Map // table + "\x00" + column -> bool, for the cursor sort
-	columnKinds      sync.Map // table + "\x00" + column -> columnKind, for the group aggregates
-	jobs             *JobRunner
-	systemPages      *SystemPages
-	bundledUI        *bundledUI
-	Contract         *ContractConfig
+	BulkLimit          int
+	AsyncRunner        func(ctx context.Context, fn func(context.Context))
+	RBAC               *RBACConfig
+	Dialect            Dialect
+	PDFRenderer        func(r *web.Request, res *Resource, records []map[string]any, single bool) ([]byte, error)
+	PDFFontPath        string
+	PDFFontBytes       []byte
+	PDFFontBoldPath    string
+	PDFFontBoldBytes   []byte
+	ServerTiming       bool
+	BackupEnabled      bool
+	dbStatsFn          DBPoolStatsProvider
+	changesOnce        sync.Once
+	changesColumn      bool
+	nullableColumns    sync.Map // table + "\x00" + column -> bool, for the cursor sort
+	columnKinds        sync.Map // table + "\x00" + column -> columnKind, for the group aggregates
+	jobs               *JobRunner
+	systemPages        *SystemPages
+	bundledUI          *bundledUI
+	Contract           *ContractConfig
+	strictModelColumns bool
 
 	broadcastNotifications bool
 }

@@ -517,20 +517,31 @@ For the browser, the README has a self-contained Playwright step runner and spec
 ### CLI Generators (`cmd/asaka`) & `asaka:doctor`
 
 ```bash
+# Default zero-TSX setup (WithBundledUI + version-matched SKILL.md + admin/panel.go + contract test):
 go run ./cmd/asaka install [--force]
-go run ./cmd/asaka make:resource <Name> [--table=...] [--dir=admin] [--force]
+# Copy the 20 Core React/TypeScript UI files into resources/js/ only when customizing internal UI:
+go run ./cmd/asaka install --publish-ui [--force]
+# Write/update the version-matched consumer SKILL.md explicitly:
+go run ./cmd/asaka skill [--force] # or: laravel asaka:skill
+
+# Generate a Model[T]() resource directly from Go structs in models/ (auto-detected when models/ exists):
+go run ./cmd/asaka make:resource <Name> [--from-model] [--model-dir=models] [--dir=admin] [--force]
+# Or introspect live PostgreSQL, MySQL, or SQLite tables:
 go run ./cmd/asaka make:resource <Name> --from-db [--table=...] [--dsn=...] [--dir=admin] [--force]
 go run ./cmd/asaka make:page <Name> [--dir=admin] [--force]
 go run ./cmd/asaka make:widget <Name> [--type=stats|chart|table] [--dir=admin] [--force]
 go run ./cmd/asaka make:relation-manager <Resource> <Relation> [--dir=admin] [--force]
 
 # Verify registered resources, columns, fields, filters, relations, soft-deletes,
-# reorder, and tenancy columns against the live PostgreSQL schema:
-go run . asaka:doctor # or: laravel asaka:doctor
+# reorder, tenancy columns, and Model[T]() bindings against PostgreSQL, MySQL, or SQLite:
+go run . asaka:doctor [--json] # or: laravel asaka:doctor [--json]
 ```
 
-- `--from-db` introspects PostgreSQL tables, column types, constraints, and foreign keys (`DATABASE_URL` / `.env` or `--dsn`) to scaffold a complete `asaka.Resource` Go file.
-- `asaka:doctor` calls `panel.Doctor(ctx)` against `information_schema.columns`, prints a formatted report via `asaka.FormatDoctorReport(issues)`, and exits non-zero if any `"error"` severity mismatches are found.
+- `--from-model` parses Go model structs in `models/` (respecting `db:",default"`, `db:"-"`, pointers, `date.Date`, `db.JSON[...]`, `TableName()`, and sibling `*_id` foreign keys) to emit `Model: asaka.Model[models.<Name>]()`.
+- `--from-db` introspects PostgreSQL, MySQL, or SQLite tables, column types, constraints, and foreign keys (`DATABASE_URL` / `.env` or `--dsn`) and binds `Model[T]()` automatically when a matching Go model exists.
+- `asaka:doctor` calls `panel.Doctor(ctx)` (on PostgreSQL, MySQL, or SQLite) plus `panel.ValidateModels()`, prints a formatted report (or JSON with `--json`), and exits non-zero if any `"error"` severity mismatches are found.
+- Typed constants (`asaka.OpEq`, `OpNotEq`, `OpIn`, `OpNotIn`, `OpGt`, `OpLt`, `OpGte`, `OpLte`, `OpTruthy`, `OpFalsy`, `PageModeModal`, `PageModePage`, `PageModeSlideOver`, `TableLayoutTable`, `TableLayoutGrid`, `TableLayoutSplit`, `RelationHasMany`, `RelationHasOne`, `RelationBelongsToMany`) are validated at `asaka.Package` startup; `panel.WithStrictModelColumns(true)` also enforces `Model[T]()` column parity at startup.
+- In Laravel for Go application feature tests (`client := tests.New(t)`), call `asakatest.VerifyApp(t, admin.Panel, client, asakatest.ContractWrites())` to run `panel.Doctor` + `CheckContract` (with automatic temporary `WithContract` enablement, `ContractSavedViewsBrowser()`, and `*_contract.*` upload cleanup) in a single line.
 
 ### Testing (`asakatest`, PostgreSQL Feature Tests & Playwright E2E)
 

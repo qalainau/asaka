@@ -26,6 +26,7 @@ type ContractTB interface {
 
 type ContractOption func(*contractOptions)
 type contractOptions struct {
+	skipDoctor bool
 	savedViews bool
 	actions    bool
 	skip       map[string]bool

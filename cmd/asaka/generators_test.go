@@ -1,12 +1,16 @@
 package main
 
 import (
+	"context"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"go.laravel.com/db"
+	"go.laravel.com/db/sqlite"
 )
 
 func TestGenerators(t *testing.T) {
@@ -193,5 +197,136 @@ func TestMakeWidgetChartFlag(t *testing.T) {
 func TestMakeWidgetChartUsage(t *testing.T) {
 	if err := runMakeWidget(nil); err == nil || !strings.Contains(err.Error(), "[--chart=line|bar|area|pie|doughnut|scatter|bubble|radar|polarArea]") {
 		t.Fatal(err)
+	}
+}
+
+func TestMakeResourceFromGoModelAndAutoDetect(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("go.mod", []byte("module example.com/shop\n\ngo 1.27\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll("models", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	modelsSrc := `package models
+
+import (
+	"time"
+
+	"go.laravel.com/date"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+)
+
+type Customer struct {
+	ID          int64  ` + "`json:\"id\"`" + `
+	CompanyName string ` + "`json:\"company_name\"`" + `
+}
+
+type Order struct {
+	model.Model
+	ID          int64            ` + "`json:\"id\"`" + `
+	CustomerID  int64            ` + "`json:\"customer_id\"`" + `
+	OrderNumber string           ` + "`json:\"order_number\"`" + `
+	Status      string           ` + "`json:\"status\" db:\",default\"`" + `
+	TotalAmount int64            ` + "`json:\"total_amount\"`" + `
+	IsPaid      bool             ` + "`json:\"is_paid\" db:\",default\"`" + `
+	DueDate     *date.Date       ` + "`json:\"due_date\"`" + `
+	Payload     db.JSON[[]int64] ` + "`json:\"payload\" db:\",default\"`" + `
+	InternalPin string           ` + "`db:\"-\"`" + `
+	SecretHash  string           ` + "`json:\"-\"`" + `
+	CreatedAt   time.Time        ` + "`json:\"created_at\"`" + `
+	UpdatedAt   time.Time        ` + "`json:\"updated_at\"`" + `
+	DeletedAt   *time.Time       ` + "`json:\"deleted_at\"`" + `
+}
+`
+	if err := os.WriteFile(filepath.Join("models", "order.go"), []byte(modelsSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Auto-detects models/order.go even without --from-model!
+	if err := runMakeResource([]string{"Order"}); err != nil {
+		t.Fatalf("make:resource Order failed: %v", err)
+	}
+	b, err := os.ReadFile(filepath.Join("admin", "orders_resource.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	if _, err := parser.ParseFile(token.NewFileSet(), "orders_resource.go", b, parser.AllErrors); err != nil {
+		t.Fatalf("parse generated resource: %v\n%s", err, src)
+	}
+
+	for _, want := range []string{
+		`"example.com/shop/models"`,
+		`Model:         asaka.Model[models.Order](),`,
+		`SoftDeletes:   true,`,
+		`asaka.BelongsToColumn("customer_id", "Customer", "customers", "company_name")`,
+		`asaka.BelongsToSelect("customer_id", "Customer", "customers", "company_name").MakeSearchable().MakeRequired().Node()`,
+		`asaka.TextInput("order_number", "Order Number").MakeRequired().Node()`,
+		`asaka.TextInput("status", "Status").Node()`, // db:",default" -> not required
+		`asaka.MoneyColumn("total_amount", "Total Amount")`,
+		`asaka.DateInput("due_date", "Due Date").Node()`, // pointer -> nullable -> not required
+		`asaka.CodeEditorInput("payload", "Payload").Node()`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("generated resource missing %q:\n%s", want, src)
+		}
+	}
+	for _, forbidden := range []string{"\n\t\tTable:", `internal_pin`, `secret_hash`} {
+		if strings.Contains(src, forbidden) {
+			t.Errorf("generated resource should omit %q:\n%s", forbidden, src)
+		}
+	}
+}
+
+func TestMakeResourceFromSQLiteDB(t *testing.T) {
+	t.Chdir(t.TempDir())
+	dbPath := filepath.Join(t.TempDir(), "test.sqlite")
+	dsn := "sqlite:" + dbPath
+
+	sqlDB, _, err := sqlite.Driver.Open(db.Config{URL: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for _, ddl := range []string{
+		`CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)`,
+		`CREATE TABLE invoices (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			customer_id INTEGER NOT NULL REFERENCES customers(id),
+			invoice_code TEXT NOT NULL,
+			total_cents INTEGER NOT NULL DEFAULT 0,
+			is_sent BOOLEAN NOT NULL DEFAULT 0,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		)`,
+	} {
+		if _, err := sqlDB.ExecContext(ctx, ddl); err != nil {
+			sqlDB.Close()
+			t.Fatal(err)
+		}
+	}
+	sqlDB.Close()
+
+	if err := runMakeResource([]string{"Invoice", "--from-db", "--dsn=" + dsn}); err != nil {
+		t.Fatalf("make:resource --from-db sqlite failed: %v", err)
+	}
+	b, err := os.ReadFile(filepath.Join("admin", "invoices_resource.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	if _, err := parser.ParseFile(token.NewFileSet(), "invoices_resource.go", b, parser.AllErrors); err != nil {
+		t.Fatalf("parse generated sqlite resource: %v\n%s", err, src)
+	}
+	for _, want := range []string{
+		`asaka.BelongsToColumn("customer_id", "Customer", "customers", "name")`,
+		`asaka.TextInput("invoice_code", "Invoice Code").MakeRequired().Node()`,
+		`asaka.MoneyColumn("total_cents", "Total Cents")`,
+		`asaka.BooleanColumn("is_sent", "Is Sent")`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("sqlite --from-db missing %q:\n%s", want, src)
+		}
 	}
 }

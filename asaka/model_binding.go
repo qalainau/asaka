@@ -33,6 +33,7 @@ type ModelBinding interface {
 	integerKey() bool
 	hasTimestamps() bool
 	hasColumn(column string) bool
+	columnNames() []string
 	nullable(column string) bool
 	modelType() reflect.Type
 	parseKey(raw string) (any, bool)
@@ -145,6 +146,14 @@ func (b *binding[T]) keyColumn() string       { return b.keyCol }
 func (b *binding[T]) integerKey() bool        { return b.integer }
 func (b *binding[T]) hasTimestamps() bool     { return b.timestamps }
 func (b *binding[T]) hasColumn(c string) bool { _, ok := b.columns[c]; return ok }
+func (b *binding[T]) columnNames() []string {
+	out := make([]string, 0, len(b.columns))
+	for col := range b.columns {
+		out = append(out, col)
+	}
+	slices.Sort(out)
+	return out
+}
 
 // nullable reports whether the field of the column can hold NULL. Only a plain
 // scalar without a Scanner, and time.Time, cannot; anything else may (a pointer,

@@ -2,7 +2,9 @@ package asaka
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"slices"
 	"strings"
@@ -102,7 +104,7 @@ func (a *asakaPackage) Register(app *laravel.Registrar) error {
 	}
 	app.NotificationChannels(bellChannel)
 	app.Migrations(packageMigrations()...)
-	app.Commands(&doctorCommand{panels: a.panels})
+	app.Commands(&doctorCommand{panels: a.panels}, &skillCommand{})
 	return nil
 }
 
@@ -128,6 +130,7 @@ func (a *asakaPackage) validate() error {
 		if err := p.chartWidgetError(); err != nil {
 			errs = append(errs, err)
 		}
+		errs = append(errs, p.definitionErrors()...)
 		if err := p.queuedActionError(); err != nil {
 			errs = append(errs, err)
 		}
@@ -174,6 +177,7 @@ func (a *asakaPackage) validate() error {
 				errs = append(errs, err)
 			}
 		}
+		errs = append(errs, p.modelColumnsError()...)
 		errs = append(errs, p.modelTenantErrors()...)
 		errs = append(errs, p.dissociateErrors()...)
 		errs = append(errs, p.sectionErrors()...)
@@ -250,6 +254,7 @@ func execDDL(ddl func(Dialect) []string) func(context.Context) error {
 // and Panel.DoctorNotes for every panel of the package.
 type doctorCommand struct {
 	panels []*Panel
+	asJSON bool
 }
 
 func (*doctorCommand) Name() string { return "asaka:doctor" }
@@ -257,12 +262,46 @@ func (*doctorCommand) Description() string {
 	return "Validate Asaka admin resources against the database schema"
 }
 
+func (d *doctorCommand) Flags(flags *flag.FlagSet) {
+	flags.BoolVar(&d.asJSON, "json", false, "Output schema issues and notes as JSON")
+}
+
+type doctorPanelJSON struct {
+	Prefix string        `json:"prefix"`
+	Issues []DoctorIssue `json:"issues"`
+	Notes  []string      `json:"notes,omitempty"`
+}
+
+type doctorReportJSON struct {
+	OK         bool              `json:"ok"`
+	ErrorCount int               `json:"error_count"`
+	Panels     []doctorPanelJSON `json:"panels"`
+}
+
 func (d *doctorCommand) Run(ctx context.Context, c *console.Console) error {
 	errCount := 0
+	var jsonPanels []doctorPanelJSON
 	for i, p := range d.panels {
 		issues, err := p.Doctor(ctx)
 		if err != nil {
 			return err
+		}
+		notes := p.DoctorNotes(ctx)
+		for _, issue := range issues {
+			if strings.EqualFold(issue.Severity, "error") {
+				errCount++
+			}
+		}
+		if d.asJSON {
+			if issues == nil {
+				issues = []DoctorIssue{}
+			}
+			jsonPanels = append(jsonPanels, doctorPanelJSON{
+				Prefix: p.Prefix,
+				Issues: issues,
+				Notes:  notes,
+			})
+			continue
 		}
 		if len(d.panels) > 1 {
 			if i > 0 {
@@ -270,15 +309,21 @@ func (d *doctorCommand) Run(ctx context.Context, c *console.Console) error {
 			}
 			c.Line("Panel " + p.Prefix)
 		}
-		c.Line(FormatDoctorReport(issues))
-		for _, note := range p.DoctorNotes(ctx) {
+		c.Line(FormatDoctorReportForDialect(issues, p.effectiveDialect(ctx)))
+		for _, note := range notes {
 			c.Line("- [NOTE] " + note)
 		}
-		for _, issue := range issues {
-			if strings.EqualFold(issue.Severity, "error") {
-				errCount++
-			}
+	}
+	if d.asJSON {
+		out, err := json.MarshalIndent(doctorReportJSON{
+			OK:         errCount == 0,
+			ErrorCount: errCount,
+			Panels:     jsonPanels,
+		}, "", "  ")
+		if err != nil {
+			return err
 		}
+		c.Line(string(out))
 	}
 	if errCount > 0 {
 		return fmt.Errorf("asaka:doctor found %d schema error(s)", errCount)

@@ -456,21 +456,16 @@ func TestPackageServesTwoPanelsAndRefusesTheSamePrefixTwice(t *testing.T) {
 }
 
 func TestPackageAddsTheDoctorCommand(t *testing.T) {
-	driver, _, _ := mbDriver(t)
 	c := pkApp(t, pkOne("/admin"))
-	c.Command("list").AssertSuccessful().AssertOutputContains("asaka:doctor")
-
-	if driver != "postgres" {
-		// The schema check reads PostgreSQL's information_schema, as it always did.
-		c.Command("asaka:doctor").AssertFailed()
-		return
-	}
+	c.Command("list").AssertSuccessful().AssertOutputContains("asaka:doctor").AssertOutputContains("asaka:skill")
 	c.Command("asaka:doctor").AssertSuccessful().AssertOutputContains("All Asaka resources match")
+	c.Command("asaka:doctor --json").AssertSuccessful().AssertOutputContains(`"ok": true`)
 
 	broken := pkApp(t, pkOne("/admin", func(p *asaka.Panel) {
 		p.Resources[0].Columns = append(p.Resources[0].Columns, asaka.TextColumn("ghost", "Ghost"))
 	}))
 	broken.Command("asaka:doctor").AssertFailed().AssertOutputContains("ghost")
+	broken.Command("asaka:doctor --json").AssertFailed().AssertOutputContains(`"ok": false`).AssertOutputContains("ghost")
 }
 
 func TestPackageKeepsTheAccessGuards(t *testing.T) {

@@ -20,7 +20,7 @@ Built for Go from day one — not ported from PHP abstractions. Declare a resour
 - **Built for Go, not ported from PHP**: No trait hierarchies, magic containers, or Livewire compatibility layers — just plain, type-safe Go structs you can read in minutes.
 - **Single static binary**: `go build` produces one binary with no PHP-FPM, Node runtime, headless Chromium, or Redis required for core features. The author runs it on a small VPS and has seen roughly 30–55 MB of idle RAM there; this is an observation, not something CI measures.
 - **Young, PostgreSQL-first**: First public release 2026-12-03. PostgreSQL is the primary target; MySQL and SQLite are tested in CI for the features listed under [Status](#status-and-tested-databases). Includes `asaka:doctor` schema checks and the `asakatest` helpers. The Playwright E2E suite lives in the separate [asaka-demo](https://github.com/qalainau/asaka-demo) repository and is not run by this repository's CI.
-- **Built for AI-assisted development**: Flat Go struct schemas, fast Go rebuilds, and a bundled Agent Skill (`.agents/skills/asaka`) let coding agents scaffold complete resources accurately.
+- **Built for AI-assisted development**: Flat Go struct schemas, fast Go rebuilds, an embedded version-matched Agent Skill (`asaka install` / `asaka skill` / `laravel asaka:skill`), `--from-model` Go AST resource generation, startup operator/model validation, 3-DB `asaka:doctor --json`, and one-line `asakatest.VerifyApp` contract checks let coding agents build and self-verify complete panels in one pass.
 - **Drop-in React ecosystem**: Declare 90% of your admin in Go, and plug any React component (shadcn/ui, TanStack, Recharts, WarpUI) into fields, widgets, or custom pages in 10 lines via `registerAsakaField` / `registerAsakaWidget`.
 
 ## Keyboard and focus
@@ -633,7 +633,7 @@ panel.WithTranslations("ja", map[string]string{"flashCreated": "{label}を登録
 
 ## Serving Asaka's own UI (no Node)
 
-By default (`asaka install`) the pages are copied into `resources/js/` and built by your Vite. From v0.23 a panel can serve its screens from the bundle that ships inside Asaka (`/vendor/asaka/asaka.js` and `asaka.css`, built from the same `asaka/stubs`), so an upgrade is `go get` and the application needs no Node for Asaka's screens:
+By default, `asaka install` configures the zero-Node **bundled UI** path (`WithBundledUI()`), writes the version-matched `.agents/skills/asaka/SKILL.md`, and copies no React/TypeScript files into `resources/js/`. (Pass `asaka install --publish-ui` if you want to copy Asaka's 20 Core React/TypeScript files into `resources/js/` and build them with your own Vite; running `asaka install --force` in an app that already copied `resources/js/pages/Admin/Dashboard.tsx` continues updating those copied files.) With `WithBundledUI()`, the panel serves its screens from the bundle inside Asaka (`/vendor/asaka/asaka.js` and `asaka.css`, built from `asaka/stubs`), so an upgrade is `go get` and the application needs no Node for Asaka's screens:
 
 ```go
 asaka.Package(admin.NewPanel().WithBundledUI())
@@ -663,7 +663,7 @@ Asaka copies your value (`Share`, `EncryptHistory`, `PreserveBigIntegers`, `AllE
 
 
 **What you lose.**
-- **Editing Asaka's page files.** They are inside the module. To change one, keep the `asaka install` way (copy the files, build them with your Vite).
+- **Editing Asaka's page files.** They are inside the module. To change one, use `asaka install --publish-ui` (copy the files into `resources/js/`, build them with your Vite).
 - **Tailwind classes of your own in extensions.** Asaka's CSS holds only the classes its pages use, so a new class in your extension has no style. Style extensions with a CSS file of your own (imported from the extension entry).
 - **Colors.** Asaka's CSS reads the Tailwind palette through CSS variables, so you can override them from your own CSS (imported by your extension entry): `--color-slate-50`..`950`, `--color-cyan-50`..`950` (the default accent), `--color-emerald-*`, `--color-rose-*`, `--color-amber-*`, `--color-sky-*` (all `50`..`950`), `--color-indigo-` and `--color-violet-` (`300`, `500`, `600`, `700`), `--color-gray-` (`50`, `200`, `300`, `400`, `700`, `900`), `--color-white`, `--color-black`, and `--font-sans`. A color that the bundle does not use is not in its CSS: a new color you add to your own `@theme` does not reach Asaka's pages.
 - **Translations added to your own `resources/js/lib/i18n.ts`.** The bundle has Asaka's own en, ja and ar messages only. Translate your resource, column, field and group labels from Go with `panel.WithLabelTranslations("ja", map[string]string{...})`, and give each Resource a `Group` (an empty one shows as General).
@@ -687,16 +687,13 @@ The bundle is 662 kB of JavaScript (178 kB gzip) and 81 kB of CSS (12.5 kB gzip)
 ```bash
 go get github.com/qalainau/asaka
 go run github.com/qalainau/asaka/cmd/asaka install
-npm install lucide-react
 ```
 
-1. Enable class-based dark mode in `resources/css/app.css`:
+`asaka install` writes `.agents/skills/asaka/SKILL.md` (matched to your installed Asaka version) and, when `go.mod` is present, scaffolds `admin/panel.go` (`WithBundledUI()`) and `tests/feature/admin_contract_test.go` (`asakatest.VerifyApp`) without copying any frontend files.
 
-```css
-@custom-variant dark (&:where(.dark, .dark *));
-```
+*(Optional — published UI files)*: If you want to copy and edit Asaka's 20 React/TypeScript pages in `resources/js/`, run `go run github.com/qalainau/asaka/cmd/asaka install --publish-ui`, `npm install lucide-react`, ensure `@custom-variant dark (&:where(.dark, .dark *));` is in `resources/css/app.css`, and omit `WithBundledUI()`.
 
-2. Build the panel and list it in `Packages` in `bootstrap/app.go`:
+1. Build the panel and list it in `Packages` in `bootstrap/app.go`:
 
 ```go
 import "github.com/qalainau/asaka/asaka"
@@ -704,44 +701,58 @@ import "github.com/qalainau/asaka/asaka"
 func Options() laravel.Options {
 	return laravel.Options{
 		Packages: []laravel.Package{
-			asaka.Package(admin.NewPanel()), // several panels: asaka.Package(admin.NewPanel(), ops.NewPanel())
+			asaka.Package(admin.Panel), // several panels: asaka.Package(admin.Panel, ops.Panel)
 		},
 		// ...
 	}
 }
 
 // admin/panel.go
+var Panel = NewPanel()
+
 func NewPanel() *asaka.Panel {
-	return asaka.New("Admin", "/admin").
-		WithAuthGuard(requireAuth). // or .WithAuth(asaka.AuthConfig{...})
+	p := asaka.New("Admin", "/admin").
+		WithBundledUI().
+		WithStrictModelColumns(true).
 		Register(OrdersResource())
+	asaka.WithAccounts[models.User](p, asaka.Accounts[models.User]{Profile: true}) // or p.WithAuthGuard(requireAuth)
+	return p
 }
 ```
 
-The package mounts the panel's routes, adds the migrations of Asaka's own tables (`asaka_notifications`, `asaka_roles`, `asaka_user_roles`) and the `asaka:doctor` command. If there is no panel, two panels share a prefix, a panel has no access control, or a public (`WithoutAuth()`) panel is listed before a guarded one, the application refuses to start with an error naming the problem. A resource whose `Model` the panel cannot serve still panics in `Panel.Register`, when the panel is built.
+The package mounts the panel's routes, adds the migrations of Asaka's own tables (`asaka_notifications`, `asaka_roles`, `asaka_user_roles`, `asaka_action_runs`, `asaka_saved_views`) and registers the `asaka:doctor` and `asaka:skill` commands. If there is no panel, two panels share a prefix, a panel has no access control, a public (`WithoutAuth()`) panel is listed before a guarded one, or a resource uses an unknown condition operator (`Condition.Op`), `PageMode`, `TableLayout`, or `RelationTab.Type` (or an unknown model column when `WithStrictModelColumns(true)` is set), the application refuses to start with an error naming the problem. A resource whose `Model` the panel cannot serve still panics in `Panel.Register`, when the panel is built.
 
 `activity_logs` stays your application's table: create it in your own migration (columns `id`, `resource_slug`, `record_id`, `action`, `summary`, `created_at`, and optionally `changes`).
 
 If you mounted the panel inside a route group with extra middleware (an IP allowlist, your own auth) and used `WithoutAuth()` because the group protected it, the package path does not have that group: give the panel its own guard (`WithAuthGuard`) before you switch.
 
-3. Run `laravel migrate` (the migrations skip Asaka tables that already exist), build your frontend assets (`npm run build` or `npm run dev`) and open `/admin`.
+2. Run `laravel migrate` (the migrations skip Asaka tables that already exist) and open `/admin` (if you used `--publish-ui` or `--extensions`, also run `npm run build` or `npm run dev`).
 
 The older way still works: call `panel.Mount(route)` in `routes/web.go` instead of listing the package (`asaka install --mount` prints those steps). `Mount` panics where the package returns an error, and creates its tables at runtime.
 
-Pass `--force` to `asaka install` to overwrite existing UI files when upgrading.
+Pass `--force` to `asaka install` to update `.agents/skills/asaka/SKILL.md` (and overwrite published UI files in apps that previously copied `resources/js/pages/Admin/`).
 
-### CLI Generators & Schema Doctor
+### CLI Generators, Agent Skill & Schema Doctor
 
 ```bash
-go run github.com/qalainau/asaka/cmd/asaka install --force
-go run github.com/qalainau/asaka/cmd/asaka make:resource Invoice
+# Default zero-Node install (WithBundledUI + version-matched SKILL.md + admin/panel.go + contract test)
+go run github.com/qalainau/asaka/cmd/asaka install
+# Copy the 20 Core React/TypeScript UI stubs into resources/js/ only when customizing internal pages
+go run github.com/qalainau/asaka/cmd/asaka install --publish-ui [--force]
+# Write or refresh the version-matched consumer SKILL.md anytime
+go run github.com/qalainau/asaka/cmd/asaka skill --force   # or: go run . asaka:skill
+
+# Generate a Model[T]() resource directly from Go structs in models/ (auto-detected when models/ exists)
+go run github.com/qalainau/asaka/cmd/asaka make:resource Invoice --from-model
+# Or introspect live PostgreSQL, MySQL, or SQLite tables (auto-binds Model[T]() if matching Go model exists)
 go run github.com/qalainau/asaka/cmd/asaka make:resource Invoice --from-db --table=invoices
 go run github.com/qalainau/asaka/cmd/asaka make:page GeneralSettings
 go run github.com/qalainau/asaka/cmd/asaka make:widget RevenueTrend --type=chart
 go run github.com/qalainau/asaka/cmd/asaka make:relation-manager Customer Order
 
-# Verify all registered resources against your live PostgreSQL schema
+# Verify all registered resources & Model[T]() columns against PostgreSQL, MySQL, or SQLite
 go run . asaka:doctor
+go run . asaka:doctor --json
 ```
 
 ### B. Try the standalone 10,000-row demo locally
@@ -1109,16 +1120,28 @@ panel.WithContract(asaka.ContractConfig{
 
 `GET {prefix}/_contract/manifest.json` uses the panel guard. With `APP_ENV=production`, it is off unless `AllowInProduction` is set. The JSON version is `"2"`; the checker accepts `"1"` and `"2"`; routes include `field_validation` with `cases`, `form`, `asaka_form` and a `hash` of the schema. Create, edit and custom-page contracts describe declarative fields, constraints, `VisibleWhen`/`RequiredWhen`/`DisabledWhen`, tab and wizard reveal steps, wizard order, and action cancel/confirm states. Closures and the data behind option resolvers are not exported.
 
-Use the Go check in a test:
+Use the one-line helper in a Laravel for Go feature test (`client := tests.New(t)`), or `asakatest.New` for a standalone panel:
 
 ```go
+// Recommended in Laravel for Go apps: temporarily enables the manifest (even after
+// tests.New(t) mounted the app), runs panel.Doctor(ctx) on PostgreSQL/MySQL/SQLite,
+// checks the form contract, and cleans up any *_contract.* test uploads:
+func TestAdminPanelContract(t *testing.T) {
+    client := tests.New(t)
+    asakatest.VerifyApp(t, admin.Panel, client,
+        asakatest.ContractWrites(),
+        asakatest.ContractSavedViewsBrowser(),
+    )
+}
+
+// Standalone panel without a full Laravel for Go app:
 func TestForms(t *testing.T) {
     panel := newPanel()
     asakatest.New(t, panel).CheckContract()
 }
 ```
 
-Run it with `go test ./...`. `asakatest.New` enables the manifest if the panel has no contract configuration. For an application mounted elsewhere, pass its request transport to `asakatest.CheckContract(t, panel, serve)`.
+Run it with `go test ./...`. Pass `asakatest.WithoutDoctor()` to `VerifyApp` if a test intentionally runs without matching database tables. `asakatest.New` enables the manifest if the panel has no contract configuration. For an application mounted elsewhere with a custom HTTP runner, pass its request transport to `asakatest.CheckContract(t, panel, serve)`.
 
 Run once for each role. `ContractAs` applies a cookie or header to every request; its role name is used only for failure messages and subtest names:
 
@@ -1345,3 +1368,23 @@ panel.WithRecordHistory(true)
   - the write is a normal update of those columns: validation, type conversion, the update policy, hooks, model events, tenant scope, and a new activity entry (`history_restored`, "Restored Order #12 to before entry #N", with its own changes). Entries that are not updates (create, delete, restore) cannot be restored (`422`).
 - Values are shown as they were stored (no currency or date formatting), and the summaries stay in English, as the activity log does.
 - Projects with copied pages need `asaka install --force` (or copy `pages/Admin/ResourceView.tsx`, `pages/Admin/ResourceEdit.tsx`, the new `components/RecordHistory.tsx` and `lib/i18n.ts`).
+
+## AI-assisted development (v0.45+)
+
+Asaka is designed so coding agents (Claude Code, Codex, Antigravity, Cursor) can build and verify complete admin panels in Go without touching React/TypeScript files:
+
+1. **Embedded version-matched Agent Skill (`asaka.ConsumerSkill()`)**:
+   - `go run github.com/qalainau/asaka/cmd/asaka install` writes `.agents/skills/asaka/SKILL.md` directly from the Asaka Go module pinned in `go.mod`, so the agent's instructions never drift behind your installed Asaka version.
+   - Refresh the skill after upgrading Asaka with `go run github.com/qalainau/asaka/cmd/asaka skill --force` or `go run . asaka:skill`.
+2. **Zero-TSX default install (`WithBundledUI()`)**:
+   - In a new project, `asaka install` copies **no** React/TypeScript files. When `go.mod` is present, it scaffolds `admin/panel.go` (`WithBundledUI()` + `WithStrictModelColumns(true)`) and `tests/feature/admin_contract_test.go` (`asakatest.VerifyApp`).
+   - Pass `--publish-ui` only when you want to copy and customize Asaka's 20 Core React/TypeScript pages under `resources/js/`.
+3. **Model AST & 3-DB resource generation**:
+   - `go run github.com/qalainau/asaka/cmd/asaka make:resource Order --from-model` parses Go structs in `models/` (auto-detected when `models/` exists) — reading `db:",default"`, `db:"-"`, pointer nullability, `date.Date`, `db.JSON[...]`, `TableName()`, and sibling `*_id` foreign keys — and emits `Model: asaka.Model[models.Order]()`.
+   - `make:resource Order --from-db` introspects PostgreSQL, MySQL, or SQLite tables and binds `Model[T]()` automatically when a matching Go model exists.
+4. **Typed constants & zero-second startup checks**:
+   - Use exported constants for condition operators (`asaka.OpEq`, `OpNotEq`, `OpIn`, `OpNotIn`, `OpGt`, `OpLt`, `OpGte`, `OpLte`, `OpTruthy`, `OpFalsy`), page modes (`PageModeModal`, `PageModePage`, `PageModeSlideOver`), table layouts (`TableLayoutTable`, `TableLayoutGrid`, `TableLayoutSplit`), and relation types (`RelationHasMany`, `RelationHasOne`, `RelationBelongsToMany`). `asaka.Package` rejects unknown operators (such as `"="` instead of `"=="`) and invalid enum values at startup.
+   - `panel.ValidateModels()` checks every column, saved field, filter, reorder column, default sort, and table group on `Model[T]()` resources against the Go struct without a database connection (including edit-distance typo suggestions). Call `panel.WithStrictModelColumns(true)` to enforce this check at application startup.
+5. **3-DB `asaka:doctor [--json]` & one-line `asakatest.VerifyApp`**:
+   - `go run . asaka:doctor` (and `asaka:doctor --json`) validates live database schemas on PostgreSQL, MySQL, and SQLite alongside `ValidateModels()`.
+   - `asakatest.VerifyApp(t, admin.Panel, client, asakatest.ContractWrites())` runs `Doctor` + `CheckContract` against a standard Laravel for Go `tests.New(t)` client in one line.

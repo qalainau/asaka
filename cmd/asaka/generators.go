@@ -91,18 +91,21 @@ func reorderFlagArgs(args []string, valueFlags map[string]bool) []string {
 
 func runMakeResource(args []string) error {
 	fsFlags := flag.NewFlagSet("make:resource", flag.ContinueOnError)
-	var table, dir, dsn string
-	var force, fromDB bool
-	fsFlags.StringVar(&table, "table", "", "PostgreSQL table name (defaults to plural snake_case)")
+	var table, dir, dsn, modelDir string
+	var force, fromDB, fromModel bool
+	fsFlags.StringVar(&table, "table", "", "database table name (defaults to plural snake_case)")
 	fsFlags.StringVar(&dir, "dir", "admin", "target package directory")
 	fsFlags.BoolVar(&force, "force", false, "overwrite existing file")
-	fsFlags.BoolVar(&fromDB, "from-db", false, "introspect a live PostgreSQL table to generate Columns, Filters, FormSchema, and InfolistSchema")
-	fsFlags.StringVar(&dsn, "dsn", "", "PostgreSQL connection string (defaults to DATABASE_URL env or .env)")
+	fsFlags.BoolVar(&fromModel, "from-model", false, "introspect a Go model struct in models/ to generate a Model[T]() resource")
+	fsFlags.StringVar(&modelDir, "model-dir", "models", "Go models package directory")
+	fsFlags.BoolVar(&fromDB, "from-db", false, "introspect a live PostgreSQL, MySQL, or SQLite table to generate Columns, Filters, FormSchema, and InfolistSchema")
+	fsFlags.StringVar(&dsn, "dsn", "", "database connection URL (defaults to DATABASE_URL env or .env)")
 
 	reordered := reorderFlagArgs(args, map[string]bool{
-		"table": true,
-		"dir":   true,
-		"dsn":   true,
+		"table":     true,
+		"dir":       true,
+		"dsn":       true,
+		"model-dir": true,
 	})
 	if err := fsFlags.Parse(reordered); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -111,7 +114,7 @@ func runMakeResource(args []string) error {
 		return err
 	}
 	if fsFlags.NArg() < 1 {
-		return fmt.Errorf("usage: asaka make:resource <Name> [--from-db] [--table=...] [--dsn=...] [--dir=admin] [--force]")
+		return fmt.Errorf("usage: asaka make:resource <Name> [--from-model] [--model-dir=models] [--from-db] [--table=...] [--dsn=...] [--dir=admin] [--force]")
 	}
 
 	rawName := fsFlags.Arg(0)
@@ -119,27 +122,60 @@ func runMakeResource(args []string) error {
 	singular := pascal
 	plural := pluralizeSimple(pascal)
 	slug := toKebabCase(plural)
+	explicitTable := table != ""
 	if table == "" {
 		table = toSnakeCase(plural)
 	}
 	pkg := filepath.Base(dir)
 
 	var content string
-	if fromDB {
+	switch {
+	case fromModel:
+		parsed, err := introspectGoModelDir(modelDir, singular)
+		if err != nil {
+			return err
+		}
+		importPath := resolveModelImportPath(modelDir)
+		modelExpr := parsed.Name
+		if importPath != "" && parsed.PkgName != sanitizePackageName(pkg) {
+			modelExpr = parsed.PkgName + "." + parsed.Name
+		} else {
+			importPath = ""
+		}
+		content = renderResourceFromSchema(pkg, parsed.Name, pluralizeSimple(parsed.Name), toKebabCase(pluralizeSimple(parsed.Name)), parsed.TableName, importPath, modelExpr, parsed.Columns, parsed.FKs)
+
+	case fromDB:
 		resolvedDSN := resolveDSN(dsn)
 		if resolvedDSN == "" {
-			return fmt.Errorf("no PostgreSQL DSN found: pass --dsn, set DATABASE_URL, or add DATABASE_URL to .env")
+			return fmt.Errorf("no database DSN found: pass --dsn, set DATABASE_URL, or configure DATABASE_URL / DB_CONNECTION in .env")
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 
-		cols, fks, err := introspectPostgresTable(ctx, resolvedDSN, table)
+		cols, fks, err := introspectDatabaseTable(ctx, resolvedDSN, table)
 		if err != nil {
 			return err
 		}
-		content = renderResourceFromDBSchema(pkg, singular, plural, slug, table, cols, fks)
-	} else {
-		content = fmt.Sprintf(`package %s
+		var importPath, modelExpr string
+		if parsed, mErr := introspectGoModelDir(modelDir, singular); mErr == nil && parsed.TableName == table {
+			if ip := resolveModelImportPath(modelDir); ip != "" && parsed.PkgName != sanitizePackageName(pkg) {
+				importPath = ip
+				modelExpr = parsed.PkgName + "." + parsed.Name
+			}
+		}
+		content = renderResourceFromSchema(pkg, singular, plural, slug, table, importPath, modelExpr, cols, fks)
+
+	default:
+		// Auto-detect matching Go model in models/ when --table was not explicitly overridden.
+		if !explicitTable {
+			if parsed, err := introspectGoModelDir(modelDir, singular); err == nil {
+				if importPath := resolveModelImportPath(modelDir); importPath != "" && parsed.PkgName != sanitizePackageName(pkg) {
+					content = renderResourceFromSchema(pkg, parsed.Name, pluralizeSimple(parsed.Name), toKebabCase(pluralizeSimple(parsed.Name)), parsed.TableName, importPath, parsed.PkgName+"."+parsed.Name, parsed.Columns, parsed.FKs)
+				}
+			}
+		}
+		if content == "" {
+			content = fmt.Sprintf(`package %s
 
 import (
 	"context"
@@ -150,7 +186,7 @@ import (
 func %sResource() *asaka.Resource {
 	return &asaka.Resource{
 		Slug:          %q,
-		Table:         %q,
+		Table:         %q, // Tip: replace Table with Model: asaka.Model[models.%s]() when a Go model exists
 		Label:         %q,
 		SingularLabel: %q,
 		Icon:          "file-text",
@@ -180,7 +216,8 @@ func %sResource() *asaka.Resource {
 		},
 	}
 }
-`, pkg, plural, slug, table, plural, singular, singular, singular, plural)
+`, pkg, plural, slug, table, singular, plural, singular, singular, singular, plural)
+		}
 	}
 
 	outPath := filepath.Join(dir, toSnakeCase(plural)+"_resource.go")
@@ -376,7 +413,7 @@ func %s%sRelation() asaka.RelationTab {
 	return asaka.RelationTab{
 		Slug:       %q,
 		Label:      %q,
-		Type:       "has_many",
+		Type:       asaka.RelationHasMany,
 		Table:      %q,
 		ForeignKey: %q,
 		CanCreate:  true,

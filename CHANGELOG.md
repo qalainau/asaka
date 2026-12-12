@@ -2,6 +2,19 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.45.0] - 2026-12-13
+
+### Added
+- **Embedded application-developer Agent Skill (`asaka.ConsumerSkill()` / `asaka skill` / `laravel asaka:skill`):** Ships a slim, version-matched `.agents/skills/asaka/SKILL.md` inside the Go module and writes it automatically during `asaka install`.
+- **Go model AST & 3-DB resource generators (`make:resource --from-model` & `--from-db`):** `asaka make:resource <Name> --from-model` (auto-detected when `models/` contains `<Name>`) parses Go structs in `models/` (respecting `db:",default"`, `db:"-"`, pointers, `date.Date`, `db.JSON[...]`, `TableName()`, `SoftDeletes`, and sibling `*_id` foreign keys) and emits `Model: asaka.Model[models.<Name>]()`. `--from-db` now introspects MySQL and SQLite in addition to PostgreSQL, binding `Model[T]()` automatically when a matching Go model exists.
+- **Typed constants & startup / model column validation:** Exported constants for condition operators (`OpEq`, `OpNotEq`, `OpIn`, `OpNotIn`, `OpGt`, `OpLt`, `OpGte`, `OpLte`, `OpTruthy`, `OpFalsy`), page modes (`PageModeModal`, `PageModePage`, `PageModeSlideOver`), table layouts (`TableLayoutTable`, `TableLayoutGrid`, `TableLayoutSplit`), relation types (`RelationHasMany`, `RelationHasOne`, `RelationBelongsToMany`), and callout tones. `asaka.Package` rejects unknown condition operators (such as `"="` instead of `"=="`) and invalid enum values at startup. Added `Panel.ValidateModels()` (zero-DB model column check with edit-distance typo suggestions) and `Panel.WithStrictModelColumns(true)`.
+- **3-DB `asaka:doctor` & `--json` output:** `Panel.Doctor(ctx)` and `asaka:doctor` now validate live schemas on **PostgreSQL**, **MySQL**, and **SQLite** (alongside `ValidateModels()`), with structured JSON output via `asaka:doctor --json`.
+- **One-line `asakatest.VerifyApp` helper:** `asakatest.VerifyApp(t, admin.Panel, client, ...)` verifies a panel against a standard Laravel for Go `tests.New(t)` client in a single call — temporarily enabling the contract manifest (even after `tests.New(t)` mounted the app), running `panel.Doctor(ctx)` (`WithoutDoctor()` to skip), isolating `ContractSavedViewsBrowser()` / `ContractSavedViews(nil)` in `client.NewBrowser()`, and cleaning up `*_contract.*` test uploads.
+
+### Changed
+- **`asaka install` now defaults to `WithBundledUI()` (zero copied UI files):** In a fresh project without `resources/js/pages/Admin/Dashboard.tsx`, `asaka install` copies no React/TypeScript files, installs `.agents/skills/asaka/SKILL.md`, and scaffolds `admin/panel.go` (`WithBundledUI()`) plus `tests/feature/admin_contract_test.go` when `go.mod` is present. Pass `asaka install --publish-ui` to copy Asaka's 20 Core React/TypeScript files into `resources/js/`; existing apps that already copied `Dashboard.tsx` continue updating their published UI stubs on `asaka install --force`.
+- Updated MCP server version to `0.45.0`.
+
 ## [v0.44.0] - 2026-12-13
 
 ### Added

@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"fmt"
 	"go/format"
 	"os"
@@ -10,6 +11,9 @@ import (
 	"unicode"
 
 	"github.com/jackc/pgx/v5"
+	"go.laravel.com/db"
+	"go.laravel.com/db/mysql"
+	"go.laravel.com/db/sqlite"
 )
 
 type dbColumnInfo struct {
@@ -28,12 +32,39 @@ type dbForeignKey struct {
 
 func resolveDSN(flagDSN string) string {
 	if v := strings.TrimSpace(flagDSN); v != "" {
-		return v
+		return normalizeDSN(v)
 	}
 	if v := strings.TrimSpace(os.Getenv("DATABASE_URL")); v != "" {
-		return v
+		return normalizeDSN(v)
 	}
-	return readEnvKey(".env", "DATABASE_URL")
+	if v := readEnvKey(".env", "DATABASE_URL"); v != "" {
+		return normalizeDSN(v)
+	}
+	conn := strings.ToLower(readEnvKey(".env", "DB_CONNECTION"))
+	if conn == "sqlite" {
+		dbPath := readEnvKey(".env", "DB_DATABASE")
+		if dbPath == "" {
+			dbPath = "storage/database.sqlite"
+		}
+		return "sqlite:" + dbPath
+	}
+	return ""
+}
+
+func normalizeDSN(dsn string) string {
+	lower := strings.ToLower(dsn)
+	for _, prefix := range []string{"postgres://", "postgresql://", "mysql://", "mariadb://", "sqlite:"} {
+		if strings.HasPrefix(lower, prefix) {
+			return dsn
+		}
+	}
+	if strings.HasPrefix(lower, "file:") {
+		return "sqlite:" + strings.TrimPrefix(dsn, "file:")
+	}
+	if strings.HasSuffix(lower, ".sqlite") || strings.HasSuffix(lower, ".sqlite3") || strings.HasSuffix(lower, ".db") {
+		return "sqlite:" + dsn
+	}
+	return dsn
 }
 
 func readEnvKey(path, key string) string {
@@ -67,6 +98,154 @@ func readEnvKey(path, key string) string {
 		return strings.TrimSpace(val)
 	}
 	return ""
+}
+
+func introspectDatabaseTable(ctx context.Context, dsn, table string) ([]dbColumnInfo, map[string]dbForeignKey, error) {
+	lower := strings.ToLower(strings.TrimSpace(dsn))
+	switch {
+	case strings.HasPrefix(lower, "sqlite:"):
+		return introspectSQLiteTable(ctx, dsn, table)
+	case strings.HasPrefix(lower, "mysql://"), strings.HasPrefix(lower, "mariadb://"):
+		return introspectMySQLTable(ctx, dsn, table)
+	default:
+		return introspectPostgresTable(ctx, dsn, table)
+	}
+}
+
+func introspectSQLiteTable(ctx context.Context, dsn, table string) ([]dbColumnInfo, map[string]dbForeignKey, error) {
+	sqlDB, _, err := sqlite.Driver.Open(db.Config{URL: dsn})
+	if err != nil {
+		return nil, nil, fmt.Errorf("connect to SQLite: %w", err)
+	}
+	defer sqlDB.Close()
+
+	cols, err := readSQLiteColumns(ctx, sqlDB, table)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(cols) == 0 {
+		return nil, nil, fmt.Errorf("table %q not found in SQLite database", table)
+	}
+
+	qTable := `"` + strings.ReplaceAll(table, `"`, `""`) + `"`
+	fkRows, err := sqlDB.QueryContext(ctx, "PRAGMA foreign_key_list("+qTable+")")
+	if err != nil {
+		return cols, nil, nil
+	}
+	defer fkRows.Close()
+
+	fks := map[string]dbForeignKey{}
+	for fkRows.Next() {
+		var id, seq int
+		var refTable, fromCol, toCol, onUpdate, onDelete, match string
+		if err := fkRows.Scan(&id, &seq, &refTable, &fromCol, &toCol, &onUpdate, &onDelete, &match); err != nil {
+			continue
+		}
+		refCols, _ := readSQLiteColumns(ctx, sqlDB, refTable)
+		fks[fromCol] = dbForeignKey{
+			Column:      fromCol,
+			RefTable:    refTable,
+			RefColumn:   toCol,
+			RefLabelCol: pickLabelFromCols(refCols),
+		}
+	}
+	return cols, fks, nil
+}
+
+func readSQLiteColumns(ctx context.Context, sqlDB *sql.DB, table string) ([]dbColumnInfo, error) {
+	qTable := `"` + strings.ReplaceAll(table, `"`, `""`) + `"`
+	rows, err := sqlDB.QueryContext(ctx, "PRAGMA table_info("+qTable+")")
+	if err != nil {
+		return nil, fmt.Errorf("query SQLite columns for %q: %w", table, err)
+	}
+	defer rows.Close()
+
+	var cols []dbColumnInfo
+	for rows.Next() {
+		var cid, notNull, pk int
+		var name, dataType string
+		var dflt *string
+		if err := rows.Scan(&cid, &name, &dataType, &notNull, &dflt, &pk); err != nil {
+			return nil, fmt.Errorf("scan SQLite column metadata: %w", err)
+		}
+		cols = append(cols, dbColumnInfo{
+			Name:       name,
+			DataType:   dataType,
+			Nullable:   notNull == 0 && pk == 0,
+			HasDefault: (dflt != nil && strings.TrimSpace(*dflt) != "") || pk > 0,
+		})
+	}
+	return cols, rows.Err()
+}
+
+func introspectMySQLTable(ctx context.Context, dsn, table string) ([]dbColumnInfo, map[string]dbForeignKey, error) {
+	sqlDB, _, err := mysql.Driver.Open(db.Config{URL: dsn})
+	if err != nil {
+		return nil, nil, fmt.Errorf("connect to MySQL: %w", err)
+	}
+	defer sqlDB.Close()
+
+	cols, err := readMySQLColumns(ctx, sqlDB, table)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(cols) == 0 {
+		return nil, nil, fmt.Errorf("table %q not found in current MySQL schema", table)
+	}
+
+	fkRows, err := sqlDB.QueryContext(ctx, `
+		SELECT column_name, referenced_table_name, referenced_column_name
+		FROM information_schema.key_column_usage
+		WHERE table_schema = DATABASE()
+		  AND table_name = ?
+		  AND referenced_table_name IS NOT NULL
+	`, table)
+	if err != nil {
+		return cols, nil, nil
+	}
+	defer fkRows.Close()
+
+	fks := map[string]dbForeignKey{}
+	for fkRows.Next() {
+		var fk dbForeignKey
+		if err := fkRows.Scan(&fk.Column, &fk.RefTable, &fk.RefColumn); err != nil {
+			continue
+		}
+		refCols, _ := readMySQLColumns(ctx, sqlDB, fk.RefTable)
+		fk.RefLabelCol = pickLabelFromCols(refCols)
+		fks[fk.Column] = fk
+	}
+	return cols, fks, nil
+}
+
+func readMySQLColumns(ctx context.Context, sqlDB *sql.DB, table string) ([]dbColumnInfo, error) {
+	rows, err := sqlDB.QueryContext(ctx, `
+		SELECT column_name, column_type, is_nullable, column_default, extra
+		FROM information_schema.columns
+		WHERE table_schema = DATABASE()
+		  AND table_name = ?
+		ORDER BY ordinal_position
+	`, table)
+	if err != nil {
+		return nil, fmt.Errorf("query MySQL columns for %q: %w", table, err)
+	}
+	defer rows.Close()
+
+	var cols []dbColumnInfo
+	for rows.Next() {
+		var name, colType, isNullable, extra string
+		var dflt *string
+		if err := rows.Scan(&name, &colType, &isNullable, &dflt, &extra); err != nil {
+			return nil, fmt.Errorf("scan MySQL column metadata: %w", err)
+		}
+		cols = append(cols, dbColumnInfo{
+			Name:       name,
+			DataType:   colType,
+			Nullable:   strings.EqualFold(isNullable, "YES"),
+			HasDefault: (dflt != nil && strings.TrimSpace(*dflt) != "") || strings.Contains(strings.ToLower(extra), "auto_increment"),
+		})
+	}
+	return cols, rows.Err()
 }
 
 func introspectPostgresTable(ctx context.Context, dsn, table string) ([]dbColumnInfo, map[string]dbForeignKey, error) {
@@ -250,9 +429,22 @@ func containsAny(s string, subs ...string) bool {
 	return false
 }
 
-func isNumericPGType(lowerType string) bool {
-	switch lowerType {
-	case "integer", "bigint", "smallint", "numeric", "decimal", "real", "double precision":
+func isBooleanDBType(lowerType string) bool {
+	return lowerType == "boolean" || lowerType == "bool" || lowerType == "tinyint(1)"
+}
+
+func isNumericDBType(lowerType string) bool {
+	if isBooleanDBType(lowerType) {
+		return false
+	}
+	base := lowerType
+	if idx := strings.IndexByte(base, '('); idx > 0 {
+		base = strings.TrimSpace(base[:idx])
+	}
+	base = strings.TrimSpace(strings.TrimSuffix(base, "unsigned"))
+	switch base {
+	case "integer", "int", "bigint", "smallint", "tinyint", "mediumint",
+		"numeric", "decimal", "real", "float", "double", "double precision":
 		return true
 	default:
 		return false
@@ -260,6 +452,10 @@ func isNumericPGType(lowerType string) bool {
 }
 
 func renderResourceFromDBSchema(pkg, singular, plural, slug, table string, cols []dbColumnInfo, fks map[string]dbForeignKey) string {
+	return renderResourceFromSchema(pkg, singular, plural, slug, table, "", "", cols, fks)
+}
+
+func renderResourceFromSchema(pkg, singular, plural, slug, table, modelImportPath, modelExpr string, cols []dbColumnInfo, fks map[string]dbForeignKey) string {
 	pkg = sanitizePackageName(pkg)
 
 	var (
@@ -310,7 +506,7 @@ func renderResourceFromDBSchema(pkg, singular, plural, slug, table string, cols 
 		label := humanizeColumn(col.Name)
 
 		switch {
-		case lowerType == "boolean":
+		case isBooleanDBType(lowerType):
 			colExprs = append(colExprs, fmt.Sprintf(`asaka.BooleanColumn(%q, %q).MakeSortable()`, col.Name, label))
 			fieldExprs = append(fieldExprs, fmt.Sprintf(`asaka.ToggleInput(%q, %q)%s.Node()`, col.Name, label, req))
 			filterExprs = append(filterExprs, fmt.Sprintf(`asaka.TernaryFilter(%q, %q, "Yes", "No")`, col.Name, label))
@@ -324,13 +520,13 @@ func renderResourceFromDBSchema(pkg, singular, plural, slug, table string, cols 
 			infoExprs = append(infoExprs, fmt.Sprintf(`asaka.DateEntry(%q, %q).Node()`, col.Name, label))
 			constraints = append(constraints, fmt.Sprintf(`asaka.DateConstraint(%q, %q)`, col.Name, label))
 
-		case strings.HasPrefix(lowerType, "timestamp"):
+		case strings.HasPrefix(lowerType, "timestamp") || strings.HasPrefix(lowerType, "datetime"):
 			colExprs = append(colExprs, fmt.Sprintf(`asaka.DateColumn(%q, %q).MakeSortable()`, col.Name, label))
 			fieldExprs = append(fieldExprs, fmt.Sprintf(`asaka.DateTimeInput(%q, %q)%s.Node()`, col.Name, label, req))
 			infoExprs = append(infoExprs, fmt.Sprintf(`asaka.DateEntry(%q, %q).Node()`, col.Name, label))
 			constraints = append(constraints, fmt.Sprintf(`asaka.DateConstraint(%q, %q)`, col.Name, label))
 
-		case isNumericPGType(lowerType):
+		case isNumericDBType(lowerType):
 			if containsAny(lowerName, "amount", "price", "cost", "sales", "total") {
 				colExprs = append(colExprs, fmt.Sprintf(`asaka.MoneyColumn(%q, %q).MakeSortable().SummarizeSum()`, col.Name, label))
 				filterExprs = append(filterExprs, fmt.Sprintf(`asaka.NumberRangeFilter(%q, %q)`, col.Name, label))
@@ -345,6 +541,9 @@ func renderResourceFromDBSchema(pkg, singular, plural, slug, table string, cols 
 		case lowerType == "json" || lowerType == "jsonb":
 			fieldExprs = append(fieldExprs, fmt.Sprintf(`asaka.CodeEditorInput(%q, %q)%s.Node()`, col.Name, label, req))
 			infoExprs = append(infoExprs, fmt.Sprintf(`asaka.CodeEntry(%q, %q).Node()`, col.Name, label))
+
+		case lowerName == "password":
+			fieldExprs = append(fieldExprs, fmt.Sprintf(`asaka.PasswordInput(%q, %q)%s.Node()`, col.Name, label, req))
 
 		case strings.Contains(lowerName, "email"):
 			colExprs = append(colExprs, fmt.Sprintf(`asaka.TextColumn(%q, %q).MakeSortable().MakeSearchable()`, col.Name, label))
@@ -377,11 +576,22 @@ func renderResourceFromDBSchema(pkg, singular, plural, slug, table string, cols 
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "package %s\n\n", pkg)
-	b.WriteString("import \"github.com/qalainau/asaka/asaka\"\n\n")
+	if modelImportPath != "" && modelImportPath != pkg {
+		b.WriteString("import (\n")
+		b.WriteString("\t\"github.com/qalainau/asaka/asaka\"\n")
+		fmt.Fprintf(&b, "\t%q\n", modelImportPath)
+		b.WriteString(")\n\n")
+	} else {
+		b.WriteString("import \"github.com/qalainau/asaka/asaka\"\n\n")
+	}
 	fmt.Fprintf(&b, "func %sResource() *asaka.Resource {\n", plural)
 	b.WriteString("\treturn &asaka.Resource{\n")
 	fmt.Fprintf(&b, "\t\tSlug: %q,\n", slug)
-	fmt.Fprintf(&b, "\t\tTable: %q,\n", table)
+	if modelExpr != "" {
+		fmt.Fprintf(&b, "\t\tModel: asaka.Model[%s](),\n", modelExpr)
+	} else {
+		fmt.Fprintf(&b, "\t\tTable: %q,\n", table)
+	}
 	fmt.Fprintf(&b, "\t\tLabel: %q,\n", plural)
 	fmt.Fprintf(&b, "\t\tSingularLabel: %q,\n", singular)
 	b.WriteString("\t\tIcon: \"file-text\",\n")

@@ -457,3 +457,24 @@ func TestRealDBSavedViews(t *testing.T) {
 func TestRealDBRecordHistory(t *testing.T) {
 	rhRoundTrip(t)
 }
+
+func TestRealDBDoctor(t *testing.T) {
+	var panel *asaka.Panel
+	e := realDBSetup(t, func(p *asaka.Panel) { panel = p })
+	issues, err := panel.Doctor(e.ctx)
+	if err != nil {
+		t.Fatalf("Doctor failed on %s: %v", e.dialect(), err)
+	}
+	if len(issues) != 0 {
+		t.Fatalf("expected 0 Doctor issues on %s, got:\n%s", e.dialect(), asaka.FormatDoctorReportForDialect(issues, e.dialect()))
+	}
+
+	panel.Resources[0].Columns = append(panel.Resources[0].Columns, asaka.TextColumn("nonexistent_col", "Missing"))
+	issues, err = panel.Doctor(e.ctx)
+	if err != nil {
+		t.Fatalf("Doctor with missing column failed on %s: %v", e.dialect(), err)
+	}
+	if len(issues) != 1 || !strings.Contains(issues[0].Location, "nonexistent_col") {
+		t.Fatalf("expected missing column issue on %s, got: %+v", e.dialect(), issues)
+	}
+}
