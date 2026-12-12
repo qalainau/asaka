@@ -337,10 +337,12 @@ func (p *Panel) sampleRecordID(r *web.Request, res *Resource) (string, bool) {
 	query := fmt.Sprintf(`SELECT base."id" FROM %s AS base WHERE %s ORDER BY base."id" LIMIT 1`, quoteIdent(table), strings.Join(where, " AND "))
 	query, args = p.Dialect.RewriteSQLWithArgs(query, args...)
 
-	var raw any
-	if err := conn.Pool().QueryRowContext(qctx, query, args...).Scan(&raw); err != nil || raw == nil {
+	// The request's connection, not the pool: inside a transaction (a test that rolls back) the pool would not see the rows.
+	rows, err := queryRowsAsMaps(qctx, conn, query, args...)
+	if err != nil || len(rows) == 0 || rows[0]["id"] == nil {
 		return "", false
 	}
+	raw := rows[0]["id"]
 	if b, ok := raw.([]byte); ok {
 		raw = string(b)
 	}

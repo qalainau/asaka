@@ -206,7 +206,7 @@ func (m *mcpRequest) server() *mcp.Server {
 	if name == "" {
 		name = m.p.Title
 	}
-	server := mcp.NewServer(&mcp.Implementation{Name: name, Version: "0.41.0"}, &mcp.ServerOptions{Instructions: cfg.Instructions})
+	server := mcp.NewServer(&mcp.Implementation{Name: name, Version: "0.42.0"}, &mcp.ServerOptions{Instructions: cfg.Instructions})
 	var discovery struct {
 		Resources []struct {
 			Name   string `json:"name"`

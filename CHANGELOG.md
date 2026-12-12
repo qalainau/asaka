@@ -2,6 +2,18 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.42.0] - 2026-12-12
+
+### Added
+- `asakatest.CheckContract` now sends its invalid requests (required left empty, `RequiredWhen` on and off, a hidden required field, a number outside min/max) to edit forms and to custom pages with a form, not only to create forms. Every request is built to be refused, so nothing is saved.
+- It checks the view page and the record history (`{prefix}/{slug}/{id}/history`) for fields hidden from the role, as it already did for create and edit pages.
+- `asakatest.ContractWrites()` (opt-in, because it saves): on each edit form it saves the record's own values with every read-only field (`EditableFor`, `NotEditable`) changed, then reads the record again and fails if a read-only value changed. A save the app refuses for another reason is logged as a coverage gap.
+- MCP implementation version now reports `0.42.0`.
+
+### Fixed
+- The contract manifest looked for each resource's sample record through the connection pool, so inside a transaction (a test that rolls back) it found none and left out the edit and view routes. It now uses the request's connection.
+- `CheckContract` sent "required left empty" by leaving the key out. The server fills a missing key with the field's default, so a required select with a default looked unenforced. The value is now sent empty.
+
 ## [v0.41.0] - 2026-12-12
 
 The Loupe CLI is no longer developed, so the manifest Asaka served for it is now Asaka's own form contract, checked with `go test` and Playwright.

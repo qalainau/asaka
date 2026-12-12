@@ -1129,9 +1129,14 @@ h.CheckContract(asakatest.ContractAs("clerk", func(r *http.Request) {
 }))
 ```
 
-The Go check reports definition errors (`unknown_condition_op`, `condition_unavailable`, `duplicate_wizard_key`, `duplicate_tabs_key`) and failed `field_validation` cases. It sends invalid create requests to check required fields, conditional required fields, hidden required fields and numeric bounds. A denied create route must refuse both GET and POST with 403. Inertia page props are checked for hidden names in the form definition and record/state. Hidden fields are omitted by name from the manifest; fields the role cannot edit have `not_editable: true` and `editable: false`.
+What `CheckContract` checks, for the role it runs as:
 
-The checks never submit a valid form. An optional-field probe needs an independent required field to keep the request invalid; if there is none, the Go check logs a coverage gap and does not send that probe. It does not POST edit forms or custom pages, or test confirmed actions and their side effects. Hooks, relation options and record loading may still need your application's database.
+- **Definitions**: an unknown condition operator, a condition on a field that is not in the form, duplicate wizard or tab keys, and declared rules the validator does not enforce are failures.
+- **The server refuses what the screen refuses**: on create forms, edit forms and custom pages with a form it sends requests with a required field left empty, with `RequiredWhen` on and off, with a hidden required field, and with a number outside its min/max, and reads the validation errors. Every request is built to be refused, so nothing is saved. A create page the role may not use must answer `403` to both GET and POST.
+- **Nothing hidden leaks**: a field hidden from the role must not be in the props of the create, edit and view pages (form or infolist schema, record, state) or in the record history (`{prefix}/{slug}/{id}/history`).
+- **Read-only fields stay as they are** (opt-in with `asakatest.ContractWrites()`, because it saves): on each edit form it saves the record's own values with every read-only field changed, reads the record again, and fails if a read-only value changed. If the app refuses that save for another reason, the check logs a coverage gap.
+
+Without `ContractWrites()` the check saves nothing. Edit, view and history checks need a record the role can read, so seed one in the test. When a probe cannot be kept invalid (no other required field to leave empty), it is logged as a coverage gap and not sent. Not covered: submitting new valid records, confirmed actions and their side effects, and, in the browser scenarios, the fields listed under `asaka_form.unsupported`.
 
 With `FormScenarios: true` the manifest also lists generated `form_scenario` routes, each a path and a list of steps for a browser. Scenarios flip conditions, check required and disabled states, check that typed values survive hiding and reopening, walk wizards, cancel action dialogs, and open tabs to check the fields visible to that role. They never submit. Asaka does not ship a browser runner: copy the step runner below into a Playwright spec (import `expect`, `test` and `type Page` from `@playwright/test`):
 

@@ -160,3 +160,180 @@ func TestCheckContractDeniedCreateAndExplicitConfig(t *testing.T) {
 		t.Fatal(report.errors)
 	}
 }
+
+// Fixtures exercise edit/view/history without record loading or a database.
+func TestCheckContractRecordFixtures(t *testing.T) {
+	for _, kind := range []string{"resource_edit", "page", "resource_view", "history", "readonly"} {
+		for _, broken := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/broken=%v", kind, broken), func(t *testing.T) {
+				p := contractPanel()
+				report := &contractReport{}
+				readonly := "old"
+				writes, probes, histories := 0, 0, 0
+				fields := []any{
+					map[string]any{"name": "title", "type": "text", "required": true},
+					map[string]any{"name": "guard", "type": "text", "required": true},
+					map[string]any{"name": "locked", "type": "text", "not_editable": true},
+					map[string]any{"name": "status", "type": "select", "selector": "select", "options": []string{"yes", "no"}},
+					map[string]any{"name": "detail", "type": "text", "required_when": map[string]any{"field": "status", "op": "==", "value": "yes"}},
+					map[string]any{"name": "conditional", "type": "text", "required": true, "visible_when": []any{map[string]any{"field": "status", "op": "==", "value": "yes"}}},
+					map[string]any{"name": "amount", "type": "number", "min": 2, "max": 10},
+				}
+				p.Resources[0].FormSchema = append(p.Resources[0].FormSchema, asaka.TextInput("locked", "Locked").Node())
+				p.RegisterPages(&asaka.Page{Slug: "settings", FormSchema: p.Resources[0].FormSchema})
+				serve := func(req *http.Request) *httptest.ResponseRecorder {
+					rec := httptest.NewRecorder()
+					respond := func(code int, body any) *httptest.ResponseRecorder {
+						rec.WriteHeader(code)
+						_ = json.NewEncoder(rec).Encode(body)
+						return rec
+					}
+					if strings.HasSuffix(req.URL.Path, "manifest.json") {
+						route := map[string]any{"name": "forms-edit", "kind": "resource_edit", "resource": "forms", "path": "/admin/forms/1/edit", "asaka_form": map[string]any{"fields": fields}}
+						if kind == "page" {
+							route["name"], route["kind"], route["path"] = "page-settings", "page", "/admin/pages/settings"
+						}
+						routes := []any{route}
+						if kind == "resource_view" || kind == "history" {
+							routes = append(routes, map[string]any{"name": "forms-view", "kind": "resource_view", "resource": "forms", "path": "/admin/forms/1"})
+						}
+						return respond(200, map[string]any{"version": "1", "routes": routes})
+					}
+					if strings.HasSuffix(req.URL.Path, "/history") {
+						histories++
+						column := "title"
+						if broken && kind == "history" {
+							column = "secret"
+						}
+						return respond(200, map[string]any{"data": []any{map[string]any{"changes": []any{map[string]any{"column": column, "old": "secret", "new": "example"}}}}, "has_more": false})
+					}
+					if req.Method != "GET" {
+						expectedMethod, expectedPath := "PUT", "/admin/forms/1"
+						if kind == "page" {
+							expectedMethod, expectedPath = "POST", "/admin/pages/settings"
+						}
+						if req.Method != expectedMethod || req.URL.Path != expectedPath {
+							t.Fatalf("unexpected submission %s %s", req.Method, req.URL.Path)
+						}
+						var payload map[string]any
+						_ = json.NewDecoder(req.Body).Decode(&payload)
+						if payload["locked"] != nil {
+							writes++
+							if broken {
+								readonly = fmt.Sprint(payload["locked"])
+							}
+							rec.Header().Set("Location", "/admin/forms")
+							return respond(302, nil)
+						}
+						probes++
+						errors := map[string]any{"guard": "required"}
+						if payload["status"] == "yes" {
+							errors["detail"], errors["conditional"] = "required", "required"
+						}
+						if n, ok := payload["amount"].(float64); ok && (n < 2 || n > 10) {
+							errors["amount"] = "bounds"
+						}
+						if !broken || kind != "resource_edit" && kind != "page" {
+							errors["title"] = "required"
+						}
+						return respond(422, map[string]any{"errors": errors})
+					}
+					record := map[string]any{"id": 1, "title": "Example", "guard": "Example", "locked": readonly}
+					schemaFields := []any{}
+					for _, raw := range fields {
+						field := raw.(map[string]any)
+						schemaFields = append(schemaFields, map[string]any{"name": field["name"], "type": field["type"]})
+					}
+					resource := map[string]any{"fields": schemaFields, "form_schema": []any{}, "infolist_schema": []any{}}
+					if broken && kind == "resource_view" && req.URL.Path == "/admin/forms/1" {
+						resource["infolist_schema"] = []any{map[string]any{"kind": "section", "children": []any{map[string]any{"kind": "entry", "entry": map[string]any{"name": "secret"}}}}}
+					}
+					return respond(200, map[string]any{"props": map[string]any{"resource": resource, "record": record, "state": map[string]any{}, "page": map[string]any{"form_schema": []any{}}}})
+				}
+				options := []asakatest.ContractOption{asakatest.ContractAs("clerk", nil)}
+				if kind == "readonly" {
+					options = append(options, asakatest.ContractWrites())
+				}
+				if broken {
+					asakatest.CheckContract(report, p, serve, options...)
+				} else {
+					asakatest.CheckContract(t, p, serve, options...)
+				}
+				if broken && len(report.errors) == 0 {
+					t.Fatalf("broken %s passed; logs=%v", kind, report.logs)
+				}
+				if !broken && len(report.errors) > 0 {
+					t.Fatal(report.errors)
+				}
+				if probes != 7 {
+					t.Fatalf("expected required x2, required_when x2, hidden required and bounds x2; probes=%d", probes)
+				}
+				if kind == "readonly" && writes != 1 {
+					t.Fatalf("writes=%d", writes)
+				}
+				if kind != "readonly" && writes != 0 {
+					t.Fatalf("unopted write: %d", writes)
+				}
+				if (kind == "history" || kind == "resource_view") && histories == 0 {
+					t.Fatal("history not checked")
+				}
+			})
+		}
+	}
+}
+
+func TestCheckContractCoverageGaps(t *testing.T) {
+	for _, scenario := range []string{"refused_save", "no_view_contract", "history_404"} {
+		t.Run(scenario, func(t *testing.T) {
+			report := &contractReport{}
+			writes := 0
+			serve := func(req *http.Request) *httptest.ResponseRecorder {
+				rec := httptest.NewRecorder()
+				respond := func(code int, body any) *httptest.ResponseRecorder {
+					rec.WriteHeader(code)
+					_ = json.NewEncoder(rec).Encode(body)
+					return rec
+				}
+				if strings.HasSuffix(req.URL.Path, "manifest.json") {
+					routes := []any{map[string]any{"name": "forms-view", "kind": "resource_view", "resource": "forms", "path": "/admin/forms/1"}}
+					if scenario != "no_view_contract" {
+						routes = append(routes, map[string]any{"name": "forms-edit", "kind": "resource_edit", "resource": "forms", "path": "/admin/forms/1/edit", "asaka_form": map[string]any{"fields": []any{map[string]any{"name": "title", "not_editable": true}}}})
+					}
+					return respond(200, map[string]any{"version": "1", "routes": routes})
+				}
+				if strings.HasSuffix(req.URL.Path, "/history") {
+					return respond(404, nil)
+				}
+				if req.Method == "PUT" {
+					writes++
+					return respond(422, map[string]any{"errors": map[string]string{"_form": "existing data refused"}})
+				}
+				return respond(200, map[string]any{"props": map[string]any{"record": map[string]any{"id": 1, "title": "old"}}})
+			}
+			options := []asakatest.ContractOption{}
+			if scenario == "refused_save" {
+				options = append(options, asakatest.ContractWrites())
+			}
+			asakatest.CheckContract(report, contractPanel(), serve, options...)
+			if len(report.errors) != 0 {
+				t.Fatal(report.errors)
+			}
+			want := "returned 404"
+			if scenario == "refused_save" {
+				want = "existing data refused"
+				if writes != 1 {
+					t.Fatalf("writes=%d", writes)
+				}
+			}
+			if scenario == "no_view_contract" {
+				want = "no create or edit contract"
+			}
+			if scenario != "refused_save" && writes != 0 {
+				t.Fatalf("unopted writes=%d", writes)
+			}
+			if !strings.Contains(strings.Join(report.logs, "\n"), want) {
+				t.Fatalf("want gap %s; logs=%v", want, report.logs)
+			}
+		})
+	}
+}
