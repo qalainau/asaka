@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-func TestPanelWithLoupe_ManifestAndProductionGuard(t *testing.T) {
-	newPanel := func(cfg *LoupeConfig) *Panel {
+func TestPanelWithContract_ManifestAndProductionGuard(t *testing.T) {
+	newPanel := func(cfg *ContractConfig) *Panel {
 		p := New("Admin", "/admin").
 			WithoutAuth().
 			WithRTL(true).
@@ -26,7 +26,7 @@ func TestPanelWithLoupe_ManifestAndProductionGuard(t *testing.T) {
 			}).
 			RegisterPages(&Page{Slug: "reports", Title: "Reports"})
 		if cfg != nil {
-			p.WithLoupe(*cfg)
+			p.WithContract(*cfg)
 		}
 		return p
 	}
@@ -35,18 +35,18 @@ func TestPanelWithLoupe_ManifestAndProductionGuard(t *testing.T) {
 	{
 		h := mountTestKernel(t, newPanel(nil))
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/_loupe/manifest.json", nil))
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/_contract/manifest.json", nil))
 		if rec.Code != http.StatusNotFound {
-			t.Fatalf("expected 404 when Loupe disabled, got %d", rec.Code)
+			t.Fatalf("expected 404 when Contract disabled, got %d", rec.Code)
 		}
 	}
 
 	// 2. Refused automatically when APP_ENV=production unless AllowInProduction is true
 	{
 		t.Setenv("APP_ENV", "production")
-		h := mountTestKernel(t, newPanel(&LoupeConfig{Enabled: true}))
+		h := mountTestKernel(t, newPanel(&ContractConfig{Enabled: true}))
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/_loupe/manifest.json", nil))
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/_contract/manifest.json", nil))
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("expected 404 in production without AllowInProduction, got %d", rec.Code)
 		}
@@ -55,20 +55,20 @@ func TestPanelWithLoupe_ManifestAndProductionGuard(t *testing.T) {
 	// 3. Enabled in local/testing -> returns full Asaka manifest
 	{
 		t.Setenv("APP_ENV", "testing")
-		h := mountTestKernel(t, newPanel(&LoupeConfig{
+		h := mountTestKernel(t, newPanel(&ContractConfig{
 			Enabled:             true,
 			IncludeInteractions: true,
-			Personas: []LoupePersona{
+			Personas: []ContractPersona{
 				{Name: "admin", Headers: map[string]string{"X-Test-Role": "admin"}},
 			},
 		}))
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/_loupe/manifest.json", nil))
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/_contract/manifest.json", nil))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("expected 200 for manifest, got %d: %s", rec.Code, rec.Body.String())
 		}
 
-		var got loupeManifest
+		var got contractManifest
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatalf("unmarshal manifest: %v", err)
 		}

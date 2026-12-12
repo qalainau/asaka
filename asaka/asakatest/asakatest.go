@@ -2,6 +2,7 @@ package asakatest
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,9 @@ import (
 	"time"
 
 	"github.com/qalainau/asaka/asaka"
+	laravel "go.laravel.com"
+	"go.laravel.com/config"
+	"go.laravel.com/inertia"
 	"go.laravel.com/middleware"
 	"go.laravel.com/routing"
 	"go.laravel.com/session"
@@ -31,14 +35,22 @@ func New(t *testing.T, panel *asaka.Panel) *Harness {
 	if panel.Guard == nil && (panel.Auth == nil || !panel.Auth.Enabled) {
 		panel.WithoutAuth()
 	}
+	if panel.Contract == nil {
+		panel.WithContract(asaka.ContractConfig{Enabled: true})
+	}
+	app, err := laravel.New(laravel.Options{Config: config.Default()})
+	if err != nil {
+		t.Fatalf("asakatest: initialize app scope: %v", err)
+	}
+	t.Cleanup(func() { _ = app.Close() })
 	r := routing.New()
 	panel.Mount(r)
 	h, err := r.Handler()
 	if err != nil {
 		t.Fatalf("asakatest: panel %q failed to mount routes: %v", panel.Title, err)
 	}
-	wrapped := h.Through(middleware.StartSession{Store: session.NewMemoryStore(time.Hour)})
-	return &Harness{t: t, panel: panel, router: r, handler: &web.Kernel{Handler: wrapped}}
+	wrapped := h.Through(middleware.StartSession{Store: session.NewMemoryStore(time.Hour)}, inertia.Middleware{})
+	return &Harness{t: t, panel: panel, router: r, handler: &web.Kernel{Handler: wrapped, Scope: func(req *web.Request) context.Context { return app.Context(req.Context()) }}}
 }
 
 // Panel returns the underlying Panel.

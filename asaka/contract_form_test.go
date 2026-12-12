@@ -14,7 +14,7 @@ import (
 	"go.laravel.com/web"
 )
 
-func loupeTestSchema() []SchemaNode {
+func contractTestSchema() []SchemaNode {
 	min, max := int64(3), int64(12)
 	text := TextInput("title", "Title").MakeRequired()
 	text.Min = &min
@@ -38,28 +38,28 @@ func loupeTestSchema() []SchemaNode {
 		Section("Collapsed", TextInput("collapsed", "Collapsed").Node()).MakeCollapsed(),
 	)
 }
-func loupeManifestRequest(t *testing.T, h http.Handler, role string) (loupeManifest, string) {
+func contractManifestRequest(t *testing.T, h http.Handler, role string) (contractManifest, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("GET", "/admin/_loupe/manifest.json", nil)
+	req := httptest.NewRequest("GET", "/admin/_contract/manifest.json", nil)
 	req.Header.Set("X-Role", role)
 	h.ServeHTTP(rec, req)
 	if rec.Code != 200 {
 		t.Fatalf("manifest: %d %s", rec.Code, rec.Body.String())
 	}
-	var m loupeManifest
+	var m contractManifest
 	if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
 		t.Fatal(err)
 	}
 	return m, rec.Body.String()
 }
-func TestLoupeFormContractsAndPermissions(t *testing.T) {
+func TestContractFormContractsAndPermissions(t *testing.T) {
 	t.Setenv("APP_ENV", "testing")
-	schema := loupeTestSchema()
+	schema := contractTestSchema()
 	action := NewAction("test_webhook", "Test Webhook").WithConfirm("Confirm?")
-	p := New("Admin", "/admin").WithoutAuth().WithLoupe(LoupeConfig{Enabled: true}).Register(&Resource{Slug: "docs", FormSchema: schema}).RegisterPages(&Page{Slug: "settings", Title: "Settings", FormSchema: schema, HeaderActions: []Action{action}, LoadState: func(context.Context) (map[string]any, error) { return map[string]any{"status": "done"}, nil }})
+	p := New("Admin", "/admin").WithoutAuth().WithContract(ContractConfig{Enabled: true}).Register(&Resource{Slug: "docs", FormSchema: schema}).RegisterPages(&Page{Slug: "settings", Title: "Settings", FormSchema: schema, HeaderActions: []Action{action}, LoadState: func(context.Context) (map[string]any, error) { return map[string]any{"status": "done"}, nil }})
 	h := mountTestKernel(t, p)
-	m, body := loupeManifestRequest(t, h, "viewer")
+	m, body := contractManifestRequest(t, h, "viewer")
 	if strings.Contains(body, "private_marker") {
 		t.Fatal("hidden field name leaked")
 	}
@@ -71,7 +71,7 @@ func TestLoupeFormContractsAndPermissions(t *testing.T) {
 		if r.AsakaForm == nil || r.AsakaForm.Contract != "asaka-form/1" || r.Form == nil {
 			t.Fatalf("missing contract: %+v", r)
 		}
-		checks := map[string]loupeFieldValidation{}
+		checks := map[string]contractFieldValidation{}
 		for _, f := range r.FieldValidation {
 			checks[f.Field] = f
 		}
@@ -118,19 +118,19 @@ func TestLoupeFormContractsAndPermissions(t *testing.T) {
 	if len(page.Form.Actions) != 1 || page.Form.Actions[0].Dialog != `[data-asaka-action-dialog="test_webhook"]` || !page.AsakaForm.Actions[0].Confirm {
 		t.Fatalf("actions: %+v", page)
 	}
-	admin, _ := loupeManifestRequest(t, h, "admin")
+	admin, _ := contractManifestRequest(t, h, "admin")
 	if len(admin.Routes[2].AsakaForm.Fields) <= len(m.Routes[2].AsakaForm.Fields) {
 		t.Fatal("admin should see private field")
 	}
 }
 
-func TestLoupeFormHash(t *testing.T) {
+func TestContractFormHash(t *testing.T) {
 	build := func(nodes []SchemaNode) string {
-		r := loupeRoute{Kind: "resource_create", Hash: "base"}
+		r := contractRoute{Kind: "resource_create", Hash: "base"}
 		r.addForm(translator{}, nodes, nil, nil, nil)
 		return r.Hash
 	}
-	makeSchema := func() []SchemaNode { return loupeTestSchema() }
+	makeSchema := func() []SchemaNode { return contractTestSchema() }
 	baseline := build(makeSchema())
 	cases := []struct {
 		name   string
@@ -157,10 +157,10 @@ func TestLoupeFormHash(t *testing.T) {
 	}
 }
 
-func TestLoupeFormScenarios(t *testing.T) {
+func TestContractFormScenarios(t *testing.T) {
 	t.Setenv("APP_ENV", "testing")
-	p := New("Admin", "/admin").WithoutAuth().WithLoupe(LoupeConfig{Enabled: true, FormScenarios: true}).RegisterPages(&Page{Slug: "settings", FormSchema: loupeTestSchema(), HeaderActions: []Action{NewAction("preview", "Preview")}})
-	m, _ := loupeManifestRequest(t, mountTestKernel(t, p), "viewer")
+	p := New("Admin", "/admin").WithoutAuth().WithContract(ContractConfig{Enabled: true, FormScenarios: true}).RegisterPages(&Page{Slug: "settings", FormSchema: contractTestSchema(), HeaderActions: []Action{NewAction("preview", "Preview")}})
+	m, _ := contractManifestRequest(t, mountTestKernel(t, p), "viewer")
 	kinds := map[string]bool{}
 	allowed := map[string]bool{"scroll": true, "fill": true, "select": true, "click": true, "wait_visible": true, "wait_hidden": true, "wait_fn": true, "assert_value": true, "assert_disabled": true, "assert_eval": true}
 	for _, r := range m.Routes {
@@ -183,7 +183,7 @@ func TestLoupeFormScenarios(t *testing.T) {
 	}
 }
 
-func TestLoupeFormConditionalValidation(t *testing.T) {
+func TestContractFormConditionalValidation(t *testing.T) {
 	nodes := Schema(TextInput("detail", "Detail").Node().RequiredWhen("status", "==", "done"), Section("Conditional", TextInput("reason", "Reason").MakeRequired().Node()).VisibleWhen("status", "==", "cancelled"))
 	res := &Resource{FormSchema: nodes}
 	for _, op := range []string{"create", "edit"} {
@@ -234,15 +234,15 @@ func TestConditionMatches(t *testing.T) {
 	}
 }
 
-func TestLoupeFormHiddenConditionAndUnsupportedLayouts(t *testing.T) {
+func TestContractFormHiddenConditionAndUnsupportedLayouts(t *testing.T) {
 	t.Setenv("APP_ENV", "testing")
 	hidden := TextInput("private_dependency_marker", "Private").VisibleFor(func(*web.Request) bool { return false })
 	nodes := Schema(hidden.Node(), TextInput("public", "Public").Node().RequiredWhen("private_dependency_marker", "==", "yes").VisibleWhen("private_dependency_marker", "!=", "no"),
 		Wizard(WizardStep("Same", TextInput("first", "First").Node())), Wizard(WizardStep("Same", TextInput("second", "Second").Node())),
 		Wizard(WizardStep("Other", TextInput("third", "Third").Node()), WizardStep("Conditional", TextInput("fourth", "Fourth").Node()).VisibleWhen("public", "==", "yes")),
 		TextInput("unknown", "Unknown").Node().VisibleWhen("public", "unsupported_op", "x"))
-	p := New("Admin", "/admin").WithoutAuth().WithLoupe(LoupeConfig{Enabled: true}).Register(&Resource{Slug: "forms", FormSchema: nodes})
-	m, body := loupeManifestRequest(t, mountTestKernel(t, p), "viewer")
+	p := New("Admin", "/admin").WithoutAuth().WithContract(ContractConfig{Enabled: true}).Register(&Resource{Slug: "forms", FormSchema: nodes})
+	m, body := contractManifestRequest(t, mountTestKernel(t, p), "viewer")
 	if strings.Contains(body, "private_dependency_marker") {
 		t.Fatal("condition disclosed a hidden field")
 	}
@@ -274,18 +274,18 @@ func TestConditionalRequiredSectionSave(t *testing.T) {
 	}
 }
 
-func TestLoupeEditRecordContract(t *testing.T) {
+func TestContractEditRecordContract(t *testing.T) {
 	t.Setenv("APP_ENV", "testing")
-	conn, err := db.Open(db.Config{URL: "sqlite://" + t.TempDir() + "/loupe.sqlite"}, sqlite.Driver)
+	conn, err := db.Open(db.Config{URL: "sqlite://" + t.TempDir() + "/contract.sqlite"}, sqlite.Driver)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	ctx := conn.Context(context.Background())
-	if _, err = conn.ExecContext(ctx, `CREATE TABLE loupe_records (id INTEGER PRIMARY KEY, status TEXT, title TEXT, locked TEXT, private_marker TEXT, detail TEXT)`); err != nil {
+	if _, err = conn.ExecContext(ctx, `CREATE TABLE contract_records (id INTEGER PRIMARY KEY, status TEXT, title TEXT, locked TEXT, private_marker TEXT, detail TEXT)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = conn.ExecContext(ctx, `INSERT INTO loupe_records (id,status,title,locked,private_marker,detail) VALUES (1,'done','Existing','Keep','Private','')`); err != nil {
+	if _, err = conn.ExecContext(ctx, `INSERT INTO contract_records (id,status,title,locked,private_marker,detail) VALUES (1,'done','Existing','Keep','Private','')`); err != nil {
 		t.Fatal(err)
 	}
 	secret := TextInput("private_marker", "Private").VisibleFor(func(r *web.Request) bool { return r.Header.Get("X-Role") == "admin" })
@@ -295,10 +295,10 @@ func TestLoupeEditRecordContract(t *testing.T) {
 	row := NewAction("record_preview", "Preview")
 	row.OnRecordPage = true
 	row.Visible = func(record map[string]any) bool { return record["status"] == "done" }
-	resource := &Resource{Slug: "records", Table: "loupe_records", Columns: []Column{TextColumn("title", "Title")}, FormSchema: Schema(Field{Name: "status", Type: "select", Default: "pending", Options: []Option{{Value: "pending"}, {Value: "done"}}}.Node(), TextInput("title", "Title").Node(), locked.Node(), secret.Node(), TextInput("detail", "Detail").Node().VisibleWhen("status", "==", "done")), HeaderActions: []Action{NewAction("header_preview", "Header Preview"), privateAction}, RowActions: []Action{row}}
-	p := New("Admin", "/admin").WithoutAuth().WithDialect(DialectSQLite).WithLoupe(LoupeConfig{Enabled: true}).Register(resource)
+	resource := &Resource{Slug: "records", Table: "contract_records", Columns: []Column{TextColumn("title", "Title")}, FormSchema: Schema(Field{Name: "status", Type: "select", Default: "pending", Options: []Option{{Value: "pending"}, {Value: "done"}}}.Node(), TextInput("title", "Title").Node(), locked.Node(), secret.Node(), TextInput("detail", "Detail").Node().VisibleWhen("status", "==", "done")), HeaderActions: []Action{NewAction("header_preview", "Header Preview"), privateAction}, RowActions: []Action{row}}
+	p := New("Admin", "/admin").WithoutAuth().WithDialect(DialectSQLite).WithContract(ContractConfig{Enabled: true}).Register(resource)
 	h := mountTestKernel(t, p)
-	req := httptest.NewRequest("GET", "/admin/_loupe/manifest.json", nil).WithContext(ctx)
+	req := httptest.NewRequest("GET", "/admin/_contract/manifest.json", nil).WithContext(ctx)
 	req.Header.Set("X-Role", "viewer")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -309,11 +309,11 @@ func TestLoupeEditRecordContract(t *testing.T) {
 	if strings.Contains(body, "private_marker") || strings.Contains(body, "private_action_marker") {
 		t.Fatal("private names leaked on edit")
 	}
-	var m loupeManifest
+	var m contractManifest
 	if err = json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
 		t.Fatal(err)
 	}
-	var create, edit *loupeRoute
+	var create, edit *contractRoute
 	for i := range m.Routes {
 		switch m.Routes[i].Kind {
 		case "resource_create":
@@ -328,7 +328,7 @@ func TestLoupeEditRecordContract(t *testing.T) {
 	if len(edit.Form.Actions) != 2 {
 		t.Fatalf("actions: %+v", edit.Form.Actions)
 	}
-	for _, r := range []*loupeRoute{create, edit} {
+	for _, r := range []*contractRoute{create, edit} {
 		for _, f := range r.FieldValidation {
 			if f.Field == "detail" && *f.Visible != (r == edit) {
 				t.Fatalf("initial visibility does not use record/default: %+v", f)
@@ -340,33 +340,33 @@ func TestLoupeEditRecordContract(t *testing.T) {
 	}
 }
 
-type loupeScopedRecord struct {
+type contractScopedRecord struct {
 	ID    int64
 	Title string
 }
 
-func (loupeScopedRecord) TableName() string { return "loupe_scoped_records" }
+func (contractScopedRecord) TableName() string { return "contract_scoped_records" }
 
-func TestLoupeSampleRecordRespectsReadScope(t *testing.T) {
+func TestContractSampleRecordRespectsReadScope(t *testing.T) {
 	t.Setenv("APP_ENV", "testing")
-	conn, err := db.Open(db.Config{URL: "sqlite://" + t.TempDir() + "/loupe.sqlite"}, sqlite.Driver)
+	conn, err := db.Open(db.Config{URL: "sqlite://" + t.TempDir() + "/contract.sqlite"}, sqlite.Driver)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	ctx := conn.Context(context.Background())
-	if _, err = conn.ExecContext(ctx, `CREATE TABLE loupe_scoped_records (id INTEGER PRIMARY KEY, title TEXT)`); err != nil {
+	if _, err = conn.ExecContext(ctx, `CREATE TABLE contract_scoped_records (id INTEGER PRIMARY KEY, title TEXT)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = conn.ExecContext(ctx, `INSERT INTO loupe_scoped_records (id, title) VALUES (1, 'First'), (2, 'Second')`); err != nil {
+	if _, err = conn.ExecContext(ctx, `INSERT INTO contract_scoped_records (id, title) VALUES (1, 'First'), (2, 'Second')`); err != nil {
 		t.Fatal(err)
 	}
 	resource := &Resource{
-		Slug: "records", Model: Model[loupeScopedRecord](),
+		Slug: "records", Model: Model[contractScopedRecord](),
 		Columns:    []Column{TextColumn("title", "Title")},
 		FormSchema: Schema(TextInput("title", "Title").Node()),
-		Policy: ModelPolicy(GuestAbilities[loupeScopedRecord, struct{}]{
-			Scope: func(ctx context.Context, _ *struct{}, q *model.Builder[loupeScopedRecord]) *model.Builder[loupeScopedRecord] {
+		Policy: ModelPolicy(GuestAbilities[contractScopedRecord, struct{}]{
+			Scope: func(ctx context.Context, _ *struct{}, q *model.Builder[contractScopedRecord]) *model.Builder[contractScopedRecord] {
 				if ctx.(*web.Request).Header.Get("X-Role") == "viewer" {
 					return q.Where("id", "=", 2)
 				}
@@ -374,21 +374,21 @@ func TestLoupeSampleRecordRespectsReadScope(t *testing.T) {
 			},
 		}),
 	}
-	p := New("Admin", "/admin").WithoutAuth().WithDialect(DialectSQLite).WithLoupe(LoupeConfig{Enabled: true}).Register(resource)
+	p := New("Admin", "/admin").WithoutAuth().WithDialect(DialectSQLite).WithContract(ContractConfig{Enabled: true}).Register(resource)
 	h := mountTestKernel(t, p)
 	for _, tc := range []struct {
 		role string
 		path string
 	}{{"viewer", "/admin/records/2/edit"}, {"admin", "/admin/records/1/edit"}} {
 		t.Run(tc.role, func(t *testing.T) {
-			req := httptest.NewRequest("GET", "/admin/_loupe/manifest.json", nil).WithContext(ctx)
+			req := httptest.NewRequest("GET", "/admin/_contract/manifest.json", nil).WithContext(ctx)
 			req.Header.Set("X-Role", tc.role)
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 			if rec.Code != http.StatusOK {
 				t.Fatalf("manifest: %d %s", rec.Code, rec.Body.String())
 			}
-			var m loupeManifest
+			var m contractManifest
 			if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
 				t.Fatal(err)
 			}
@@ -405,17 +405,17 @@ func TestLoupeSampleRecordRespectsReadScope(t *testing.T) {
 	}
 }
 
-func TestLoupeCreateDeniedOmitsFormContractsAndScenarios(t *testing.T) {
+func TestContractCreateDeniedOmitsFormContractsAndScenarios(t *testing.T) {
 	t.Setenv("APP_ENV", "testing")
 	resource := &Resource{
 		Slug: "docs", FormSchema: Schema(TextInput("title", "Title").MakeRequired().Node()),
 		Policy: Policy{CanCreate: func(r *web.Request) bool { return r.Header.Get("X-Role") == "admin" }},
 	}
-	p := New("Admin", "/admin").WithoutAuth().WithLoupe(LoupeConfig{Enabled: true, FormScenarios: true}).Register(resource)
+	p := New("Admin", "/admin").WithoutAuth().WithContract(ContractConfig{Enabled: true, FormScenarios: true}).Register(resource)
 	h := mountTestKernel(t, p)
 	for _, role := range []string{"viewer", "admin"} {
 		t.Run(role, func(t *testing.T) {
-			m, body := loupeManifestRequest(t, h, role)
+			m, body := contractManifestRequest(t, h, role)
 			var raw struct {
 				Routes []map[string]json.RawMessage `json:"routes"`
 			}
@@ -454,15 +454,15 @@ func TestLoupeCreateDeniedOmitsFormContractsAndScenarios(t *testing.T) {
 	}
 }
 
-func TestLoupePermissionScenarioChecksInactiveTabs(t *testing.T) {
+func TestContractPermissionScenarioChecksInactiveTabs(t *testing.T) {
 	t.Setenv("APP_ENV", "testing")
 	resource := &Resource{Slug: "docs", FormSchema: Schema(Tabs(
 		Tab("General", TextInput("title", "Title").Node()),
 		Tab("Details", TextInput("detail", "Detail").Node()),
 		Tab("Extra", TextInput("extra", "Extra").Node()),
 	))}
-	p := New("Admin", "/admin").WithoutAuth().WithLoupe(LoupeConfig{Enabled: true, FormScenarios: true}).Register(resource)
-	m, _ := loupeManifestRequest(t, mountTestKernel(t, p), "viewer")
+	p := New("Admin", "/admin").WithoutAuth().WithContract(ContractConfig{Enabled: true, FormScenarios: true}).Register(resource)
+	m, _ := contractManifestRequest(t, mountTestKernel(t, p), "viewer")
 	for _, route := range m.Routes {
 		if route.Name != "docs-create-permission-fields" {
 			continue
@@ -470,7 +470,7 @@ func TestLoupePermissionScenarioChecksInactiveTabs(t *testing.T) {
 		if route.Kind != "form_scenario" {
 			t.Fatalf("unexpected kind: %s", route.Kind)
 		}
-		want := []loupeStep{
+		want := []contractStep{
 			{Action: "assert_eval"},
 			{Action: "click", Selector: `[data-asaka-tabs="general"] [data-asaka-tab="1"]`},
 			{Action: "assert_eval"},

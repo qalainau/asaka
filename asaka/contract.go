@@ -14,99 +14,99 @@ import (
 	"go.laravel.com/web"
 )
 
-// LoupeConfig enables the Loupe visual testing manifest endpoint ({prefix}/_loupe/manifest.json)
+// ContractConfig enables the form contract manifest endpoint ({prefix}/_contract/manifest.json)
 // for local development and automated testing. Disabled by default and refused in production
 // unless AllowInProduction is explicitly set.
-type LoupeConfig struct {
+type ContractConfig struct {
 	Enabled             bool
 	AllowInProduction   bool
 	FormScenarios       bool // emit opt-in, non-submitting form scenarios
 	IncludeInteractions bool // emit lightweight form/overflow interaction steps in manifest
-	Personas            []LoupePersona
+	Personas            []ContractPersona
 }
 
-// LoupePersona describes a test authentication identity exported in the Loupe manifest.
-type LoupePersona struct {
+// ContractPersona describes a test authentication identity exported in the form contract manifest.
+type ContractPersona struct {
 	Name    string            `json:"name"`
 	Headers map[string]string `json:"headers,omitempty"`
-	Cookies []LoupeCookie     `json:"cookies,omitempty"`
+	Cookies []ContractCookie  `json:"cookies,omitempty"`
 }
 
-// LoupeCookie is a cookie pair attached to a LoupePersona.
-type LoupeCookie struct {
+// ContractCookie is a cookie pair attached to a ContractPersona.
+type ContractCookie struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
 }
 
-type loupeManifest struct {
-	Version      string         `json:"version"`
-	Framework    string         `json:"framework"`
-	Panel        string         `json:"panel"`
-	Prefix       string         `json:"prefix"`
-	Locales      []string       `json:"locales,omitempty"`
-	RTLSupported bool           `json:"rtl_supported"`
-	AssetsHash   string         `json:"assets_hash,omitempty"`
-	Routes       []loupeRoute   `json:"routes"`
-	Personas     []LoupePersona `json:"personas,omitempty"`
+type contractManifest struct {
+	Version      string            `json:"version"`
+	Framework    string            `json:"framework"`
+	Panel        string            `json:"panel"`
+	Prefix       string            `json:"prefix"`
+	Locales      []string          `json:"locales,omitempty"`
+	RTLSupported bool              `json:"rtl_supported"`
+	AssetsHash   string            `json:"assets_hash,omitempty"`
+	Routes       []contractRoute   `json:"routes"`
+	Personas     []ContractPersona `json:"personas,omitempty"`
 }
 
-type loupeRoute struct {
-	FieldValidation []loupeFieldValidation `json:"field_validation,omitempty"`
-	Form            *loupeForm             `json:"form,omitempty"`
-	AsakaForm       *loupeAsakaForm        `json:"asaka_form,omitempty"`
-	Name            string                 `json:"name"`
-	Path            string                 `json:"path"`
-	Kind            string                 `json:"kind"`
-	Resource        string                 `json:"resource,omitempty"`
-	ExpectComponent string                 `json:"expect_component,omitempty"`
-	ExpectColumns   []string               `json:"expect_columns,omitempty"`
-	ExpectFields    []string               `json:"expect_fields,omitempty"`
-	ExpectStatus    int                    `json:"expect_status,omitempty"`
-	Hash            string                 `json:"hash,omitempty"`
-	Steps           []loupeStep            `json:"steps,omitempty"`
+type contractRoute struct {
+	FieldValidation []contractFieldValidation `json:"field_validation,omitempty"`
+	Form            *contractForm             `json:"form,omitempty"`
+	AsakaForm       *contractAsakaForm        `json:"asaka_form,omitempty"`
+	Name            string                    `json:"name"`
+	Path            string                    `json:"path"`
+	Kind            string                    `json:"kind"`
+	Resource        string                    `json:"resource,omitempty"`
+	ExpectComponent string                    `json:"expect_component,omitempty"`
+	ExpectColumns   []string                  `json:"expect_columns,omitempty"`
+	ExpectFields    []string                  `json:"expect_fields,omitempty"`
+	ExpectStatus    int                       `json:"expect_status,omitempty"`
+	Hash            string                    `json:"hash,omitempty"`
+	Steps           []contractStep            `json:"steps,omitempty"`
 }
 
-type loupeStep struct {
+type contractStep struct {
 	Action   string `json:"action"`
 	Selector string `json:"selector,omitempty"`
 	Value    string `json:"value,omitempty"`
 	Name     string `json:"name,omitempty"`
 }
 
-// WithLoupe enables the Loupe visual testing manifest endpoint on this panel.
-func (p *Panel) WithLoupe(cfg LoupeConfig) *Panel {
+// WithContract enables the form contract manifest endpoint on this panel.
+func (p *Panel) WithContract(cfg ContractConfig) *Panel {
 	c := cfg
-	p.loupe = &c
+	p.Contract = &c
 	return p
 }
 
-func (p *Panel) loupeEnabled() bool {
-	if p.loupe == nil || !p.loupe.Enabled {
+func (p *Panel) contractEnabled() bool {
+	if p.Contract == nil || !p.Contract.Enabled {
 		return false
 	}
-	if strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production") && !p.loupe.AllowInProduction {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production") && !p.Contract.AllowInProduction {
 		return false
 	}
 	return true
 }
 
-func (p *Panel) mountLoupe(route *routing.Router) {
-	if !p.loupeEnabled() {
+func (p *Panel) mountContract(route *routing.Router) {
+	if !p.contractEnabled() {
 		return
 	}
-	route.Get(p.Prefix+"/_loupe/manifest.json", p.withGuard(func(r *web.Request) *web.Response {
-		return p.handleLoupeManifest(r)
+	route.Get(p.Prefix+"/_contract/manifest.json", p.withGuard(func(r *web.Request) *web.Response {
+		return p.handleContractManifest(r)
 	}))
 }
 
-func (p *Panel) handleLoupeManifest(r *web.Request) *web.Response {
+func (p *Panel) handleContractManifest(r *web.Request) *web.Response {
 	locales := p.AvailableLocales
 	if len(locales) == 0 {
 		locales = []string{"en", "ja", "ar"}
 	}
 
-	routes := make([]loupeRoute, 0, 1+len(p.Resources)*4+len(p.Pages))
-	routes = append(routes, loupeRoute{
+	routes := make([]contractRoute, 0, 1+len(p.Resources)*4+len(p.Pages))
+	routes = append(routes, contractRoute{
 		Name:            "dashboard",
 		Path:            p.Prefix,
 		Kind:            "dashboard",
@@ -135,15 +135,15 @@ func (p *Panel) handleLoupeManifest(r *web.Request) *web.Response {
 		}
 
 		base := fmt.Sprintf("%s/%s", p.Prefix, res.Slug)
-		var createSteps []loupeStep
-		if p.loupe != nil && p.loupe.IncludeInteractions && hasRequired {
-			createSteps = []loupeStep{
+		var createSteps []contractStep
+		if p.Contract != nil && p.Contract.IncludeInteractions && hasRequired {
+			createSteps = []contractStep{
 				{Action: "assert_no_overflow"},
 				{Action: "click", Selector: `button[type="submit"]`},
 				{Action: "snap", Name: "validation"},
 			}
 		}
-		resHash := hashLoupeValue(struct {
+		resHash := hashContractValue(struct {
 			Slug    string
 			Columns []string
 			Fields  []string
@@ -151,7 +151,7 @@ func (p *Panel) handleLoupeManifest(r *web.Request) *web.Response {
 		}{res.Slug, cols, fields, res.SoftDeletes})
 
 		routes = append(routes,
-			loupeRoute{
+			contractRoute{
 				Name:            res.Slug + "-index",
 				Path:            base,
 				Kind:            "resource_index",
@@ -161,7 +161,7 @@ func (p *Panel) handleLoupeManifest(r *web.Request) *web.Response {
 				Hash:            resHash,
 			},
 		)
-		create := loupeRoute{
+		create := contractRoute{
 			Name:            res.Slug + "-create",
 			Path:            base + "/create",
 			Kind:            "resource_create",
@@ -173,13 +173,13 @@ func (p *Panel) handleLoupeManifest(r *web.Request) *web.Response {
 		}
 		// A role that may not create still gets the route, as the check that the page refuses it.
 		if !reqRes.Policy.AllowsCreate(r) {
-			create = loupeRoute{Name: create.Name, Path: create.Path, Kind: create.Kind, Resource: res.Slug, ExpectStatus: http.StatusForbidden, Hash: resHash}
+			create = contractRoute{Name: create.Name, Path: create.Path, Kind: create.Kind, Resource: res.Slug, ExpectStatus: http.StatusForbidden, Hash: resHash}
 		}
 		routes = append(routes, create)
 
 		if sampleID, ok := p.sampleRecordID(r, res); ok {
 			routes = append(routes,
-				loupeRoute{
+				contractRoute{
 					Name:            res.Slug + "-view",
 					Path:            fmt.Sprintf("%s/%s", base, sampleID),
 					Kind:            "resource_view",
@@ -187,7 +187,7 @@ func (p *Panel) handleLoupeManifest(r *web.Request) *web.Response {
 					ExpectComponent: "Admin/ResourceView",
 					Hash:            resHash,
 				},
-				loupeRoute{
+				contractRoute{
 					Name:            res.Slug + "-edit",
 					Path:            fmt.Sprintf("%s/%s/edit", base, sampleID),
 					Kind:            "resource_edit",
@@ -201,7 +201,7 @@ func (p *Panel) handleLoupeManifest(r *web.Request) *web.Response {
 	}
 
 	for _, page := range p.Pages {
-		routes = append(routes, loupeRoute{
+		routes = append(routes, contractRoute{
 			Name:            "page-" + page.Slug,
 			Path:            fmt.Sprintf("%s/pages/%s", p.Prefix, page.Slug),
 			Kind:            "page",
@@ -211,21 +211,21 @@ func (p *Panel) handleLoupeManifest(r *web.Request) *web.Response {
 
 	if p.systemPages != nil {
 		if p.systemPages.Workflows {
-			routes = append(routes, loupeRoute{
+			routes = append(routes, contractRoute{
 				Name: "system-workflows",
 				Path: p.Prefix + "/system/workflows",
 				Kind: "system",
 			})
 		}
 		if p.systemPages.FailedJobs {
-			routes = append(routes, loupeRoute{
+			routes = append(routes, contractRoute{
 				Name: "system-jobs",
 				Path: p.Prefix + "/system/jobs",
 				Kind: "system",
 			})
 		}
 		if p.systemPages.Features {
-			routes = append(routes, loupeRoute{
+			routes = append(routes, contractRoute{
 				Name: "system-features",
 				Path: p.Prefix + "/system/features",
 				Kind: "system",
@@ -293,25 +293,25 @@ func (p *Panel) handleLoupeManifest(r *web.Request) *web.Response {
 			}
 		}
 	}
-	if p.loupe.FormScenarios {
-		baseRoutes := append([]loupeRoute(nil), routes...)
+	if p.Contract.FormScenarios {
+		baseRoutes := append([]contractRoute(nil), routes...)
 		for _, route := range baseRoutes {
 			routes = append(routes, route.formScenarios()...)
 		}
 	}
 
-	m := loupeManifest{
+	m := contractManifest{
 		Version:      "1",
 		Framework:    "asaka",
 		Panel:        p.Title,
 		Prefix:       p.Prefix,
 		Locales:      locales,
 		RTLSupported: p.RTL,
-		AssetsHash:   loupeAssetsHash(),
+		AssetsHash:   contractAssetsHash(),
 		Routes:       routes,
 	}
-	if p.loupe != nil && len(p.loupe.Personas) > 0 {
-		m.Personas = p.loupe.Personas
+	if p.Contract != nil && len(p.Contract.Personas) > 0 {
+		m.Personas = p.Contract.Personas
 	}
 	return web.JSON(m)
 }
@@ -351,7 +351,7 @@ func (p *Panel) sampleRecordID(r *web.Request, res *Resource) (string, bool) {
 	return s, true
 }
 
-func hashLoupeValue(v any) string {
+func hashContractValue(v any) string {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return ""
@@ -360,7 +360,7 @@ func hashLoupeValue(v any) string {
 	return hex.EncodeToString(sum[:6])
 }
 
-func loupeAssetsHash() string {
+func contractAssetsHash() string {
 	for _, p := range []string{"public/build/manifest.json", "dist/manifest.json"} {
 		if b, err := os.ReadFile(p); err == nil {
 			sum := sha256.Sum256(b)

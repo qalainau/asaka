@@ -6,16 +6,16 @@ import (
 	"strings"
 )
 
-func loupeJS(v any) string { b, _ := json.Marshal(v); return string(b) }
-func (route loupeRoute) formScenarios() []loupeRoute {
+func contractJS(v any) string { b, _ := json.Marshal(v); return string(b) }
+func (route contractRoute) formScenarios() []contractRoute {
 	if route.AsakaForm == nil {
 		return nil
 	}
-	var out []loupeRoute
-	emit := func(kind, target string, steps []loupeStep) {
-		out = append(out, loupeRoute{Name: route.Name + "-" + kind + "-" + target, Path: route.Path, Kind: "form_scenario", Resource: route.Resource, Hash: hashLoupeValue(struct {
+	var out []contractRoute
+	emit := func(kind, target string, steps []contractStep) {
+		out = append(out, contractRoute{Name: route.Name + "-" + kind + "-" + target, Path: route.Path, Kind: "form_scenario", Resource: route.Resource, Hash: hashContractValue(struct {
 			Base  string
-			Steps []loupeStep
+			Steps []contractStep
 		}{route.Hash, steps}), Steps: steps})
 	}
 	fields := route.AsakaForm.Fields
@@ -23,14 +23,14 @@ func (route loupeRoute) formScenarios() []loupeRoute {
 	if route.Kind == "page" {
 		scope = "page"
 	}
-	var first *loupeContractField
+	var first *contractContractField
 	for i := range fields {
 		if fields[i].Editable && fields[i].visible && !fields[i].blocked {
 			first = &fields[i]
 			break
 		}
 	}
-	find := func(name string) *loupeContractField {
+	find := func(name string) *contractContractField {
 		for i := range fields {
 			if fields[i].Name == name {
 				return &fields[i]
@@ -38,7 +38,7 @@ func (route loupeRoute) formScenarios() []loupeRoute {
 		}
 		return nil
 	}
-	values := func(c *Condition) (*loupeContractField, string, string, bool) {
+	values := func(c *Condition) (*contractContractField, string, string, bool) {
 		if c == nil {
 			return nil, "", "", false
 		}
@@ -78,36 +78,36 @@ func (route loupeRoute) formScenarios() []loupeRoute {
 		}
 		return f, yes, no, hasYes && hasNo
 	}
-	set := func(f *loupeContractField, v string) loupeStep {
+	set := func(f *contractContractField, v string) contractStep {
 		action := "fill"
 		if f.Type == "select" {
 			action = "select"
 		}
-		return loupeStep{Action: action, Selector: f.Selector, Value: v}
+		return contractStep{Action: action, Selector: f.Selector, Value: v}
 	}
-	reverse := func(f loupeContractField) ([]loupeStep, bool) {
-		var steps []loupeStep
+	reverse := func(f contractContractField) ([]contractStep, bool) {
+		var steps []contractStep
 		for i := len(f.Reveal) - 1; i >= 0; i-- {
 			s := f.Reveal[i]
 			if strings.Contains(s.Selector, "data-asaka-tab=") {
 				pos := strings.LastIndex(s.Selector, `[data-asaka-tab=`)
 				initial := 0
 				for _, tabs := range route.AsakaForm.Tabs {
-					if s.Selector[:pos] == loupeAttr("data-asaka-tabs", tabs.Key)+" " {
+					if s.Selector[:pos] == contractAttr("data-asaka-tabs", tabs.Key)+" " {
 						initial = tabs.initialIndex
 						break
 					}
 				}
-				steps = append(steps, loupeStep{Action: "click", Selector: s.Selector[:pos] + loupeAttr("data-asaka-tab", fmt.Sprint(initial))})
+				steps = append(steps, contractStep{Action: "click", Selector: s.Selector[:pos] + contractAttr("data-asaka-tab", fmt.Sprint(initial))})
 			} else if strings.Contains(s.Selector, "data-asaka-wizard-next") {
-				steps = append(steps, loupeStep{Action: "click", Selector: strings.ReplaceAll(s.Selector, "data-asaka-wizard-next", "data-asaka-wizard-previous")})
+				steps = append(steps, contractStep{Action: "click", Selector: strings.ReplaceAll(s.Selector, "data-asaka-wizard-next", "data-asaka-wizard-previous")})
 			} else {
 				return nil, false
 			}
 		}
 		return steps, true
 	}
-	var permission []loupeStep
+	var permission []contractStep
 	names := []string{}
 	for _, f := range fields {
 		names = append(names, f.Name)
@@ -115,9 +115,9 @@ func (route loupeRoute) formScenarios() []loupeRoute {
 			permission = append(permission, f.Reveal...)
 			selector := f.Selector
 			if selector == "" {
-				selector = loupeAttr("data-asaka-form", scope) + " " + loupeAttr("data-asaka-field", f.Name) + " > fieldset"
+				selector = contractAttr("data-asaka-form", scope) + " " + contractAttr("data-asaka-field", f.Name) + " > fieldset"
 			}
-			permission = append(permission, loupeStep{Action: "assert_disabled", Selector: selector})
+			permission = append(permission, contractStep{Action: "assert_disabled", Selector: selector})
 			if back, ok := reverse(f); ok {
 				permission = append(permission, back...)
 			}
@@ -128,7 +128,7 @@ func (route loupeRoute) formScenarios() []loupeRoute {
 		if len(f.VisibleWhen) > 0 {
 			c := f.VisibleWhen[0]
 			control, yes, no, ok := values(c)
-			prepare := []loupeStep{}
+			prepare := []contractStep{}
 			state := map[string]any{}
 			for key, value := range route.AsakaForm.initial {
 				state[key] = value
@@ -153,23 +153,23 @@ func (route loupeRoute) formScenarios() []loupeRoute {
 			if ok && control.Name != f.Name {
 				back, canReturn := reverse(f)
 				if canReturn {
-					target := loupeAttr("data-asaka-form", scope) + " " + loupeAttr("data-asaka-field", f.Name)
+					target := contractAttr("data-asaka-form", scope) + " " + contractAttr("data-asaka-field", f.Name)
 					steps := append(prepare, set(control, yes))
 					steps = append(steps, f.Reveal...)
-					steps = append(steps, loupeStep{Action: "wait_visible", Selector: target})
+					steps = append(steps, contractStep{Action: "wait_visible", Selector: target})
 					if f.Editable {
-						steps = append(steps, loupeStep{Action: "fill", Selector: f.Selector, Value: loupeSample(f.field)})
+						steps = append(steps, contractStep{Action: "fill", Selector: f.Selector, Value: contractSample(f.field)})
 					}
 					steps = append(steps, back...)
 					steps = append(steps, set(control, no))
 					steps = append(steps, f.Reveal...)
-					steps = append(steps, loupeStep{Action: "wait_hidden", Selector: target})
+					steps = append(steps, contractStep{Action: "wait_hidden", Selector: target})
 					steps = append(steps, back...)
 					steps = append(steps, set(control, yes))
 					steps = append(steps, f.Reveal...)
-					steps = append(steps, loupeStep{Action: "wait_visible", Selector: target})
+					steps = append(steps, contractStep{Action: "wait_visible", Selector: target})
 					if f.Editable {
-						steps = append(steps, loupeStep{Action: "assert_value", Selector: f.Selector, Value: loupeSample(f.field)})
+						steps = append(steps, contractStep{Action: "assert_value", Selector: f.Selector, Value: contractSample(f.field)})
 					}
 					emit("visible", f.Name, steps)
 				}
@@ -194,20 +194,20 @@ func (route loupeRoute) formScenarios() []loupeRoute {
 			}
 			back, canReturn := reverse(f)
 			if ok && canReturn {
-				expr := "document.querySelector(" + loupeJS(f.Selector) + ")?.required==="
-				steps := []loupeStep{set(control, yes)}
+				expr := "document.querySelector(" + contractJS(f.Selector) + ")?.required==="
+				steps := []contractStep{set(control, yes)}
 				steps = append(steps, f.Reveal...)
-				steps = append(steps, loupeStep{Action: "wait_fn", Value: expr + "true"})
+				steps = append(steps, contractStep{Action: "wait_fn", Value: expr + "true"})
 				steps = append(steps, back...)
 				steps = append(steps, set(control, no))
 				steps = append(steps, f.Reveal...)
-				steps = append(steps, loupeStep{Action: "wait_fn", Value: expr + "false"})
+				steps = append(steps, contractStep{Action: "wait_fn", Value: expr + "false"})
 				emit("required", f.Name, steps)
 			}
 		}
 
 	}
-	onlyAllowed := loupeStep{Action: "assert_eval", Value: `Array.from(document.querySelectorAll(` + loupeJS(loupeAttr("data-asaka-form", scope)+` [data-asaka-field]`) + `)).every(el=>` + loupeJS(names) + `.includes(el.getAttribute('data-asaka-field')))`}
+	onlyAllowed := contractStep{Action: "assert_eval", Value: `Array.from(document.querySelectorAll(` + contractJS(contractAttr("data-asaka-form", scope)+` [data-asaka-field]`) + `)).every(el=>` + contractJS(names) + `.includes(el.getAttribute('data-asaka-field')))`}
 	permission = append(permission, onlyAllowed)
 	// Inactive tabs and later wizard steps are not in the DOM until opened, so each is opened and checked too.
 	checked := map[string]bool{}
@@ -238,8 +238,8 @@ func (route loupeRoute) formScenarios() []loupeRoute {
 			if f == nil || !f.Editable || !f.visible || f.blocked {
 				continue
 			}
-			value := loupeSample(f.field)
-			steps := []loupeStep{{Action: "fill", Selector: f.Selector, Value: value}, {Action: "click", Selector: w.Next}, {Action: "wait_visible", Selector: w.Steps[1].Selector}, {Action: "click", Selector: w.Previous}, {Action: "wait_visible", Selector: w.Steps[0].Selector}, {Action: "assert_value", Selector: f.Selector, Value: value}}
+			value := contractSample(f.field)
+			steps := []contractStep{{Action: "fill", Selector: f.Selector, Value: value}, {Action: "click", Selector: w.Next}, {Action: "wait_visible", Selector: w.Steps[1].Selector}, {Action: "click", Selector: w.Previous}, {Action: "wait_visible", Selector: w.Steps[0].Selector}, {Action: "assert_value", Selector: f.Selector, Value: value}}
 			key := strings.TrimSuffix(strings.TrimPrefix(w.Next, `[data-asaka-wizard="`), `"] [data-asaka-wizard-next]`)
 			emit("wizard", key+"-return", steps)
 			break
@@ -247,17 +247,17 @@ func (route loupeRoute) formScenarios() []loupeRoute {
 	}
 	if first != nil {
 		for i, a := range route.Form.Actions {
-			value := loupeSample(first.field)
-			steps := []loupeStep{{Action: "fill", Selector: first.Selector, Value: value}, {Action: "scroll", Value: "top"}, {Action: "click", Selector: a.Selector}, {Action: "wait_visible", Selector: a.Dialog}}
+			value := contractSample(first.field)
+			steps := []contractStep{{Action: "fill", Selector: first.Selector, Value: value}, {Action: "scroll", Value: "top"}, {Action: "click", Selector: a.Selector}, {Action: "wait_visible", Selector: a.Dialog}}
 			if i < len(route.AsakaForm.Actions) {
 				for _, f := range route.AsakaForm.Actions[i].FormFields {
 					if f.Editable && f.visible && !f.blocked && f.Selector != "" {
-						steps = append(steps, loupeStep{Action: "fill", Selector: f.Selector, Value: loupeSample(f.field)})
+						steps = append(steps, contractStep{Action: "fill", Selector: f.Selector, Value: contractSample(f.field)})
 						break
 					}
 				}
 			}
-			steps = append(steps, loupeStep{Action: "click", Selector: a.Close}, loupeStep{Action: "wait_hidden", Selector: a.Dialog}, loupeStep{Action: "assert_value", Selector: first.Selector, Value: value})
+			steps = append(steps, contractStep{Action: "click", Selector: a.Close}, contractStep{Action: "wait_hidden", Selector: a.Dialog}, contractStep{Action: "assert_value", Selector: first.Selector, Value: value})
 			emit("action", a.Name+"-cancel", steps)
 		}
 	}

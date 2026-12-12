@@ -2,6 +2,20 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.41.0] - 2026-12-12
+
+The Loupe CLI is no longer developed, so the manifest Asaka served for it is now Asaka's own form contract, checked with `go test` and Playwright.
+
+### Breaking
+- `LoupeConfig`, `LoupePersona`, `LoupeCookie` and `Panel.WithLoupe` are now `ContractConfig`, `ContractPersona`, `ContractCookie` and `Panel.WithContract`. There are no compatibility aliases.
+- The manifest URL is now `{prefix}/_contract/manifest.json`; the old URL is removed. The demo enables it with `ASAKA_CONTRACT=1`.
+- The manifest's `laravel_cases` key is now `cases`. Its JSON version stays `"1"`.
+
+### Added
+- `asakatest.CheckContract` and `Harness.CheckContract` check form definitions, invalid create requests and hidden fields in Inertia props. `ContractAs` prepares each request for a role; `asakatest.New` enables an unconfigured manifest before mounting.
+- The README has a Playwright step runner and spec that run the generated form scenarios for the signed-in role. No scenario submits a form.
+- README section **Form contract checks** replaces **Visual tests with Loupe**. The MCP server reports `0.41.0`.
+
 ## [v0.40.1] - 2026-12-12
 
 ### Security

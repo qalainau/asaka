@@ -479,9 +479,13 @@ panel.RegisterPages(&asaka.Page{
 
 ---
 
-### Loupe manifest (v0.37+)
+### Form contract checks (v0.41+)
 
-`panel.WithLoupe(asaka.LoupeConfig{Enabled: os.Getenv("ASAKA_LOUPE") == "1", FormScenarios: true})` serves `GET {prefix}/_loupe/manifest.json` (behind the guard, per signed-in role; off in production unless `AllowInProduction`). It describes fields, `VisibleWhen`/`RequiredWhen`/`DisabledWhen`, wizard order and action cancel/confirm states, lists fields it cannot describe under `asaka_form.unsupported`, and hashes each route for `loupe check --affected`. Keep conditions declarative (`VisibleWhen(field, op, value)` with `==`, `!=`, `in`, `not_in`, `truthy`, `falsy`, `>`, `<`, `>=`, `<=`): an unknown operator such as `=` is treated as always true (the field always shows) and is reported as `unknown_condition_op`. Since v0.37 the server enforces `RequiredWhen`, and a field hidden by `VisibleWhen` is not required. In tests, select form parts by `data-asaka-field`, `data-asaka-error`, `data-asaka-step` and `data-asaka-tab`, not by generated ids.
+`panel.WithContract(asaka.ContractConfig{Enabled: os.Getenv("ASAKA_CONTRACT") == "1", FormScenarios: true})` serves `GET {prefix}/_contract/manifest.json`, behind the guard and per signed-in role. Off in production unless `AllowInProduction`. JSON version `"1"` includes `field_validation.cases`, `form`, `asaka_form`, schema hashes and optional non-submitting `form_scenario` routes. It describes declarative constraints, conditions, tabs, wizards and action cancel/confirm states.
+
+Use `asakatest.New(t, panel).CheckContract()` in Go tests. `ContractAs("clerk", prepare)` adds that role's cookie/header to every request; the name only labels results. The check reports definition errors and failed validation cases, sends invalid create requests, checks denied create GET/POST responses, and checks Inertia form and record/state props for hidden names. Optional probes without an independent invalid field are logged and skipped. It never submits a valid form, posts edit/custom-page forms or confirms actions. For the browser, the README has a self-contained Playwright step runner and spec that run the generated `form_scenario` routes for the signed-in role.
+
+`asaka_form.unsupported` lists coverage gaps. `unknown_condition_op`, `condition_unavailable`, `duplicate_wizard_key` and `duplicate_tabs_key` fail the Go check; other reasons are logged. Conditions support `==`, `!=`, `in`, `not_in`, `truthy`, `falsy`, `>`, `<`, `>=`, `<=`; an unknown operator such as `=` is always true and reported. The server enforces `RequiredWhen`; hidden fields are not required. Use stable `data-asaka-form`, `data-asaka-field`, `data-asaka-error`, `data-asaka-wizard`, `data-asaka-step`, `data-asaka-tab` and input `name` hooks. Update copied pages with `asaka install --force`.
 
 ## 8. CLI Generators, Schema Doctor, Testing, CSRF & Stub Parity
 

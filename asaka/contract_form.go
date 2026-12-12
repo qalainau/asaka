@@ -8,44 +8,44 @@ import (
 	"strings"
 )
 
-type loupeValidationCase struct {
+type contractValidationCase struct {
 	Rule     string `json:"rule"`
 	Case     string `json:"case"`
 	Expected bool   `json:"expected"`
 	Actual   bool   `json:"actual"`
 }
-type loupeFieldValidation struct {
-	Field             string                `json:"field,omitempty"`
-	Label             string                `json:"label,omitempty"`
-	Control           string                `json:"control,omitempty"`
-	Selector          string                `json:"selector,omitempty"`
-	Editable          bool                  `json:"editable"`
-	Visible           *bool                 `json:"visible,omitempty"`
-	BrowserAttributes map[string]string     `json:"browser_attributes,omitempty"`
-	LaravelCases      []loupeValidationCase `json:"laravel_cases,omitempty"`
-	SkippedRules      []string              `json:"skipped_rules,omitempty"`
-	Status            string                `json:"status"`
-	Reason            string                `json:"reason,omitempty"`
+type contractFieldValidation struct {
+	Field             string                   `json:"field,omitempty"`
+	Label             string                   `json:"label,omitempty"`
+	Control           string                   `json:"control,omitempty"`
+	Selector          string                   `json:"selector,omitempty"`
+	Editable          bool                     `json:"editable"`
+	Visible           *bool                    `json:"visible,omitempty"`
+	BrowserAttributes map[string]string        `json:"browser_attributes,omitempty"`
+	Cases             []contractValidationCase `json:"cases,omitempty"`
+	SkippedRules      []string                 `json:"skipped_rules,omitempty"`
+	Status            string                   `json:"status"`
+	Reason            string                   `json:"reason,omitempty"`
 }
-type loupeForm struct {
-	Wizards []loupeWizard     `json:"wizards,omitempty"`
-	Actions []loupeFormAction `json:"actions,omitempty"`
-	Partial bool              `json:"partial,omitempty"`
+type contractForm struct {
+	Wizards []contractWizard     `json:"wizards,omitempty"`
+	Actions []contractFormAction `json:"actions,omitempty"`
+	Partial bool                 `json:"partial,omitempty"`
 }
-type loupeWizard struct {
-	Next     string            `json:"next,omitempty"`
-	Previous string            `json:"previous,omitempty"`
-	ID       string            `json:"id"`
-	Start    int               `json:"start"`
-	Steps    []loupeWizardStep `json:"steps"`
+type contractWizard struct {
+	Next     string               `json:"next,omitempty"`
+	Previous string               `json:"previous,omitempty"`
+	ID       string               `json:"id"`
+	Start    int                  `json:"start"`
+	Steps    []contractWizardStep `json:"steps"`
 }
-type loupeWizardStep struct {
+type contractWizardStep struct {
 	Selector string   `json:"selector,omitempty"`
 	ID       string   `json:"id"`
 	Label    string   `json:"label"`
 	Fields   []string `json:"fields"`
 }
-type loupeFormAction struct {
+type contractFormAction struct {
 	Selector    string `json:"selector,omitempty"`
 	Dialog      string `json:"dialog,omitempty"`
 	Close       string `json:"close,omitempty"`
@@ -55,75 +55,75 @@ type loupeFormAction struct {
 	CloseButton bool   `json:"close_button"`
 	Handler     string `json:"handler"`
 }
-type loupeAsakaForm struct {
+type contractAsakaForm struct {
 	initial     map[string]any
-	Contract    string                `json:"contract"`
-	Fields      []loupeContractField  `json:"fields,omitempty"`
-	Wizards     []loupeLayout         `json:"wizards,omitempty"`
-	Tabs        []loupeLayout         `json:"tabs,omitempty"`
-	Actions     []loupeActionContract `json:"actions,omitempty"`
-	Unsupported []loupeUnsupported    `json:"unsupported,omitempty"`
+	Contract    string                   `json:"contract"`
+	Fields      []contractContractField  `json:"fields,omitempty"`
+	Wizards     []contractLayout         `json:"wizards,omitempty"`
+	Tabs        []contractLayout         `json:"tabs,omitempty"`
+	Actions     []contractActionContract `json:"actions,omitempty"`
+	Unsupported []contractUnsupported    `json:"unsupported,omitempty"`
 }
-type loupeContractField struct {
-	Name         string       `json:"name"`
-	Label        string       `json:"label"`
-	Type         string       `json:"type"`
-	Selector     string       `json:"selector,omitempty"`
-	Required     bool         `json:"required"`
-	VisibleWhen  []*Condition `json:"visible_when"`
-	RequiredWhen *Condition   `json:"required_when"`
-	DisabledWhen *Condition   `json:"disabled_when"`
-	Options      []string     `json:"options,omitempty"`
-	Min          *int64       `json:"min"`
-	Max          *int64       `json:"max"`
-	Step         *float64     `json:"step"`
-	Multiple     bool         `json:"multiple"`
-	Editable     bool         `json:"editable"`
-	NotEditable  bool         `json:"not_editable"`
-	Reveal       []loupeStep  `json:"reveal,omitempty"`
+type contractContractField struct {
+	Name         string         `json:"name"`
+	Label        string         `json:"label"`
+	Type         string         `json:"type"`
+	Selector     string         `json:"selector,omitempty"`
+	Required     bool           `json:"required"`
+	VisibleWhen  []*Condition   `json:"visible_when"`
+	RequiredWhen *Condition     `json:"required_when"`
+	DisabledWhen *Condition     `json:"disabled_when"`
+	Options      []string       `json:"options,omitempty"`
+	Min          *int64         `json:"min"`
+	Max          *int64         `json:"max"`
+	Step         *float64       `json:"step"`
+	Multiple     bool           `json:"multiple"`
+	Editable     bool           `json:"editable"`
+	NotEditable  bool           `json:"not_editable"`
+	Reveal       []contractStep `json:"reveal,omitempty"`
 	field        Field
 	visible      bool
 	blocked      bool
 }
-type loupeLayout struct {
+type contractLayout struct {
 	initialIndex int
-	Key          string             `json:"key"`
-	Steps        []loupeLayoutChild `json:"steps,omitempty"`
-	Tabs         []loupeLayoutChild `json:"tabs,omitempty"`
+	Key          string                `json:"key"`
+	Steps        []contractLayoutChild `json:"steps,omitempty"`
+	Tabs         []contractLayoutChild `json:"tabs,omitempty"`
 }
-type loupeLayoutChild struct {
+type contractLayoutChild struct {
 	Index       int          `json:"index"`
 	Label       string       `json:"label"`
 	Fields      []string     `json:"fields"`
 	VisibleWhen []*Condition `json:"visible_when"`
 }
-type loupeUnsupported struct {
+type contractUnsupported struct {
 	Field  string `json:"field,omitempty"`
 	Reason string `json:"reason"`
 }
-type loupeActionContract struct {
-	Name       string               `json:"name"`
-	Label      string               `json:"label"`
-	Confirm    bool                 `json:"confirm"`
-	FormFields []loupeContractField `json:"form_fields"`
-	Cancel     loupeCancelContract  `json:"cancel"`
-	Success    loupeSuccessContract `json:"success"`
+type contractActionContract struct {
+	Name       string                  `json:"name"`
+	Label      string                  `json:"label"`
+	Confirm    bool                    `json:"confirm"`
+	FormFields []contractContractField `json:"form_fields"`
+	Cancel     contractCancelContract  `json:"cancel"`
+	Success    contractSuccessContract `json:"success"`
 }
-type loupeCancelContract struct {
+type contractCancelContract struct {
 	ClosesDialog    bool `json:"closes_dialog"`
 	SendsRequest    bool `json:"sends_request"`
 	KeepsFormValues bool `json:"keeps_form_values"`
 }
-type loupeSuccessContract struct {
+type contractSuccessContract struct {
 	ClosesDialog bool `json:"closes_dialog"`
 	Reloads      bool `json:"reloads"`
 	Flash        bool `json:"flash"`
 	SideEffects  bool `json:"side_effects"`
 }
 
-var loupeNonSlug = regexp.MustCompile(`[^a-z0-9]+`)
+var contractNonSlug = regexp.MustCompile(`[^a-z0-9]+`)
 
-func loupeLayoutKey(n SchemaNode) string {
+func contractLayoutKey(n SchemaNode) string {
 	fallback := "tabs"
 	if n.Kind == "wizard" {
 		fallback = "wizard"
@@ -131,13 +131,13 @@ func loupeLayoutKey(n SchemaNode) string {
 	if len(n.Children) == 0 || n.Children[0].Label == "" {
 		return fallback
 	}
-	return strings.Trim(loupeNonSlug.ReplaceAllString(strings.ToLower(n.Children[0].Label), "-"), "-")
+	return strings.Trim(contractNonSlug.ReplaceAllString(strings.ToLower(n.Children[0].Label), "-"), "-")
 }
-func loupeAttr(name, value string) string {
+func contractAttr(name, value string) string {
 	value = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\a `, "\r", `\d `, "\x00", "�").Replace(value)
 	return fmt.Sprintf(`[%s="%s"]`, name, value)
 }
-func loupeNative(f Field) bool {
+func contractNative(f Field) bool {
 	switch f.Type {
 	case "text", "email", "number", "url", "tel", "textarea", "date", "time", "datetime":
 		return true
@@ -146,13 +146,13 @@ func loupeNative(f Field) bool {
 	}
 	return false
 }
-func loupeText(f Field) bool {
+func contractText(f Field) bool {
 	return f.Type == "text" || f.Type == "email" || f.Type == "textarea" || f.Type == "url" || f.Type == "tel"
 }
-func loupeEditable(f Field, disabled *Condition) bool {
+func contractEditable(f Field, disabled *Condition) bool {
 	return (f.Type == "text" || f.Type == "email" || f.Type == "number" || f.Type == "textarea") && !f.Disabled && !f.ReadOnly && !f.NotEditable && disabled == nil
 }
-func loupeSample(f Field) string {
+func contractSample(f Field) string {
 	if f.Type == "number" {
 		if f.Min != nil {
 			return fmt.Sprint(*f.Min)
@@ -174,8 +174,8 @@ func loupeSample(f Field) string {
 	}
 	return s
 }
-func loupeFieldChecks(t translator, f Field, visible bool, selector string, disabled *Condition) loupeFieldValidation {
-	out := loupeFieldValidation{Field: f.Name, Label: f.Label, Control: f.Type, Selector: selector, Visible: &visible, Editable: loupeEditable(f, disabled), Status: "SKIP", Reason: "no_declarative_cases"}
+func contractFieldChecks(t translator, f Field, visible bool, selector string, disabled *Condition) contractFieldValidation {
+	out := contractFieldValidation{Field: f.Name, Label: f.Label, Control: f.Type, Selector: selector, Visible: &visible, Editable: contractEditable(f, disabled), Status: "SKIP", Reason: "no_declarative_cases"}
 	for _, x := range []struct {
 		yes  bool
 		name string
@@ -218,11 +218,11 @@ func loupeFieldChecks(t translator, f Field, visible bool, selector string, disa
 	}
 	add := func(rule, kind string, value any, expected bool) {
 		_, msg := validateFieldValue(f, value)
-		out.LaravelCases = append(out.LaravelCases, loupeValidationCase{rule, kind, expected, msg == ""})
+		out.Cases = append(out.Cases, contractValidationCase{rule, kind, expected, msg == ""})
 	}
 	if f.Required {
 		add("required", "empty", "", false)
-		var sample any = loupeSample(f)
+		var sample any = contractSample(f)
 		switch f.Type {
 		case "checkbox", "toggle":
 			sample = true
@@ -258,15 +258,15 @@ func loupeFieldChecks(t translator, f Field, visible bool, selector string, disa
 			if (bound.delta < 0 && outside < n) || (bound.delta > 0 && outside > n) {
 				add(bound.name+":"+fmt.Sprint(n), "outside", outside, false)
 			}
-		} else if loupeText(f) && n > 0 && n <= 4096 {
+		} else if contractText(f) && n > 0 && n <= 4096 {
 			add(bound.name+":"+fmt.Sprint(n), "boundary", strings.Repeat("x", int(n)), true)
 			add(bound.name+":"+fmt.Sprint(n), "outside", strings.Repeat("x", int(n+bound.delta)), false)
 		}
 	}
-	if len(out.LaravelCases) > 0 {
+	if len(out.Cases) > 0 {
 		out.Status = "PASS"
 		out.Reason = ""
-		for _, c := range out.LaravelCases {
+		for _, c := range out.Cases {
 			if c.Expected != c.Actual {
 				out.Status = "FAIL"
 			}
@@ -275,7 +275,7 @@ func loupeFieldChecks(t translator, f Field, visible bool, selector string, disa
 	return out
 }
 
-func (route *loupeRoute) addForm(t translator, nodes []SchemaNode, fields []Field, state map[string]any, actions []Action) {
+func (route *contractRoute) addForm(t translator, nodes []SchemaNode, fields []Field, state map[string]any, actions []Action) {
 	if len(nodes) == 0 {
 		for _, f := range fields {
 			nodes = append(nodes, f.Node())
@@ -297,17 +297,17 @@ func (route *loupeRoute) addForm(t translator, nodes []SchemaNode, fields []Fiel
 	for k, v := range state {
 		initial[k] = v
 	}
-	contract := &loupeAsakaForm{Contract: "asaka-form/1", initial: initial}
-	form := &loupeForm{}
+	contract := &contractAsakaForm{Contract: "asaka-form/1", initial: initial}
+	form := &contractForm{}
 	unsupported := func(field, reason string) {
-		contract.Unsupported = append(contract.Unsupported, loupeUnsupported{field, reason})
+		contract.Unsupported = append(contract.Unsupported, contractUnsupported{field, reason})
 	}
 	counts := map[string]int{}
 	var count func([]SchemaNode)
 	count = func(ns []SchemaNode) {
 		for _, n := range ns {
 			if n.Kind == "wizard" || n.Kind == "tabs" {
-				counts[n.Kind+":"+loupeLayoutKey(n)]++
+				counts[n.Kind+":"+contractLayoutKey(n)]++
 			}
 			count(n.Children)
 		}
@@ -331,8 +331,8 @@ func (route *loupeRoute) addForm(t translator, nodes []SchemaNode, fields []Fiel
 		cp.Values = append([]string(nil), c.Values...)
 		return &cp
 	}
-	var walk func([]SchemaNode, []*Condition, []loupeStep, bool, string)
-	walk = func(ns []SchemaNode, conditions []*Condition, reveal []loupeStep, visible bool, blocked string) {
+	var walk func([]SchemaNode, []*Condition, []contractStep, bool, string)
+	walk = func(ns []SchemaNode, conditions []*Condition, reveal []contractStep, visible bool, blocked string) {
 		for _, n := range ns {
 			cs := append([]*Condition{}, conditions...)
 			shown := visible && n.Visibility.Matches(initial)
@@ -365,26 +365,26 @@ func (route *loupeRoute) addForm(t translator, nodes []SchemaNode, fields []Fiel
 				} else if strings.HasPrefix(route.Kind, "action:") {
 					scope = route.Kind
 				}
-				if loupeNative(f) {
-					sel = loupeAttr("data-asaka-form", scope) + " " + loupeAttr("data-asaka-field", f.Name) + " " + loupeAttr("name", f.Name)
+				if contractNative(f) {
+					sel = contractAttr("data-asaka-form", scope) + " " + contractAttr("data-asaka-field", f.Name) + " " + contractAttr("name", f.Name)
 				}
 				req := safeCondition(n.RequiredCond, f.Name)
 				dis := safeCondition(n.DisabledCond, f.Name)
-				cf := loupeContractField{Name: f.Name, Label: f.Label, Type: f.Type, Selector: sel, Required: f.Required, VisibleWhen: cs, RequiredWhen: req, DisabledWhen: dis, Min: f.Min, Max: f.Max, Step: f.Step, Multiple: f.Multiple, Editable: loupeEditable(f, n.DisabledCond), NotEditable: f.NotEditable, field: f, visible: shown, blocked: block != ""}
+				cf := contractContractField{Name: f.Name, Label: f.Label, Type: f.Type, Selector: sel, Required: f.Required, VisibleWhen: cs, RequiredWhen: req, DisabledWhen: dis, Min: f.Min, Max: f.Max, Step: f.Step, Multiple: f.Multiple, Editable: contractEditable(f, n.DisabledCond), NotEditable: f.NotEditable, field: f, visible: shown, blocked: block != ""}
 				if f.Type != "belongs_to" && f.OptionsResolver == nil {
 					for _, o := range f.Options {
 						cf.Options = append(cf.Options, o.Value)
 					}
 				}
 				if block == "" {
-					cf.Reveal = append([]loupeStep(nil), reveal...)
+					cf.Reveal = append([]contractStep(nil), reveal...)
 				} else {
 					unsupported(f.Name, block)
 				}
 				if n.RequiredCond != nil && n.RequiredCond.Matches(initial) {
 					f.Required = true
 				}
-				route.FieldValidation = append(route.FieldValidation, loupeFieldChecks(t, f, shown, sel, n.DisabledCond))
+				route.FieldValidation = append(route.FieldValidation, contractFieldChecks(t, f, shown, sel, n.DisabledCond))
 				contract.Fields = append(contract.Fields, cf)
 				for _, x := range []struct {
 					yes    bool
@@ -397,13 +397,13 @@ func (route *loupeRoute) addForm(t translator, nodes []SchemaNode, fields []Fiel
 				continue
 			}
 			if n.Kind == "wizard" || n.Kind == "tabs" {
-				key := loupeLayoutKey(n)
+				key := contractLayoutKey(n)
 				duplicate := counts[n.Kind+":"+key] > 1
 				if duplicate {
 					unsupported("", "duplicate_"+n.Kind+"_key")
 				}
-				layout := loupeLayout{Key: key}
-				wiz := loupeWizard{Next: loupeAttr("data-asaka-wizard", key) + " [data-asaka-wizard-next]", Previous: loupeAttr("data-asaka-wizard", key) + " [data-asaka-wizard-previous]", Start: 1}
+				layout := contractLayout{Key: key}
+				wiz := contractWizard{Next: contractAttr("data-asaka-wizard", key) + " [data-asaka-wizard-next]", Previous: contractAttr("data-asaka-wizard", key) + " [data-asaka-wizard-previous]", Start: 1}
 				first := -1
 				rank := 0
 				for j, child := range n.Children {
@@ -428,14 +428,14 @@ func (route *loupeRoute) addForm(t translator, nodes []SchemaNode, fields []Fiel
 							childCS = append(childCS, c)
 						}
 					}
-					lc := loupeLayoutChild{j, child.Label, names, childCS}
-					rr := append([]loupeStep{}, reveal...)
+					lc := contractLayoutChild{j, child.Label, names, childCS}
+					rr := append([]contractStep{}, reveal...)
 					if n.Kind == "wizard" {
 						layout.Steps = append(layout.Steps, lc)
 						if childShown {
-							wiz.Steps = append(wiz.Steps, loupeWizardStep{Selector: loupeAttr("data-asaka-wizard", key) + " " + loupeAttr("data-asaka-step", strconv.Itoa(j)), Label: child.Label, Fields: names})
+							wiz.Steps = append(wiz.Steps, contractWizardStep{Selector: contractAttr("data-asaka-wizard", key) + " " + contractAttr("data-asaka-step", strconv.Itoa(j)), Label: child.Label, Fields: names})
 							for k := 0; k < rank; k++ {
-								rr = append(rr, loupeStep{Action: "click", Selector: wiz.Next})
+								rr = append(rr, contractStep{Action: "click", Selector: wiz.Next})
 							}
 							rank++
 						} else {
@@ -444,7 +444,7 @@ func (route *loupeRoute) addForm(t translator, nodes []SchemaNode, fields []Fiel
 					} else {
 						layout.Tabs = append(layout.Tabs, lc)
 						if j != first {
-							rr = append(rr, loupeStep{Action: "click", Selector: loupeAttr("data-asaka-tabs", key) + " " + loupeAttr("data-asaka-tab", strconv.Itoa(j))})
+							rr = append(rr, contractStep{Action: "click", Selector: contractAttr("data-asaka-tabs", key) + " " + contractAttr("data-asaka-tab", strconv.Itoa(j))})
 						}
 					}
 					childBlock := block
@@ -477,11 +477,11 @@ func (route *loupeRoute) addForm(t translator, nodes []SchemaNode, fields []Fiel
 			}
 			continue
 		}
-		form.Actions = append(form.Actions, loupeFormAction{Selector: loupeAttr("data-asaka-action", a.Name), Dialog: loupeAttr("data-asaka-action-dialog", a.Name), Close: loupeAttr("data-asaka-action-dialog", a.Name) + " [data-asaka-action-cancel]", Name: a.Name, Label: a.Label, Modal: true, CloseButton: true})
-		ac := loupeActionContract{Name: a.Name, Label: a.Label, Confirm: a.RequiresConfirmation || a.ConfirmMessage != "", FormFields: []loupeContractField{}, Cancel: loupeCancelContract{true, false, true}, Success: loupeSuccessContract{true, true, true, true}}
+		form.Actions = append(form.Actions, contractFormAction{Selector: contractAttr("data-asaka-action", a.Name), Dialog: contractAttr("data-asaka-action-dialog", a.Name), Close: contractAttr("data-asaka-action-dialog", a.Name) + " [data-asaka-action-cancel]", Name: a.Name, Label: a.Label, Modal: true, CloseButton: true})
+		ac := contractActionContract{Name: a.Name, Label: a.Label, Confirm: a.RequiresConfirmation || a.ConfirmMessage != "", FormFields: []contractContractField{}, Cancel: contractCancelContract{true, false, true}, Success: contractSuccessContract{true, true, true, true}}
 
 		if len(a.Form) > 0 {
-			actionRoute := loupeRoute{Kind: "action:" + a.Name}
+			actionRoute := contractRoute{Kind: "action:" + a.Name}
 			actionRoute.addForm(t, a.Form, nil, nil, nil)
 			ac.FormFields = actionRoute.AsakaForm.Fields
 			contract.Unsupported = append(contract.Unsupported, actionRoute.AsakaForm.Unsupported...)
@@ -493,11 +493,11 @@ func (route *loupeRoute) addForm(t translator, nodes []SchemaNode, fields []Fiel
 	form.Partial = len(contract.Unsupported) > 0
 	route.Form = form
 	route.AsakaForm = contract
-	route.Hash = hashLoupeValue(struct {
+	route.Hash = hashContractValue(struct {
 		Base       string
-		Validation []loupeFieldValidation
-		Form       *loupeForm
-		Asaka      *loupeAsakaForm
+		Validation []contractFieldValidation
+		Form       *contractForm
+		Asaka      *contractAsakaForm
 	}{route.Hash, route.FieldValidation, form, contract})
 }
 

@@ -1096,29 +1096,128 @@ route.Get("/admin/reports/pivot", panel.WithGuard(func(r *web.Request) *web.Resp
 
 Wrap the route in `panel.WithGuard`, as above: the props include navigation counts and the tenant list, and the guard also applies the user's language and the tenant picker. Add your props as new top-level keys (do not change nested values, which can be the panel's own state, and do not use `asaka`, which carries the assistant). Without `PageProps` the page still renders, but the assistant launcher, flash messages and notifications queued for the next page (toasts) are missing there. `panel.PanelMeta(r)` still returns only the `panel` prop.
 
-## Visual tests with Loupe (v0.37+)
+## Form contract checks (v0.41+)
 
-[Loupe](https://github.com/qalainau/loupe) is a browser test CLI. Turn on its manifest for a panel and Loupe can check every admin page, and the forms on them, without hand-written tests:
+The form contract is a JSON manifest of the pages and fields visible to the signed-in user. Enable it before mounting the panel:
 
 ```go
-panel.WithLoupe(asaka.LoupeConfig{
-    Enabled:       os.Getenv("ASAKA_LOUPE") == "1",
-    FormScenarios: true, // optional: generated form scenarios that never submit
+panel.WithContract(asaka.ContractConfig{
+    Enabled:       os.Getenv("ASAKA_CONTRACT") == "1",
+    FormScenarios: true, // optional scenarios that never submit
 })
 ```
 
-```sh
-loupe check --url http://localhost:8080/admin --read-only        # reads /admin/_loupe/manifest.json
-loupe generate --url http://localhost:8080/admin --out loupe.yaml  # writes the form scenarios to a file
+`GET {prefix}/_contract/manifest.json` uses the panel guard. With `APP_ENV=production`, it is off unless `AllowInProduction` is set. The JSON version is `"1"`; routes include `field_validation` with `cases`, `form`, `asaka_form` and a `hash` of the schema. Create, edit and custom-page contracts describe declarative fields, constraints, `VisibleWhen`/`RequiredWhen`/`DisabledWhen`, tab and wizard reveal steps, wizard order, and action cancel/confirm states. Closures and the data behind option resolvers are not exported.
+
+Use the Go check in a test:
+
+```go
+func TestForms(t *testing.T) {
+    panel := newPanel()
+    asakatest.New(t, panel).CheckContract()
+}
 ```
 
-- `GET {prefix}/_loupe/manifest.json` sits behind the panel guard and describes what **the signed-in user** sees: run Loupe once per role with that role's session cookie. Hidden fields are left out by name, read-only fields are `editable: false`, and a create page the role may not use is expected to answer `403`.
-- With `APP_ENV=production` the manifest is off unless `AllowInProduction` is set.
-- Create, edit and custom-page routes describe each field (type, required, min/max, length, step, options), its `VisibleWhen`/`RequiredWhen`/`DisabledWhen`, the clicks that reveal it inside tabs or a wizard, the wizard order and each action's expected state after cancel or confirm. Only declarative values are exported: closures, option resolvers and data behind them are not.
-- Fields Asaka cannot describe yet are listed under `asaka_form.unsupported` with a reason (searchable or multiple select, `belongs_to`, repeater, builder, key-value, editors, file upload, custom fields, option resolvers, `AfterStateUpdated`), so a gap is visible instead of silently untested.
-- Each route has a `hash` of its schema; `loupe check --affected` re-checks only the routes whose fields, constraints, conditions or actions changed.
-- Form scenarios (`FormScenarios: true`) flip conditions and check that typed values survive, check required-when rules, walk the wizard back and forth, cancel actions, and open every tab to confirm that a field hidden from the role never appears. They do not submit, so they are safe to run against shared data; an action's confirmed state is described but not executed.
-- The bundled pages render stable hooks for your own tests too: `data-asaka-field="<name>"`, `data-asaka-error="<name>"`, `data-asaka-wizard`, `data-asaka-step`, `data-asaka-tab`, and `name` on inputs. Projects with copied pages need `asaka install --force` to get them.
+Run it with `go test ./...`. `asakatest.New` enables the manifest if the panel has no contract configuration. For an application mounted elsewhere, pass its request transport to `asakatest.CheckContract(t, panel, serve)`.
+
+Run once for each role. `ContractAs` applies a cookie or header to every request; its role name is used only for failure messages and subtest names:
+
+```go
+h := asakatest.New(t, panel)
+h.CheckContract(asakatest.ContractAs("clerk", func(r *http.Request) {
+    r.AddCookie(clerkCookie) // the application's test session cookie
+}))
+```
+
+The Go check reports definition errors (`unknown_condition_op`, `condition_unavailable`, `duplicate_wizard_key`, `duplicate_tabs_key`) and failed `field_validation` cases. It sends invalid create requests to check required fields, conditional required fields, hidden required fields and numeric bounds. A denied create route must refuse both GET and POST with 403. Inertia page props are checked for hidden names in the form definition and record/state. Hidden fields are omitted by name from the manifest; fields the role cannot edit have `not_editable: true` and `editable: false`.
+
+The checks never submit a valid form. An optional-field probe needs an independent required field to keep the request invalid; if there is none, the Go check logs a coverage gap and does not send that probe. It does not POST edit forms or custom pages, or test confirmed actions and their side effects. Hooks, relation options and record loading may still need your application's database.
+
+With `FormScenarios: true` the manifest also lists generated `form_scenario` routes, each a path and a list of steps for a browser. Scenarios flip conditions, check required and disabled states, check that typed values survive hiding and reopening, walk wizards, cancel action dialogs, and open tabs to check the fields visible to that role. They never submit. Asaka does not ship a browser runner: copy the step runner below into a Playwright spec (import `expect`, `test` and `type Page` from `@playwright/test`):
+
+```ts
+async function runContractSteps(
+    page: Page,
+    steps: { action: string; selector?: string; value?: string; name?: string }[],
+) {
+    for (const step of steps) {
+        const target = page.locator(step.selector || 'html').first(); // a selector means its first match, as querySelector does
+        switch (step.action) {
+            case 'click':
+                await target.click();
+                break;
+            case 'fill':
+                await target.fill(step.value ?? '');
+                break;
+            case 'select':
+                await target.selectOption(step.value ?? '');
+                break;
+            case 'wait_visible':
+                await expect(target).toBeVisible();
+                break;
+            case 'wait_hidden':
+                await expect(target).toBeHidden();
+                break;
+            case 'wait_fn':
+                await page.waitForFunction(step.value!);
+                break;
+            case 'assert_value':
+                await expect(target).toHaveValue(step.value ?? '');
+                break;
+            case 'assert_disabled':
+                await expect(target).toBeDisabled();
+                break;
+            case 'assert_eval':
+                expect(await page.evaluate(step.value!)).toBeTruthy();
+                break;
+            case 'scroll':
+                if (step.selector) await target.scrollIntoViewIfNeeded();
+                else
+                    await page.evaluate(
+                        (where) => window.scrollTo(0, where === 'top' ? 0 : document.documentElement.scrollHeight),
+                        step.value,
+                    );
+                break;
+            case 'snap':
+                break;
+            case 'assert_no_overflow':
+                expect(
+                    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+                ).toBeTruthy();
+                break;
+            default:
+                throw new Error(`Unknown contract step: ${step.action}`);
+        }
+    }
+}
+```
+
+A spec that runs every scenario for the signed-in visitor:
+
+```ts
+test('form contract', async ({ page }) => {
+    test.setTimeout(300_000);
+    const response = await page.request.get('/admin/_contract/manifest.json');
+    test.skip(response.status() === 404, 'the contract manifest is off');
+    const scenarios = (await response.json()).routes.filter((r: { kind: string }) => r.kind === 'form_scenario');
+    const failures: string[] = [];
+    for (const scenario of scenarios) {
+        try {
+            await page.goto(scenario.path);
+            await runContractSteps(page, scenario.steps);
+        } catch (err) {
+            failures.push(`${scenario.name}: ${String(err).split('\n')[0]}`);
+        }
+    }
+    expect(failures).toEqual([]);
+});
+```
+
+`page.request` shares the page's cookies, so sign in (or switch role) on the page first and the manifest is that role's.
+
+Fields and layouts not covered are listed in `asaka_form.unsupported`, with reasons: searchable or multiple selects, `belongs_to`, repeaters, builders, key-value fields, editors, uploads, custom fields, option resolvers, `AfterStateUpdated` and collapsed sections, among others. Except for the definition errors above, these are logged as coverage gaps. The checks do not cover unsupported behaviour. Use declarative condition operators (`==`, `!=`, `in`, `not_in`, `truthy`, `falsy`, `>`, `<`, `>=`, `<=`); an unknown operator such as `=` is treated as always true and reported as `unknown_condition_op`. The server enforces `RequiredWhen`, and a field hidden by `VisibleWhen` is not required.
+
+Stable hooks for other tests are `data-asaka-form`, `data-asaka-field="<name>"`, `data-asaka-error="<name>"`, `data-asaka-wizard`, `data-asaka-step`, `data-asaka-tab` and input `name`. Projects with copied pages need `asaka install --force` to get the current hooks.
 
 ## Saved views (v0.39+)
 
