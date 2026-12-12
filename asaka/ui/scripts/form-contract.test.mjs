@@ -33,7 +33,14 @@ function nodes(tree, type) {
     if (!tree || typeof tree !== 'object') return [];
     return [...(tree.type === type ? [tree] : []), ...tree.children.flatMap((child) => nodes(child, type))];
 }
-const props = { formValues: {}, formErrors: {}, relationOptions: {}, onChange() {}, t: (x) => x, tLabel: (x) => x };
+const props = {
+    formValues: {},
+    formErrors: {},
+    relationOptions: {},
+    onChange() {},
+    t: (x) => x,
+    tLabel: (x) => x,
+};
 
 test('reactive required and disabled rules reach the field and native control', () => {
     const node = {
@@ -209,7 +216,8 @@ test('interactive fields expose stable hooks without changing their values', () 
     );
     assert.match(upload, /data-asaka-file-input/);
     assert.match(upload, /onChange=\{\(e\) => void handleFiles\(e.target.files\)\}/);
-    assert.match(upload, /fetch\(`\$\{prefix\}\/upload`/); // File selection writes immediately, so there is no upload scenario.
+    assert.match(upload, /fetch\(`\$\{prefix\}\/upload`/);
+    assert.match(upload, /data-asaka-uploaded-file=\{url\}/);
 });
 
 test('choice wrappers report scalar and multiple values for selects and relations', () => {
@@ -240,4 +248,72 @@ test('choice wrappers report scalar and multiple values for selects and relation
             assert.equal(tree.props['data-asaka-value'], multiple ? '["one","two"]' : 'one');
         }
     }
+});
+
+test('preloaded belongs_to controls expose native choice selectors and the selected id', () => {
+    const tree = fieldView({
+        ...props,
+        field: { name: 'owner_id', label: 'Owner', type: 'belongs_to' },
+        relationOptions: { owner_id: [{ value: '7', label: 'Allowed owner' }] },
+        formValues: { owner_id: '7' },
+    });
+    assert.equal(tree.props['data-asaka-field'], 'owner_id');
+    assert.equal(tree.props['data-asaka-value'], '7');
+    const select = nodes(tree, 'select')[0];
+    assert.equal(select.props.name, 'owner_id');
+    assert.equal(select.props.value, '7');
+    assert.deepEqual(
+        nodes(select, 'option').map((option) => option.props.value),
+        ['', '7'],
+    );
+});
+
+test('upload steps can target the file input and wait for image or document previews', () => {
+    const uploadSource = extract('function FileUploadField(', 'function RichEditorField(');
+    const hooks = {
+        element: h,
+        useState,
+        useRef: (value) => ({ current: value }),
+        useMemo: (fn) => fn(),
+        useI18n: () => props,
+        parseStringArray: (value) => value,
+        isImageUrl: (url) => url.endsWith('.png'),
+        UploadCloud: 'UploadCloud',
+        Loader2: 'Loader2',
+        X: 'X',
+        FileText: 'FileText',
+    };
+    const view = new Function(...Object.keys(hooks), `${uploadSource}; return FileUploadField;`)(
+        ...Object.values(hooks),
+    );
+    for (const name of ['contract.png', 'contract.txt']) {
+        const url = `/uploads/${name}`;
+        const tree = view({
+            field: { name: 'file', accept: 'image/*', max_size_kb: 10 },
+            value: url,
+            prefix: '/admin',
+        });
+        const input = nodes(tree, 'input').find((node) => node.props['data-asaka-file-input'] !== undefined);
+        assert.equal(input.props.type, 'file');
+        assert.equal(input.props.accept, 'image/*');
+        assert.equal(typeof input.props.onChange, 'function');
+        assert.equal(nodes(tree, 'div').filter((node) => node.props['data-asaka-uploaded-file'] === url).length, 1);
+    }
+});
+
+test('every header action button receives the server disabled state', () => {
+    for (const name of ['CustomPage', 'ResourceEdit', 'ResourceView']) {
+        const page = readFileSync(new URL(`../../stubs/pages/Admin/${name}.tsx`, import.meta.url), 'utf8');
+        const start =
+            page.indexOf('header_actions.map(') >= 0
+                ? page.indexOf('header_actions.map(')
+                : page.indexOf('header_actions ?? []');
+        const button = page.slice(start, page.indexOf('</button>', start));
+        assert.match(button, /disabled=\{act.disabled\}/, name);
+    }
+    const index = readFileSync(new URL('../../stubs/pages/Admin/ResourceIndex.tsx', import.meta.url), 'utf8');
+    const start = index.indexOf('ungroupedHeaderActions.map(');
+    assert.match(index.slice(start, index.indexOf('</button>', start)), /disabled=\{act.disabled\}/);
+    assert.match(index, /disabled: act.disabled/);
+    assert.match(index, /disabled=\{item.disabled\}/);
 });

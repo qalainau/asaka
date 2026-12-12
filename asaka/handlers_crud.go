@@ -513,7 +513,10 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 	}
 
 	// A header action is for no record: its Authorize is asked first, and the body's ids and selection are not read at all.
-	if isHeader && action.Authorize != nil && !action.Authorize(r, nil) {
+	if isHeader && ((action.Authorize != nil && !action.Authorize(r, nil)) || (action.Visible != nil && !action.Visible(nil)) || (action.Disabled != nil && action.Disabled(nil))) {
+		if isAPI(r) {
+			return apiErrorResponse(403)
+		}
 		return web.Abort(http.StatusForbidden)
 	}
 

@@ -1107,7 +1107,7 @@ panel.WithContract(asaka.ContractConfig{
 })
 ```
 
-`GET {prefix}/_contract/manifest.json` uses the panel guard. With `APP_ENV=production`, it is off unless `AllowInProduction` is set. The JSON version is `"1"`; routes include `field_validation` with `cases`, `form`, `asaka_form` and a `hash` of the schema. Create, edit and custom-page contracts describe declarative fields, constraints, `VisibleWhen`/`RequiredWhen`/`DisabledWhen`, tab and wizard reveal steps, wizard order, and action cancel/confirm states. Closures and the data behind option resolvers are not exported.
+`GET {prefix}/_contract/manifest.json` uses the panel guard. With `APP_ENV=production`, it is off unless `AllowInProduction` is set. The JSON version is `"2"`; the checker accepts `"1"` and `"2"`; routes include `field_validation` with `cases`, `form`, `asaka_form` and a `hash` of the schema. Create, edit and custom-page contracts describe declarative fields, constraints, `VisibleWhen`/`RequiredWhen`/`DisabledWhen`, tab and wizard reveal steps, wizard order, and action cancel/confirm states. Closures and the data behind option resolvers are not exported.
 
 Use the Go check in a test:
 
@@ -1143,16 +1143,84 @@ What `CheckContract` checks, for the role it runs as:
 
 With no write options the check saves nothing. Edit, view, row and bulk action, and history checks need a record the role can read, so seed one in the test. When a probe cannot be kept invalid (no other required field to leave empty), or an action has no sample record, it is logged as a coverage gap and not sent. The manifest includes field samples and initial state, handler action names, scopes, endpoints and whether they are offered, and the saved views endpoint for resources the identity may view. Not covered: custom business rules or external side effects being correct, skipped actions, and, in the browser scenarios, the fields listed under `asaka_form.unsupported`.
 
+
+### Header actions (v0.44)
+
+Resource header actions evaluate `Visible` and `Disabled` callbacks with a `nil` record.
+
+- **Hidden actions** are omitted from the rendered page and return HTTP `403` on `POST`.
+- **Disabled actions** render with a disabled button and return HTTP `403` on `POST`.
+
+**Migration:** Callbacks shared between header actions and row actions must handle a `nil` record safely before dereferencing it.
+
+### Relations and uploads (v0.44)
+
+- `belongs_to` fields sample one record ID permitted by the active tenant and scope.
+- `ContractWrites` submits nonexistent ID `2147483000` and expects HTTP `422`.
+- Browser scenarios select from preloaded non-async relation options.
+- Recorded gaps: `belongs_to_no_record` (no accessible record available to sample) and `belongs_to_async_search` (async search relations are not selected).
+
+- **Manifest fields:** `upload_endpoint`, `accept`, `max_size_kb`, `upload_file` (`{name, mime, base64}`), and `upload_gap`.
+- **`ContractWrites` flow:** Before allowed `create` requests, `ContractWrites` sends a multipart `POST` with a tiny PNG, TXT, CSV, or PDF file matching `Accept` for each editable, available upload field, then uses the returned URL/path as the sample value (or as an array when multiple uploads are enabled).
+- **Disk cleanup:** Uploaded files remain on the upload disk after runs. Callers performing cleanup should remove only newly created `*_contract.png`, `*_contract.txt`, `*_contract.csv`, and `*_contract.pdf` files. Files uploaded during browser runs also remain on disk.
+- **Validation gaps (`upload_accept_not_enforced`, `upload_max_size_not_enforced`):** The upload route enforces panel-wide type/content checks and size limits, while per-field `Accept` and `MaxSizeKB` are not bound server-side (`max_size_kb` is client-supplied).
+- **Other upload gaps:** `uploads_disabled`, `upload_endpoint_unavailable`, and `file_upload_no_sample`.
+
+```go
+// Imports: os, path/filepath, strings, testing.
+func cleanupContractUploads(t *testing.T, uploadDir string) {
+    t.Helper()
+    before, err := os.ReadDir(uploadDir)
+    if err != nil && !os.IsNotExist(err) {
+        t.Fatal(err)
+    }
+    existing := make(map[string]bool, len(before))
+    for _, file := range before {
+        existing[file.Name()] = true
+    }
+    t.Cleanup(func() {
+        after, err := os.ReadDir(uploadDir)
+        if os.IsNotExist(err) {
+            return
+        }
+        if err != nil {
+            t.Error(err)
+            return
+        }
+        for _, file := range after {
+            if file.IsDir() || existing[file.Name()] {
+                continue
+            }
+            for _, ext := range []string{"png", "txt", "csv", "pdf"} {
+                if strings.HasSuffix(file.Name(), "_contract."+ext) {
+                    if err := os.Remove(filepath.Join(uploadDir, file.Name())); err != nil {
+                        t.Error(err)
+                    }
+                    break
+                }
+            }
+        }
+    })
+}
+
+// Before CheckContract(..., asakatest.ContractWrites()). A Go test runs in its package's folder,
+// so give the upload folder as seen from there (here the test is in tests/feature).
+cleanupContractUploads(t, "../../storage/app/private/asaka/uploads")
+```
+
+- `<route>-upload-<field>` steps call `setInputFiles` and then wait via the generated `wait_fn` until `data-asaka-uploaded-file` is present.
+- Generated scenarios never submit the record form, but executing the upload step still writes the uploaded file to the upload disk.
+
 With `FormScenarios: true` the manifest also lists generated `form_scenario` routes, each a path and a list of steps for a browser. Scenarios flip conditions, check required and disabled states, check that typed values survive hiding and reopening, walk wizards, cancel action dialogs, and open tabs to check the fields visible to that role.
 
-Generated `form_scenario` routes exercise interactive fields without adding new runner actions or changing the existing full `runContractSteps` flow. Each scenario starts with `page.goto` and never submits the form. `<route>-choose-<field>` exercises static native and searchable selects, with multi-select picking two options and then removing one; static searchable selects and multi-selects can also drive visible and required scenarios when both condition states can be reached. `<route>-rows-<field>` adds one `repeater`, `builder`, or `key_value` row, checks the count, fills the first plain input if present, removes the added row, and checks the original count. `<route>-edit-<field>` fills `rich_editor`, `markdown_editor`, and `code_editor` fields and checks the text.
+Generated `form_scenario` routes exercise interactive fields through the `runContractSteps` flow. Each scenario starts with `page.goto` and never submits the form. `<route>-choose-<field>` exercises static native and searchable selects, with multi-select picking two options and then removing one; static searchable selects and multi-selects can also drive visible and required scenarios when both condition states can be reached. `<route>-rows-<field>` adds one `repeater`, `builder`, or `key_value` row, checks the count, fills the first plain input if present, removes the added row, and checks the original count. `<route>-edit-<field>` fills `rich_editor`, `markdown_editor`, and `code_editor` fields and checks the text.
 
 Asaka does not ship a browser runner: copy the step runner below into a Playwright spec (import `expect`, `test` and `type Page` from `@playwright/test`):
 
 ```ts
 async function runContractSteps(
     page: Page,
-    steps: { action: string; selector?: string; value?: string; name?: string }[],
+    steps: { action: string; selector?: string; value?: string; name?: string; file?: { name: string; mime: string; base64: string } }[],
 ) {
     for (const step of steps) {
         const target = page.locator(step.selector || 'html').first(); // a selector means its first match, as querySelector does
@@ -1162,6 +1230,13 @@ async function runContractSteps(
                 break;
             case 'fill':
                 await target.fill(step.value ?? '');
+                break;
+            case 'upload':
+                await page.locator(step.selector!).setInputFiles({
+                    name: step.file!.name,
+                    mimeType: step.file!.mime,
+                    buffer: Buffer.from(step.file!.base64, 'base64'),
+                });
                 break;
             case 'select':
                 await target.selectOption(step.value ?? '');
@@ -1229,7 +1304,7 @@ test('form contract', async ({ page }) => {
 
 `page.request` shares the page's cookies, so sign in (or switch role) on the page first and the manifest is that role's.
 
-Fields and layouts not covered are listed in `asaka_form.unsupported`, with reasons. Several cases remain uncovered or stay reported as gaps. Static selects with no options remain `empty_options` coverage gaps. Row bounds that prevent safe add and remove stay `row_bounds` gaps, and builders without blocks or multi-selects with fewer than two options also remain gaps. Editors only have dedicated edit scenarios, while wizard-return and action-cancel continue using native editable fields. Coverage still excludes `belongs_to` and `options_resolver` fields because their dynamic candidates are unavailable in the manifest, along with custom fields, `AfterStateUpdated`, `file_upload` (choosing a file immediately POSTs to the upload endpoint, so no upload scenario is generated), collapsed sections and unavailable conditions, callback business logic, and external effects. Except for the definition errors above, these are logged as coverage gaps. The checks do not cover unsupported behaviour. Use declarative condition operators (`==`, `!=`, `in`, `not_in`, `truthy`, `falsy`, `>`, `<`, `>=`, `<=`); an unknown operator such as `=` is treated as always true and reported as `unknown_condition_op`. The server enforces `RequiredWhen`, and a field hidden by `VisibleWhen` is not required.
+Fields and layouts not covered are listed in `asaka_form.unsupported`, with reasons. Several cases remain uncovered or stay reported as gaps. Static selects with no options remain `empty_options` coverage gaps. Row bounds that prevent safe add and remove stay `row_bounds` gaps, and builders without blocks or multi-selects with fewer than two options also remain gaps. Editors only have dedicated edit scenarios, while wizard-return and action-cancel continue using native editable fields. Coverage still excludes `options_resolver` fields, custom fields, `AfterStateUpdated`, collapsed sections and unavailable conditions, callback business logic, and external effects. Relation and upload gaps are described above. Except for the definition errors above, these are logged as coverage gaps. The checks do not cover unsupported behaviour. Use declarative condition operators (`==`, `!=`, `in`, `not_in`, `truthy`, `falsy`, `>`, `<`, `>=`, `<=`); an unknown operator such as `=` is treated as always true and reported as `unknown_condition_op`. The server enforces `RequiredWhen`, and a field hidden by `VisibleWhen` is not required.
 
 These scenarios rely on stable `data-asaka-*` attributes. Select controls expose `data-asaka-trigger`, `data-asaka-search`, `data-asaka-option="<value>"`, and `data-asaka-remove-value="<value>"`, while the field wrapper exposes `data-asaka-value` as a single string or a JSON string array. Collection controls expose `data-asaka-add-row`, `data-asaka-row`, and `data-asaka-remove-row`, and editors and file inputs expose `data-asaka-editor` and `data-asaka-file-input`.
 

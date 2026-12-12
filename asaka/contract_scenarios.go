@@ -27,7 +27,7 @@ func (route contractRoute) formScenarios() []contractRoute {
 	}
 	var first *contractContractField
 	for i := range fields {
-		if fields[i].Editable && fields[i].visible && !fields[i].blocked {
+		if contractEditable(fields[i].field, fields[i].DisabledWhen) && fields[i].visible && !fields[i].blocked {
 			first = &fields[i]
 			break
 		}
@@ -81,7 +81,7 @@ func (route contractRoute) formScenarios() []contractRoute {
 		return f, yes, no, hasYes && hasNo
 	}
 	set := func(f *contractContractField, v string) []contractStep {
-		if f.Type != "select" {
+		if f.Type != "select" && f.Type != "belongs_to" {
 			return []contractStep{{Action: "fill", Selector: f.Selector, Value: v}}
 		}
 		if !f.field.Searchable && !f.Multiple {
@@ -168,15 +168,27 @@ func (route contractRoute) formScenarios() []contractRoute {
 			steps := append(prepareField, f.Reveal...)
 			wrapper := contractAttr("data-asaka-form", scope) + " " + contractAttr("data-asaka-field", f.Name)
 			switch {
+			case f.Type == "file_upload" && f.UploadFile != nil && f.UploadEndpoint != "":
+				existing := []string{}
+				if f.Multiple {
+					existing = append(existing, contractChoiceValues(route.AsakaForm.initial[f.Name])...)
+				} else if value := route.AsakaForm.initial[f.Name]; value != nil && fmt.Sprint(value) != "" {
+					existing = append(existing, fmt.Sprint(value))
+				}
+				uploaded := "Array.from(document.querySelectorAll(" + contractJS(wrapper+" [data-asaka-uploaded-file]") + ")).some(el=>!" + contractJS(existing) + ".includes(el.getAttribute('data-asaka-uploaded-file')))"
+				steps = append(steps, contractStep{Action: "upload", Selector: wrapper + " [data-asaka-file-input]", File: f.UploadFile}, contractStep{Action: "wait_fn", Value: uploaded})
+				emit("upload", f.Name, steps)
 			case contractChoice(f.field):
 				value := f.Options[0]
 				steps = append(steps, set(&f, value)...)
 				selected := "document.querySelector(" + contractJS(wrapper) + ")?.getAttribute('data-asaka-value')"
 				if f.Multiple {
 					steps = append(steps, contractStep{Action: "wait_fn", Value: selected + "===" + contractJS(contractJS([]string{value}))})
-					steps = append(steps, contractStep{Action: "click", Selector: wrapper + " [data-asaka-trigger]"}, contractStep{Action: "click", Selector: wrapper + " " + contractAttr("data-asaka-option", f.Options[1])}, contractStep{Action: "click", Selector: wrapper + " [data-asaka-trigger]"})
-					steps = append(steps, contractStep{Action: "wait_fn", Value: selected + "===" + contractJS(contractJS([]string{value, f.Options[1]}))})
-					steps = append(steps, contractStep{Action: "click", Selector: wrapper + " " + contractAttr("data-asaka-remove-value", value)}, contractStep{Action: "wait_fn", Value: selected + "===" + contractJS(contractJS([]string{f.Options[1]}))})
+					if len(f.Options) > 1 {
+						steps = append(steps, contractStep{Action: "click", Selector: wrapper + " [data-asaka-trigger]"}, contractStep{Action: "click", Selector: wrapper + " " + contractAttr("data-asaka-option", f.Options[1])}, contractStep{Action: "click", Selector: wrapper + " [data-asaka-trigger]"})
+						steps = append(steps, contractStep{Action: "wait_fn", Value: selected + "===" + contractJS(contractJS([]string{value, f.Options[1]}))})
+						steps = append(steps, contractStep{Action: "click", Selector: wrapper + " " + contractAttr("data-asaka-remove-value", value)}, contractStep{Action: "wait_fn", Value: selected + "===" + contractJS(contractJS([]string{f.Options[1]}))})
+					}
 				} else {
 					steps = append(steps, contractStep{Action: "wait_fn", Value: selected + "===" + contractJS(value)})
 				}
@@ -254,7 +266,7 @@ func (route contractRoute) formScenarios() []contractRoute {
 					steps := append(prepare, set(control, yes)...)
 					steps = append(steps, f.Reveal...)
 					steps = append(steps, contractStep{Action: "wait_visible", Selector: target})
-					if f.Editable {
+					if f.Editable && contractNative(f.field) {
 						steps = append(steps, contractStep{Action: "fill", Selector: f.Selector, Value: contractSample(f.field)})
 					}
 					steps = append(steps, back...)
@@ -265,7 +277,7 @@ func (route contractRoute) formScenarios() []contractRoute {
 					steps = append(steps, set(control, yes)...)
 					steps = append(steps, f.Reveal...)
 					steps = append(steps, contractStep{Action: "wait_visible", Selector: target})
-					if f.Editable {
+					if f.Editable && contractNative(f.field) {
 						steps = append(steps, contractStep{Action: "assert_value", Selector: f.Selector, Value: contractSample(f.field)})
 					}
 					emit("visible", f.Name, steps)
@@ -333,7 +345,7 @@ func (route contractRoute) formScenarios() []contractRoute {
 		}
 		for _, name := range w.Steps[0].Fields {
 			f := find(name)
-			if f == nil || !f.Editable || !f.visible || f.blocked {
+			if f == nil || !f.Editable || !contractNative(f.field) || !f.visible || f.blocked {
 				continue
 			}
 			value := contractSample(f.field)
@@ -349,7 +361,7 @@ func (route contractRoute) formScenarios() []contractRoute {
 			steps := []contractStep{{Action: "fill", Selector: first.Selector, Value: value}, {Action: "scroll", Value: "top"}, {Action: "click", Selector: a.Selector}, {Action: "wait_visible", Selector: a.Dialog}}
 			if i < len(route.AsakaForm.Actions) {
 				for _, f := range route.AsakaForm.Actions[i].FormFields {
-					if f.Editable && f.visible && !f.blocked && f.Selector != "" {
+					if contractEditable(f.field, f.DisabledWhen) && f.visible && !f.blocked && f.Selector != "" {
 						steps = append(steps, contractStep{Action: "fill", Selector: f.Selector, Value: contractSample(f.field)})
 						break
 					}

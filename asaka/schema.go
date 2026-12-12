@@ -332,9 +332,13 @@ type Action struct {
 	OpenInNewTab         bool                                                                        `json:"open_in_new_tab,omitempty"`
 	Run                  func(ctx context.Context, ids []int64) (string, error)                      `json:"-"`
 	RunWithForm          func(ctx context.Context, ids []int64, data map[string]any) (string, error) `json:"-"`
-	Visible              func(record map[string]any) bool                                            `json:"-"`
-	Disabled             func(record map[string]any) bool                                            `json:"-"`
-	URLFunc              func(record map[string]any) string                                          `json:"-"`
+	// Visible hides an action when false; header actions receive nil since v0.44.
+	Visible func(record map[string]any) bool `json:"-"`
+	// Disabled disables the button and refuses execution when true; header actions receive nil since v0.44.
+	Disabled func(record map[string]any) bool `json:"-"`
+	// IsDisabled is what the page is told about a header action; the panel fills it from Disabled.
+	IsDisabled bool                               `json:"disabled,omitempty"`
+	URLFunc    func(record map[string]any) string `json:"-"`
 	// OnRecordPage shows a row action in the header of the View and Edit pages.
 	OnRecordPage bool `json:"on_record_page,omitempty"`
 	// Authorize decides who may press the action. A row or bulk action is

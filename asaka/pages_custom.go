@@ -167,6 +167,10 @@ func (p *Panel) handleCustomPageAction(r *web.Request, page *Page) *web.Response
 		return web.Abort(http.StatusNotFound)
 	}
 
+	if action.IsDisabled {
+		return web.Abort(http.StatusForbidden)
+	}
+
 	payload, _ := readJSONBody(r)
 	formData, _ := payload["data"].(map[string]any)
 	if formData == nil {

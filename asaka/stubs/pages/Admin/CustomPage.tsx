@@ -106,8 +106,9 @@ export default function CustomPage({
                                     key={act.name}
                                     type="button"
                                     data-asaka-action={act.name}
+                                    disabled={act.disabled}
                                 onClick={() => setActiveAction(act)}
-                                    className="rounded-lg bg-cyan-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-cyan-800"
+                                    className="rounded-lg bg-cyan-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-cyan-800 disabled:opacity-50"
                                 >
                                     {tLabel(act.label)}
                                 </button>

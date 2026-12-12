@@ -1664,6 +1664,7 @@ export default function ResourceIndex({
         newTab?: boolean;
         onSelect?: () => void;
         opensDialog?: boolean;
+        disabled?: boolean;
     };
 
     function renderHeaderMenu(
@@ -1676,7 +1677,7 @@ export default function ResourceIndex({
         const menuKey = `header:${key}`;
         const isOpen = openActionGroup === menuKey;
         const itemClass =
-            'flex w-full items-center px-3 py-1.5 text-start text-xs font-medium whitespace-nowrap text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800';
+            'flex w-full items-center px-3 py-1.5 text-start text-xs font-medium whitespace-nowrap text-slate-700 transition hover:bg-slate-100 disabled:opacity-50 dark:text-slate-200 dark:hover:bg-slate-800';
         return (
             <div key={menuKey} className="relative" data-action-group-menu>
                 <button
@@ -1712,6 +1713,7 @@ export default function ResourceIndex({
                             ) : (
                                 <button
                                     key={item.key}
+                                    disabled={item.disabled}
                                     type="button"
                                     onClick={() => {
                                         setOpenActionGroup(null);
@@ -1799,8 +1801,9 @@ export default function ResourceIndex({
                             <button
                                 key={act.name}
                                 type="button"
+                                disabled={act.disabled}
                                 onClick={() => handleCustomAction(act, null)}
-                                className={HEADER_BTN}
+                                className={`${HEADER_BTN} disabled:opacity-50`}
                             >
                                 {tLabel(act.label)}
                             </button>
@@ -1814,6 +1817,7 @@ export default function ResourceIndex({
                                     key: act.name,
                                     label: tLabel(act.label),
                                     onSelect: () => handleCustomAction(act, null),
+                                    disabled: act.disabled,
                                     opensDialog: Boolean(act.form?.length || act.modal_heading || act.slide_over),
                                 })),
                             ),

@@ -558,36 +558,11 @@ func (res *Resource) selectColumnsAliased(joins []relationJoin) []string {
 
 func (p *Panel) loadRelationOptions(r *web.Request, conn *db.DB, res *Resource) map[string][]Option {
 	out := make(map[string][]Option)
-	qctx, cancel := p.queryCtx(r)
-	defer cancel()
 	for _, f := range res.EffectiveFields() {
 		if f.RelationTable == "" || f.RelationLabelCol == "" || f.AsyncSearch {
 			continue
 		}
-		whereParts, args, argIdx := p.appendTenantWhere(r, res, "", nil, nil, 1)
-		whereParts, args, _ = p.appendOptionScope(r, f.RelationTable, "", whereParts, args, argIdx)
-		whereClause := ""
-		if len(whereParts) > 0 {
-			whereClause = " WHERE " + strings.Join(whereParts, " AND ")
-		}
-		q := fmt.Sprintf(`SELECT "id", %s FROM %s%s ORDER BY %s ASC, "id" LIMIT 500`, quoteIdent(f.RelationLabelCol), quoteIdent(f.RelationTable), whereClause, quoteIdent(f.RelationLabelCol))
-		q, args = p.Dialect.RewriteSQLWithArgs(q, args...)
-		sqlRows, err := conn.QueryContext(qctx, q, args...)
-		if err != nil {
-			continue
-		}
-		var opts []Option
-		for sqlRows.Next() {
-			var id int64
-			var label string
-			if err := sqlRows.Scan(&id, &label); err == nil {
-				opts = append(opts, Option{
-					Value: strconv.FormatInt(id, 10),
-					Label: label,
-				})
-			}
-		}
-		_ = sqlRows.Close()
+		opts := p.relationFieldOptions(r, conn, res, f, 500)
 		out[f.Name] = opts
 	}
 	return out
@@ -604,4 +579,34 @@ func importSummary(t translator, imported, skipped int, refused []string) string
 		msg += ": " + strings.Join(refused, "; ")
 	}
 	return msg
+}
+
+func (p *Panel) relationFieldOptions(r *web.Request, conn *db.DB, res *Resource, f Field, limit int) []Option {
+	qctx, cancel := p.queryCtx(r)
+	defer cancel()
+	whereParts, args, argIdx := p.appendTenantWhere(r, res, "", nil, nil, 1)
+	whereParts, args, _ = p.appendOptionScope(r, f.RelationTable, "", whereParts, args, argIdx)
+	whereClause := ""
+	if len(whereParts) > 0 {
+		whereClause = " WHERE " + strings.Join(whereParts, " AND ")
+	}
+	q := fmt.Sprintf(`SELECT "id", %s FROM %s%s ORDER BY %s ASC, "id" LIMIT %d`, quoteIdent(f.RelationLabelCol), quoteIdent(f.RelationTable), whereClause, quoteIdent(f.RelationLabelCol), limit)
+	q, args = p.Dialect.RewriteSQLWithArgs(q, args...)
+	sqlRows, err := conn.QueryContext(qctx, q, args...)
+	if err != nil {
+		return nil
+	}
+	var opts []Option
+	for sqlRows.Next() {
+		var id int64
+		var label string
+		if err := sqlRows.Scan(&id, &label); err == nil {
+			opts = append(opts, Option{
+				Value: strconv.FormatInt(id, 10),
+				Label: label,
+			})
+		}
+	}
+	_ = sqlRows.Close()
+	return opts
 }

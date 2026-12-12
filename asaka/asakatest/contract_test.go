@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go.laravel.com/db"
 	"go.laravel.com/db/sqlite"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -566,5 +567,131 @@ func TestCheckContractHiddenActionResponses(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestCheckContractRelationAndUploadWrites(t *testing.T) {
+	for _, tc := range []struct {
+		name                                                                 string
+		badRelation, uploadFailure, missingURL, disabled, noSample, multiple bool
+		want                                                                 string
+	}{
+		{name: "valid"},
+		{name: "multiple", multiple: true},
+		{name: "accepted-invalid-relation", badRelation: true, want: "nonexistent relation expected 422"},
+		{name: "upload-refused", uploadFailure: true, want: "upload expected 2xx"},
+		{name: "missing-url", missingURL: true, want: "upload expected 2xx"},
+		{name: "disabled-uploads", disabled: true},
+		{name: "no-upload-sample", noSample: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report := &contractReport{}
+			p := asaka.New("Test", "/admin").WithoutAuth()
+			uploads, creates, invalid := 0, 0, 0
+			file := map[string]any{"name": "attachment", "type": "file_upload", "editable": true, "multiple": tc.multiple, "accept": "text/plain", "max_size_kb": 10, "upload_endpoint": "/admin/upload", "upload_file": map[string]any{"name": "contract.txt", "mime": "text/plain", "base64": "RXhhbXBsZQo="}}
+			if tc.disabled {
+				file["upload_gap"] = "uploads_disabled"
+				delete(file, "upload_endpoint")
+			}
+			if tc.noSample {
+				delete(file, "upload_file")
+			}
+			fields := []any{map[string]any{"name": "title", "type": "text", "sample": "Example"}, map[string]any{"name": "related_id", "type": "belongs_to", "sample": "7", "editable": true}, file}
+			form := map[string]any{"fields": fields, "initial": map[string]any{}}
+			serve := func(req *http.Request) *httptest.ResponseRecorder {
+				if req.Header.Get("X-Role") != "editor" {
+					t.Error("role missing from request")
+				}
+				rec := httptest.NewRecorder()
+				switch {
+				case strings.HasSuffix(req.URL.Path, "manifest.json"):
+					_ = json.NewEncoder(rec).Encode(map[string]any{"version": "2", "routes": []any{map[string]any{"name": "records-create", "kind": "resource_create", "path": "/admin/records/create", "asaka_form": form}}})
+				case req.URL.Path == "/admin/upload":
+					uploads++
+					if err := req.ParseMultipartForm(1024); err != nil {
+						t.Fatal(err)
+					}
+					uploaded, header, err := req.FormFile("file")
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer uploaded.Close()
+					data, err := io.ReadAll(uploaded)
+					if err != nil || string(data) != "Example\n" || header.Filename != "contract.txt" || header.Header.Get("Content-Type") != "text/plain" || req.FormValue("max_size_kb") != "10" {
+						t.Fatalf("multipart upload: %s %+v %v", data, header, err)
+					}
+					if tc.uploadFailure {
+						rec.WriteHeader(422)
+						return rec
+					}
+					if tc.missingURL {
+						_ = json.NewEncoder(rec).Encode(map[string]any{})
+						return rec
+					}
+					_ = json.NewEncoder(rec).Encode(map[string]any{"url": "/uploads/contract.txt"})
+				case req.Method == http.MethodPost:
+					var payload map[string]any
+					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+						t.Fatal(err)
+					}
+					if payload["title"] != "Example" {
+						t.Fatalf("other fields not valid: %v", payload)
+					}
+					if !tc.disabled && !tc.noSample && !tc.uploadFailure && !tc.missingURL {
+						value := payload["attachment"]
+						if tc.multiple {
+							list, ok := value.([]any)
+							if !ok || len(list) != 1 {
+								t.Fatal(payload)
+							}
+							value = list[0]
+						}
+						if value != "/uploads/contract.txt" {
+							t.Fatalf("upload not used in create: %v", payload)
+						}
+					}
+					if payload["related_id"] == float64(2147483000) {
+						invalid++
+						if !tc.badRelation {
+							rec.WriteHeader(422)
+							_ = json.NewEncoder(rec).Encode(map[string]any{"errors": map[string]any{"related_id": "Invalid"}})
+						}
+					} else {
+						creates++
+						if payload["related_id"] != "7" {
+							t.Fatalf("relation sample not sent: %v", payload)
+						}
+					}
+				default:
+					_ = json.NewEncoder(rec).Encode(map[string]any{"props": map[string]any{}})
+				}
+				return rec
+			}
+			asakatest.CheckContract(report, p, serve, asakatest.ContractWrites(), asakatest.ContractAs("editor", func(req *http.Request) { req.Header.Set("X-Role", "editor") }))
+			errors := strings.Join(report.errors, "\n")
+			if tc.want == "" && errors != "" || tc.want != "" && !strings.Contains(errors, tc.want) {
+				t.Fatalf("expected %q, got %s", tc.want, errors)
+			}
+			wantUploads := 1
+			if tc.disabled || tc.noSample {
+				wantUploads = 0
+			}
+			if uploads != wantUploads || creates != 1 || invalid != 1 {
+				t.Fatalf("uploads=%d creates=%d invalid=%d", uploads, creates, invalid)
+			}
+			logs := strings.Join(report.logs, "\n")
+			if tc.disabled && !strings.Contains(logs, "coverage gap: uploads_disabled") {
+				t.Fatal(logs)
+			}
+			if tc.noSample && !strings.Contains(logs, "coverage gap: file_upload_no_sample") {
+				t.Fatal(logs)
+			}
+			if uploads > 0 && (!strings.Contains(logs, "upload_accept_not_enforced") || !strings.Contains(logs, "upload_max_size_not_enforced")) {
+				t.Fatal(logs)
+			}
+			if !tc.disabled && !tc.noSample && !tc.uploadFailure && !tc.missingURL && !strings.Contains(logs, "uploaded /uploads/contract.txt") {
+				t.Fatal(logs)
+			}
+		})
 	}
 }

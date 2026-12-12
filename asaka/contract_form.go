@@ -3,6 +3,7 @@ package asaka
 import (
 	"encoding/json"
 	"fmt"
+	"go.laravel.com/db"
 	"go.laravel.com/web"
 	"regexp"
 	"strconv"
@@ -66,27 +67,38 @@ type contractAsakaForm struct {
 	Actions     []contractActionContract `json:"actions,omitempty"`
 	Unsupported []contractUnsupported    `json:"unsupported,omitempty"`
 }
+type contractFormRequest struct {
+	panel    *Panel
+	request  *web.Request
+	resource *Resource
+}
+
 type contractContractField struct {
-	Sample       any            `json:"sample"`
-	Name         string         `json:"name"`
-	Label        string         `json:"label"`
-	Type         string         `json:"type"`
-	Selector     string         `json:"selector,omitempty"`
-	Required     bool           `json:"required"`
-	VisibleWhen  []*Condition   `json:"visible_when"`
-	RequiredWhen *Condition     `json:"required_when"`
-	DisabledWhen *Condition     `json:"disabled_when"`
-	Options      []string       `json:"options,omitempty"`
-	Min          *int64         `json:"min"`
-	Max          *int64         `json:"max"`
-	Step         *float64       `json:"step"`
-	Multiple     bool           `json:"multiple"`
-	Editable     bool           `json:"editable"`
-	NotEditable  bool           `json:"not_editable"`
-	Reveal       []contractStep `json:"reveal,omitempty"`
-	field        Field
-	visible      bool
-	blocked      bool
+	UploadEndpoint string         `json:"upload_endpoint,omitempty"`
+	Accept         string         `json:"accept,omitempty"`
+	MaxSizeKB      int            `json:"max_size_kb,omitempty"`
+	UploadFile     *contractFile  `json:"upload_file,omitempty"`
+	UploadGap      string         `json:"upload_gap,omitempty"`
+	Sample         any            `json:"sample"`
+	Name           string         `json:"name"`
+	Label          string         `json:"label"`
+	Type           string         `json:"type"`
+	Selector       string         `json:"selector,omitempty"`
+	Required       bool           `json:"required"`
+	VisibleWhen    []*Condition   `json:"visible_when"`
+	RequiredWhen   *Condition     `json:"required_when"`
+	DisabledWhen   *Condition     `json:"disabled_when"`
+	Options        []string       `json:"options,omitempty"`
+	Min            *int64         `json:"min"`
+	Max            *int64         `json:"max"`
+	Step           *float64       `json:"step"`
+	Multiple       bool           `json:"multiple"`
+	Editable       bool           `json:"editable"`
+	NotEditable    bool           `json:"not_editable"`
+	Reveal         []contractStep `json:"reveal,omitempty"`
+	field          Field
+	visible        bool
+	blocked        bool
 }
 type contractLayout struct {
 	initialIndex int
@@ -146,11 +158,13 @@ func contractNative(f Field) bool {
 		return true
 	case "select":
 		return !f.Searchable && !f.Multiple
+	case "belongs_to":
+		return !f.AsyncSearch && !f.Searchable && !f.Multiple
 	}
 	return false
 }
 func contractChoice(f Field) bool {
-	return f.Type == "select" && f.OptionsResolver == nil && len(f.Options) > 0
+	return (f.Type == "select" || (f.Type == "belongs_to" && !f.AsyncSearch)) && f.OptionsResolver == nil && len(f.Options) > 0
 }
 
 func contractEditor(f Field) bool {
@@ -199,9 +213,16 @@ func contractBrowserGap(f Field, initial any) string {
 	case f.Type == "custom":
 		return "custom"
 	case f.Type == "file_upload":
-		return "file_upload" // Choosing a file immediately posts it to the upload endpoint.
+		if contractUploadFile(f) == nil {
+			return "file_upload_no_sample"
+		}
 	case f.Type == "belongs_to":
-		return "belongs_to"
+		if f.AsyncSearch {
+			return "belongs_to_async_search"
+		}
+		if len(f.Options) == 0 {
+			return "belongs_to_no_record"
+		}
 	case f.OptionsResolver != nil:
 		return "options_resolver"
 	case f.AfterStateUpdated != nil:
@@ -359,7 +380,7 @@ func contractFieldChecks(t translator, f Field, visible bool, selector string, d
 	return out
 }
 
-func (route *contractRoute) addForm(t translator, nodes []SchemaNode, fields []Field, state map[string]any, actions []Action) {
+func (route *contractRoute) addForm(t translator, nodes []SchemaNode, fields []Field, state map[string]any, actions []Action, requests ...contractFormRequest) {
 	if len(nodes) == 0 {
 		for _, f := range fields {
 			nodes = append(nodes, f.Node())
@@ -444,6 +465,15 @@ func (route *contractRoute) addForm(t translator, nodes []SchemaNode, fields []F
 			}
 			if n.Kind == "field" && n.Field != nil {
 				f := *n.Field
+				if f.Type == "belongs_to" {
+					f.Options = nil
+					if len(requests) > 0 && f.RelationTable != "" && f.RelationLabelCol != "" {
+						q := requests[0]
+						if conn := db.From(q.request); conn != nil && conn.Pool() != nil {
+							f.Options = q.panel.relationFieldOptions(q.request, conn, q.resource, f, 1)
+						}
+					}
+				}
 				if f.Type == "hidden" {
 					continue
 				}
@@ -466,9 +496,28 @@ func (route *contractRoute) addForm(t translator, nodes []SchemaNode, fields []F
 				req := safeCondition(n.RequiredCond, f.Name)
 				dis := safeCondition(n.DisabledCond, f.Name)
 				cf := contractContractField{Sample: contractSampleValue(f), Name: f.Name, Label: f.Label, Type: f.Type, Selector: sel, Required: f.Required, VisibleWhen: cs, RequiredWhen: req, DisabledWhen: dis, Min: f.Min, Max: f.Max, Step: f.Step, Multiple: f.Multiple, Editable: contractEditable(f, n.DisabledCond), NotEditable: f.NotEditable, field: f, visible: shown, blocked: block != ""}
-				if f.Type != "belongs_to" && f.OptionsResolver == nil {
+				if f.OptionsResolver == nil {
 					for _, o := range f.Options {
 						cf.Options = append(cf.Options, o.Value)
+					}
+				}
+				if (f.Type == "belongs_to" || f.Type == "file_upload") && !f.Disabled && !f.ReadOnly && !f.NotEditable {
+					cf.Editable = true
+				}
+				if f.Type == "file_upload" {
+					cf.Accept, cf.MaxSizeKB, cf.UploadFile = f.Accept, f.MaxSizeKB, contractUploadFile(f)
+					if len(requests) > 0 {
+						q := requests[0]
+						if q.panel.uploadsExempt {
+							cf.UploadGap = "uploads_disabled"
+						} else {
+							cf.UploadEndpoint = q.panel.Prefix + "/upload"
+						}
+					} else {
+						cf.UploadGap = "upload_endpoint_unavailable"
+					}
+					if cf.UploadGap != "" {
+						unsupported(f.Name, cf.UploadGap)
 					}
 				}
 				if block == "" {
@@ -568,6 +617,9 @@ func (route *contractRoute) addForm(t translator, nodes []SchemaNode, fields []F
 	}
 	walk(nodes, nil, nil, true, "")
 	for _, a := range actions {
+		if a.IsDisabled {
+			continue
+		}
 		if a.URL != "" || a.URLFunc != nil || a.replicate {
 			if a.URLFunc != nil {
 				unsupported("", "action_url_func")
@@ -579,7 +631,7 @@ func (route *contractRoute) addForm(t translator, nodes []SchemaNode, fields []F
 
 		if len(a.Form) > 0 {
 			actionRoute := contractRoute{Kind: "action:" + a.Name}
-			actionRoute.addForm(t, a.Form, nil, nil, nil)
+			actionRoute.addForm(t, a.Form, nil, nil, nil, requests...)
 			ac.FormFields = actionRoute.AsakaForm.Fields
 			contract.Unsupported = append(contract.Unsupported, actionRoute.AsakaForm.Unsupported...)
 		}
@@ -612,6 +664,13 @@ func requestFormActions(r *web.Request, actions []Action) []Action {
 
 func contractSampleValue(f Field) any {
 	switch f.Type {
+	case "belongs_to":
+		if len(f.Options) > 0 {
+			return f.Options[0].Value
+		}
+		return nil
+	case "file_upload":
+		return nil
 	case "toggle", "checkbox":
 		return false
 	case "color":

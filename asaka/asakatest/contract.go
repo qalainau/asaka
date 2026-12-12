@@ -73,6 +73,11 @@ type contractAction struct {
 }
 
 type contractField struct {
+	UploadEndpoint               string `json:"upload_endpoint"`
+	Accept                       string
+	MaxSizeKB                    int                 `json:"max_size_kb"`
+	UploadFile                   *contractUploadFile `json:"upload_file"`
+	UploadGap                    string              `json:"upload_gap"`
 	Sample                       any
 	Name, Type, Selector         string
 	Required, Editable, Multiple bool
@@ -147,8 +152,8 @@ func CheckContract(t ContractTB, panel *asaka.Panel, serve func(*http.Request) *
 		Version string
 		Routes  []contractRoute
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &manifest); err != nil || manifest.Version != "1" {
-		t.Fatalf("contract %s manifest: invalid version 1 JSON: %v", o.role, err)
+	if err := json.Unmarshal(rec.Body.Bytes(), &manifest); err != nil || (manifest.Version != "1" && manifest.Version != "2") {
+		t.Fatalf("contract %s manifest: invalid version 1 or 2 JSON: %v", o.role, err)
 		return
 	}
 	run := func(name string, check func(ContractTB)) {
@@ -187,7 +192,14 @@ func CheckContract(t ContractTB, panel *asaka.Panel, serve func(*http.Request) *
 		if route.Kind == "resource_create" && route.Form != nil && route.ExpectStatus == 0 && o.writes {
 			run(route.Name+"/create", func(t ContractTB) {
 				path, method := contractSubmit(route)
+				contractUploads(t, o.role, route, func(req *http.Request) *httptest.ResponseRecorder {
+					if o.prepare != nil {
+						o.prepare(req)
+					}
+					return serve(req)
+				})
 				sample := contractSamples(route.Form)
+				contractRelations(t, o.role, route, request, sample)
 				contractWriteResult(t, o.role, route.Name, "<create>", sample, request(method, path, sample, false))
 			})
 		}
@@ -632,12 +644,12 @@ func contractSamples(form *contractForm) map[string]any {
 			delete(next, f.Name)
 		}
 		for _, f := range form.Fields {
-			if f.NotEditable {
+			if f.NotEditable || ((f.Type == "belongs_to" || f.Type == "file_upload") && !f.Editable) {
 				continue
 			}
-			scalar := !f.Multiple
+			scalar := !f.Multiple || f.Type == "file_upload" || f.Type == "belongs_to"
 			switch f.Type {
-			case "text", "email", "textarea", "url", "tel", "number", "select", "date", "datetime", "time", "hidden", "toggle", "checkbox", "password", "color", "radio", "toggle_buttons", "slider", "rich_editor", "markdown_editor", "code_editor":
+			case "belongs_to", "file_upload", "text", "email", "textarea", "url", "tel", "number", "select", "date", "datetime", "time", "hidden", "toggle", "checkbox", "password", "color", "radio", "toggle_buttons", "slider", "rich_editor", "markdown_editor", "code_editor":
 			default:
 				scalar = false
 			}
@@ -664,6 +676,9 @@ func contractSamples(form *contractForm) map[string]any {
 				if f.Type == "toggle" || f.Type == "checkbox" {
 					value = required
 				}
+			}
+			if f.Type == "file_upload" && f.Sample != nil {
+				value = f.Sample
 			}
 			if f.Type == "select" && len(f.Options) > 0 {
 				listed := false

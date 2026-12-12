@@ -64,7 +64,7 @@ func TestContractFormContractsAndPermissions(t *testing.T) {
 	if strings.Contains(body, "private_marker") {
 		t.Fatal("hidden field name leaked")
 	}
-	if len(m.Routes) != 4 || m.Version != "1" {
+	if len(m.Routes) != 4 || m.Version != "2" {
 		t.Fatalf("legacy routes changed: %+v", m)
 	}
 	for _, index := range []int{2, 3} {
@@ -593,7 +593,7 @@ func TestContractInteractiveFieldGapsAndBounds(t *testing.T) {
 	for _, gap := range route.AsakaForm.Unsupported {
 		gaps[gap.Field] = gap.Reason
 	}
-	for field, reason := range map[string]string{"file": "file_upload", "relation": "belongs_to", "custom": "custom", "remote": "options_resolver", "callback": "after_state_updated", "empty": "empty_options", "one": "multiple_select_needs_two_options", "no_blocks": "builder_without_blocks", "full": "row_bounds", "below_min": "row_bounds", "collapsed": "collapsed_section", "unavailable": "condition_unavailable"} {
+	for field, reason := range map[string]string{"file": "upload_endpoint_unavailable", "relation": "belongs_to_no_record", "custom": "custom", "remote": "options_resolver", "callback": "after_state_updated", "empty": "empty_options", "one": "multiple_select_needs_two_options", "no_blocks": "builder_without_blocks", "full": "row_bounds", "below_min": "row_bounds", "collapsed": "collapsed_section", "unavailable": "condition_unavailable"} {
 		if gaps[field] != reason {
 			t.Errorf("%s: got gap %q, want %q", field, gaps[field], reason)
 		}

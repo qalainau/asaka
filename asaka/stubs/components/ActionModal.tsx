@@ -13,6 +13,7 @@ export type ActionDef = {
     icon?: string;
     tone?: string;
     group?: string;
+    disabled?: boolean;
     confirm_message?: string;
     requires_confirmation?: boolean;
     modal_heading?: string;

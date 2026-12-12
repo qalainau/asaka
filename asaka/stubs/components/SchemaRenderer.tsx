@@ -1568,6 +1568,7 @@ function FileUploadField({
                         return isImageUrl(url) ? (
                             <div
                                 key={url}
+                                data-asaka-uploaded-file={url}
                                 className="group relative h-20 w-24 overflow-hidden rounded-lg border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800"
                             >
                                 <img src={url} alt={fileName} className="h-full w-full object-cover" />
@@ -1583,6 +1584,7 @@ function FileUploadField({
                         ) : (
                             <div
                                 key={url}
+                                data-asaka-uploaded-file={url}
                                 className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                             >
                                 <FileText className="h-3.5 w-3.5 text-cyan-700 dark:text-cyan-400" />

@@ -2,6 +2,17 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.44.0] - 2026-12-13
+
+### Added
+- `belongs_to` contract coverage: samples one tenant- and scope-allowed record ID, sends nonexistent ID `2147483000` in `ContractWrites` expecting HTTP `422`, selects preloaded non-async relations in browser scenarios, supports multi-value `belongs_to` with one sampled candidate, and logs `belongs_to_no_record` and `belongs_to_async_search` gaps.
+- File upload contract coverage: manifest fields `upload_endpoint`, `accept`, `max_size_kb`, `upload_file` (`{name, mime, base64}`), and `upload_gap`; `ContractWrites` multipart `POST` of tiny PNG/TXT/CSV/PDF samples matching `Accept` for editable available fields before allowed creates; browser `setInputFiles` step with `wait_fn` waiting for `data-asaka-uploaded-file`; and upload gaps (`upload_accept_not_enforced`, `upload_max_size_not_enforced`, `uploads_disabled`, `upload_endpoint_unavailable`, `file_upload_no_sample`).
+
+### Changed
+- **Resource header actions now evaluate `Visible` and `Disabled` callbacks with a `nil` record:** hidden actions are omitted from the page and return HTTP `403` on `POST`; disabled actions render disabled buttons and return HTTP `403` on `POST`. Migration: callbacks shared between header and row actions must handle a `nil` record. The API and MCP already refused such an action; the page and a plain web request now agree with them. A custom page's hidden header action is left off the page and answers `404`.
+- Updated contract manifest schema to version `2`; the checker accepts versions `1` and `2`.
+- Updated MCP server version to `0.44.0`.
+
 ## [v0.43.1] - 2026-12-12
 
 ### Fixed

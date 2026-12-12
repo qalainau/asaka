@@ -20,7 +20,7 @@ import (
 type ContractConfig struct {
 	Enabled             bool
 	AllowInProduction   bool
-	FormScenarios       bool // emit opt-in, non-submitting form scenarios
+	FormScenarios       bool // emit opt-in form scenarios; file choices upload without saving a record
 	IncludeInteractions bool // emit lightweight form/overflow interaction steps in manifest
 	Personas            []ContractPersona
 }
@@ -70,10 +70,11 @@ type contractRoute struct {
 }
 
 type contractStep struct {
-	Action   string `json:"action"`
-	Selector string `json:"selector,omitempty"`
-	Value    string `json:"value,omitempty"`
-	Name     string `json:"name,omitempty"`
+	File     *contractFile `json:"file,omitempty"`
+	Action   string        `json:"action"`
+	Selector string        `json:"selector,omitempty"`
+	Value    string        `json:"value,omitempty"`
+	Name     string        `json:"name,omitempty"`
 }
 
 // WithContract enables the form contract manifest endpoint on this panel.
@@ -276,7 +277,7 @@ func (p *Panel) handleContractManifest(r *web.Request) *web.Response {
 					state = record
 					actions = append(res.toSchemaFor(r).HeaderActions, actions...)
 				}
-				route.addForm(p.tr(r), res.FormSchema, res.EffectiveFields(), state, requestFormActions(r, actions))
+				route.addForm(p.tr(r), res.FormSchema, res.EffectiveFields(), state, requestFormActions(r, actions), contractFormRequest{p, r, res})
 			}
 		case "page":
 			for _, original := range p.Pages {
@@ -297,7 +298,7 @@ func (p *Panel) handleContractManifest(r *web.Request) *web.Response {
 						state = loaded
 					}
 				}
-				route.addForm(p.tr(r), page.FormSchema, nil, state, requestFormActions(r, page.HeaderActions))
+				route.addForm(p.tr(r), page.FormSchema, nil, state, requestFormActions(r, page.HeaderActions), contractFormRequest{p, r, &Resource{FormSchema: page.FormSchema}})
 			}
 		}
 	}
@@ -309,7 +310,7 @@ func (p *Panel) handleContractManifest(r *web.Request) *web.Response {
 	}
 
 	m := contractManifest{
-		Version:      "1",
+		Version:      "2",
 		Framework:    "asaka",
 		Panel:        p.Title,
 		Prefix:       p.Prefix,
@@ -407,6 +408,7 @@ func (p *Panel) contractEndpointActions(r *web.Request, res *Resource, base stri
 			offered := res.Policy.AllowsView(r) && res.Policy.AllowsUpdate(r)
 			if group.scope == "header" {
 				shown = nil
+				offered = offered && (a.Visible == nil || a.Visible(nil)) && (a.Disabled == nil || !a.Disabled(nil))
 			} else {
 				offered = offered && record != nil && res.Policy.AllowsViewRecord(r, record) && res.Policy.AllowsUpdateRecord(r, record)
 				if record != nil && a.Visible != nil {
@@ -429,7 +431,7 @@ func (p *Panel) contractEndpointActions(r *web.Request, res *Resource, base stri
 			if offered && len(a.Form) > 0 {
 				action := requestFormActions(r, []Action{a})[0]
 				route := contractRoute{Kind: "action:" + a.Name}
-				route.addForm(p.tr(r), action.Form, nil, nil, nil)
+				route.addForm(p.tr(r), action.Form, nil, nil, nil, contractFormRequest{p, r, res})
 				item.Form = route.AsakaForm
 			}
 			out = append(out, item)

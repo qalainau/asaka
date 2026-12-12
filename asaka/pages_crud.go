@@ -49,7 +49,7 @@ func (p *Panel) fetchRecordByID(r *web.Request, res *Resource, id any, includeTr
 
 // buildResourceSchema constructs the JSON-serializable schema for any resource page.
 // toSchemaFor is the schema as the user of r sees it: a header action that its
-// Authorize refuses is left out, as a row or bulk action that it refuses is.
+// Authorize or Visible refuses is left out; Disabled is evaluated with no record.
 func (res *Resource) toSchemaFor(r *web.Request) ResourceSchema {
 	s := res.toSchema()
 	s.RowActions = requestFormActions(r, s.RowActions)
@@ -58,9 +58,10 @@ func (res *Resource) toSchemaFor(r *web.Request) ResourceSchema {
 	}
 	shown := make([]Action, 0, len(s.HeaderActions))
 	for _, a := range s.HeaderActions {
-		if a.Authorize != nil && !a.Authorize(r, nil) {
+		if (a.Authorize != nil && !a.Authorize(r, nil)) || (a.Visible != nil && !a.Visible(nil)) {
 			continue
 		}
+		a.IsDisabled = a.Disabled != nil && a.Disabled(nil)
 		shown = append(shown, a)
 	}
 	s.HeaderActions = requestFormActions(r, shown)

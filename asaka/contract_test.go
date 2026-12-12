@@ -72,7 +72,7 @@ func TestPanelWithContract_ManifestAndProductionGuard(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatalf("unmarshal manifest: %v", err)
 		}
-		if got.Framework != "asaka" || got.Version != "1" || !got.RTLSupported {
+		if got.Framework != "asaka" || got.Version != "2" || !got.RTLSupported {
 			t.Fatalf("unexpected manifest header: %+v", got)
 		}
 		if len(got.Personas) != 1 || got.Personas[0].Name != "admin" {
