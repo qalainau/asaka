@@ -38,6 +38,7 @@ type Panel struct {
 	Prefix                string
 	BrandLogo             string
 	PrimaryColor          string // cyan (default), indigo, emerald, amber, rose, violet, slate
+	Theme                 *ThemeConfig
 	RTL                   bool
 	DefaultLocale         string
 	AvailableLocales      []string
@@ -120,6 +121,14 @@ func (p *Panel) idKey() string {
 
 func (p *Panel) WithPrimaryColor(color string) *Panel {
 	p.PrimaryColor = color
+	return p
+}
+
+// WithTheme sets the default form-field spacing, padding, typography, and
+// border radius tokens for the panel.
+func (p *Panel) WithTheme(cfg ThemeConfig) *Panel {
+	copyCfg := cfg
+	p.Theme = &copyCfg
 	return p
 }
 
@@ -716,6 +725,11 @@ func (p *Panel) panelMeta(r *web.Request) map[string]any {
 		"server_timing":          p.ServerTiming,
 		"goroutines":             runtime.NumGoroutine(),
 		"backup_enabled":         p.BackupEnabled,
+	}
+	if p.Theme != nil {
+		if themeMeta := p.Theme.metaMap(); len(themeMeta) > 0 {
+			meta["theme"] = themeMeta
+		}
 	}
 	if len(p.Translations) > 0 {
 		meta["translations"] = p.Translations

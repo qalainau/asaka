@@ -417,11 +417,17 @@ function nodeHasError(node: SchemaNode, errors: Record<string, string>): boolean
     return false;
 }
 
+const FIELD_INPUT_CLASS =
+    'w-full rounded-[var(--asaka-field-radius,8px)] border border-slate-300 bg-white px-[var(--asaka-field-px,12px)] py-[var(--asaka-field-py,8px)] text-[length:var(--asaka-field-font-size,14px)] focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400';
+
+const FIELD_LABEL_CLASS =
+    'mb-1.5 block text-[length:var(--asaka-label-font-size,12px)] font-semibold text-slate-700 dark:text-slate-300';
+
 function gridColsClass(columns?: number): string {
-    if (columns === 4) return 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4';
-    if (columns === 3) return 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3';
-    if (columns === 2) return 'grid grid-cols-1 gap-4 sm:grid-cols-2';
-    return 'grid grid-cols-1 gap-4';
+    if (columns === 4) return 'grid grid-cols-1 gap-[var(--asaka-field-gap,16px)] sm:grid-cols-2 lg:grid-cols-4';
+    if (columns === 3) return 'grid grid-cols-1 gap-[var(--asaka-field-gap,16px)] sm:grid-cols-2 lg:grid-cols-3';
+    if (columns === 2) return 'grid grid-cols-1 gap-[var(--asaka-field-gap,16px)] sm:grid-cols-2';
+    return 'grid grid-cols-1 gap-[var(--asaka-field-gap,16px)]';
 }
 
 function escapeHtml(text: string): string {
@@ -718,7 +724,7 @@ function PasswordInputField({
                 placeholder={field.placeholder}
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white py-2 pe-9 ps-3 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
+                className="w-full rounded-[var(--asaka-field-radius,8px)] border border-slate-300 bg-white py-[var(--asaka-field-py,8px)] pe-9 ps-[var(--asaka-field-px,12px)] text-[length:var(--asaka-field-font-size,14px)] focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
             />
             <button
                 type="button"
@@ -870,7 +876,7 @@ function SearchableSelect({
                         return !prev;
                     });
                 }}
-                className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-start text-sm transition hover:border-slate-400 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:hover:border-slate-600 placeholder:text-slate-500 dark:placeholder:text-slate-400"
+                className="flex w-full items-center justify-between gap-2 rounded-[var(--asaka-field-radius,8px)] border border-slate-300 bg-white px-[var(--asaka-field-px,12px)] py-[var(--asaka-field-py,8px)] text-start text-[length:var(--asaka-field-font-size,14px)] transition hover:border-slate-400 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:hover:border-slate-600 placeholder:text-slate-500 dark:placeholder:text-slate-400"
             >
                 <span id={`${id}-value`}
                     className={
@@ -1009,7 +1015,7 @@ function MultiSelectField({
         <div ref={containerRef} className="relative">
             <div
                 onClick={() => { if (!open) { document.getElementById(id ?? '')?.focus(); setOpen(true); } }}
-                className="flex min-h-[38px] w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm transition hover:border-slate-400 focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
+                className="flex min-h-[38px] w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-[var(--asaka-field-radius,8px)] border border-slate-300 bg-white px-[var(--asaka-field-px,12px)] py-[var(--asaka-field-py,8px)] text-[length:var(--asaka-field-font-size,14px)] transition hover:border-slate-400 focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
             >
                 {selected.length > 0 && (
                     selected.map((val, index) => {
@@ -1124,7 +1130,7 @@ function CheckboxField({
     tLabel: (enText: string) => string;
 }) {
     return (
-        <label id={labelId} className="flex cursor-pointer items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2.5 transition hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800/80 dark:hover:border-slate-600">
+        <label id={labelId} className="flex cursor-pointer items-center gap-3 rounded-[var(--asaka-field-radius,8px)] border border-slate-200 bg-white px-[var(--asaka-field-px,12px)] py-[var(--asaka-field-py,8px)] transition hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800/80 dark:hover:border-slate-600">
             <input id={id} aria-labelledby={labelId}
                 type="checkbox"
                 checked={checked}
@@ -1156,8 +1162,8 @@ function ToggleField({
     tLabel: (enText: string) => string;
 }) {
     return (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-slate-700 dark:bg-slate-800/80">
-            <span id={labelId} className="text-sm font-medium text-slate-800 dark:text-slate-200">
+        <div className="flex items-center justify-between gap-3 rounded-[var(--asaka-field-radius,8px)] border border-slate-200 bg-white px-[var(--asaka-field-px,12px)] py-[var(--asaka-field-py,8px)] dark:border-slate-700 dark:bg-slate-800/80">
+            <span id={labelId} className="text-[length:var(--asaka-field-font-size,14px)] font-medium text-slate-800 dark:text-slate-200">
                 {tLabel(field.label)}
                 {field.required && <span className="ms-1 text-rose-500">*</span>}
             </span>
@@ -1213,7 +1219,7 @@ function CheckboxListField({
                 return (
                     <label
                         key={opt.value}
-                        className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                        className={`flex cursor-pointer items-center gap-2.5 rounded-[var(--asaka-field-radius,8px)] border px-[var(--asaka-field-px,12px)] py-[var(--asaka-field-py,8px)] text-[length:var(--asaka-field-font-size,14px)] font-medium transition ${
                             isChecked
                                 ? 'border-cyan-400 bg-cyan-50/70 text-cyan-900 dark:border-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-100'
                                 : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200'
@@ -1256,7 +1262,7 @@ function RadioField({
                 return (
                     <label
                         key={opt.value}
-                        className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                        className={`flex cursor-pointer items-center gap-2 rounded-[var(--asaka-field-radius,8px)] border px-[var(--asaka-field-px,12px)] py-[var(--asaka-field-py,8px)] text-[length:var(--asaka-field-font-size,14px)] font-medium transition ${
                             isSelected
                                 ? 'border-cyan-500 bg-cyan-50/70 text-cyan-900 dark:border-cyan-600 dark:bg-cyan-950/40 dark:text-cyan-100'
                                 : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200'
@@ -1310,7 +1316,7 @@ function ToggleButtonsField({
     }
 
     return (
-        <div id={id} role="group" aria-labelledby={labelId} className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-700 dark:bg-slate-800/80">
+        <div id={id} role="group" aria-labelledby={labelId} className="inline-flex flex-wrap gap-1 rounded-[var(--asaka-field-radius,8px)] border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-700 dark:bg-slate-800/80">
             {options.map((opt) => {
                 const isActive = field.multiple ? selectedArr.includes(opt.value) : singleVal === opt.value;
                 return (
@@ -1351,7 +1357,7 @@ function SliderField({
     const numVal = Number.isFinite(Number(value)) && value !== '' && value !== null && value !== undefined ? Number(value) : min;
 
     return (
-        <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-3 dark:border-slate-700 dark:bg-slate-800/80">
+        <div className="rounded-[var(--asaka-field-radius,8px)] border border-slate-200 bg-white px-[var(--asaka-field-px,12px)] py-[var(--asaka-field-py,8px)] dark:border-slate-700 dark:bg-slate-800/80">
             <div className="mb-2 flex items-center justify-between gap-2">
                 <span className="text-[11px] font-medium text-slate-500 tabular-nums dark:text-slate-400">{min}</span>
                 <span className="rounded-full bg-cyan-50 px-2.5 py-0.5 text-xs font-bold text-cyan-700 tabular-nums ring-1 ring-cyan-500/25 dark:bg-cyan-950/60 dark:text-cyan-300">
@@ -1386,7 +1392,7 @@ function ColorPickerField({
     const safeColor = /^#[0-9a-fA-F]{6}$/.test(value) ? value : '#06b6d4';
 
     return (
-        <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-800/80">
+        <div className="space-y-2 rounded-[var(--asaka-field-radius,8px)] border border-slate-200 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-800/80">
             <div className="flex items-center gap-2">
                 <input id={id} aria-labelledby={labelId}
                     type="color"
@@ -1530,7 +1536,7 @@ function FileUploadField({
                     }
                 }}
                 onClick={() => fileInputRef.current?.click()}
-                className={`focus-visible:ring-2 focus-visible:ring-cyan-500 flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed px-4 py-5 text-center transition ${
+                className={`focus-visible:ring-2 focus-visible:ring-cyan-500 flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[var(--asaka-field-radius,8px)] border-2 border-dashed px-4 py-5 text-center transition ${
                     dragActive
                         ? 'border-cyan-500 bg-cyan-50/70 dark:bg-cyan-950/30'
                         : 'border-slate-300 bg-slate-50/70 hover:border-cyan-400 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900/40 dark:hover:border-cyan-600'
@@ -1683,7 +1689,7 @@ function RichEditorField({
         'rounded-md p-1.5 text-slate-600 transition hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white';
 
     return (
-        <div className="overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400">
+        <div className="overflow-hidden rounded-[var(--asaka-field-radius,8px)] border border-slate-300 bg-white focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400">
             <div className="flex flex-wrap items-center gap-0.5 border-b border-slate-200 bg-slate-50 px-2 py-1.5 dark:border-slate-700 dark:bg-slate-900/70">
                 <button type="button" title={t('fmtBold')} onClick={() => exec('bold')} className={btnClass}>
                     <Bold className="h-3.5 w-3.5" />
@@ -1775,7 +1781,7 @@ function MarkdownEditorField({
         'rounded-md p-1.5 text-slate-600 transition hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white';
 
     return (
-        <div className="overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400">
+        <div className="overflow-hidden rounded-[var(--asaka-field-radius,8px)] border border-slate-300 bg-white focus-within:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-2 py-1.5 dark:border-slate-700 dark:bg-slate-900/70">
                 <div className="flex items-center gap-1">
                     <button
@@ -2068,7 +2074,7 @@ function CodeEditorField({
     }
 
     return (
-        <div className="overflow-hidden rounded-xl border border-slate-300 bg-slate-950 text-slate-100 dark:border-slate-700">
+        <div className="overflow-hidden rounded-[var(--asaka-field-radius,8px)] border border-slate-300 bg-slate-950 text-slate-100 dark:border-slate-700">
             <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-3 py-1.5">
                 <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-cyan-400 uppercase">
                     {field.language || 'json'}
@@ -2978,7 +2984,7 @@ function FieldNodeView({
                 ? (field.multiple ? JSON.stringify(parseStringArray(formValues[field.name])) : String(formValues[field.name] ?? ''))
                 : undefined} className={field.span_full ? 'col-span-full' : ''}>
             {!selfLabeled && (
-                <LabelTag id={`${fieldId}-label`} htmlFor={LabelTag === 'label' ? fieldId : undefined} className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <LabelTag id={`${fieldId}-label`} htmlFor={LabelTag === 'label' ? fieldId : undefined} className={FIELD_LABEL_CLASS}>
                     <bdi>{tLabel(field.label)}</bdi>
                     {field.required && <span className="ms-1 text-rose-500">*</span>}
                     {field.not_editable && (
@@ -3150,7 +3156,7 @@ function FieldNodeView({
                                 required={field.required}
                                 value={String(formValues[field.name] ?? '')}
                                 onChange={(e) => onChange(field.name, e.target.value)}
-                                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
+                                className={FIELD_INPUT_CLASS}
                             >
                                 {field.type === 'belongs_to' && (
                                     <option value="">
@@ -3211,7 +3217,7 @@ function FieldNodeView({
                     value={String(formValues[field.name] ?? '')}
                     placeholder={field.placeholder}
                     onChange={(e) => onChange(field.name, e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
+                    className={FIELD_INPUT_CLASS}
                 />
             ) : field.type === 'password' ? (
                 <PasswordInputField
@@ -3231,7 +3237,7 @@ function FieldNodeView({
                     required={field.required}
                     value={normalizeDateTimeLocal(formValues[field.name])}
                     onChange={(e) => onChange(field.name, e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
+                    className={FIELD_INPUT_CLASS}
                 />
             ) : (
                 <input
@@ -3250,7 +3256,7 @@ function FieldNodeView({
                     placeholder={field.placeholder}
                     value={String(formValues[field.name] ?? '')}
                     onChange={(e) => onChange(field.name, e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
+                    className={FIELD_INPUT_CLASS}
                 />
             )}
             </fieldset>
@@ -3675,7 +3681,7 @@ export function SchemaRenderer({
     const resolvedPrefix = uploadEndpoint ? uploadEndpoint.replace(/\/upload$/, '') : prefix;
 
     return (
-        <div className="space-y-5">
+        <div className="flex flex-col gap-[var(--asaka-field-gap,16px)]">
             {nodes.map((node, idx) => (
                 <SchemaNodeView
                     key={node.field?.name || node.label || `root-${idx}`}

@@ -4,8 +4,10 @@ import {
     Activity,
     BookOpen,
     Building2,
+    Check,
     ChevronDown,
     ChevronRight,
+    Copy,
     FileText,
     FolderKanban,
     LayoutDashboard,
@@ -50,11 +52,105 @@ export type NavItemDef = {
     kind?: 'resource' | 'page' | string;
 };
 
+export type PanelThemeMeta = {
+    field_gap_px?: number;
+    field_padding_x_px?: number;
+    field_padding_y_px?: number;
+    field_font_size_px?: number;
+    label_font_size_px?: number;
+    field_radius_px?: number;
+};
+
+type ThemeTokens = {
+    fieldGap: number;
+    fieldPaddingX: number;
+    fieldPaddingY: number;
+    fieldFontSize: number;
+    labelFontSize: number;
+    fieldRadius: number;
+};
+
+const DEFAULT_THEME_TOKENS: ThemeTokens = {
+    fieldGap: 16,
+    fieldPaddingX: 12,
+    fieldPaddingY: 8,
+    fieldFontSize: 14,
+    labelFontSize: 12,
+    fieldRadius: 8,
+};
+
+const THEME_PRESETS: Record<'compact' | 'default' | 'comfortable', ThemeTokens> = {
+    compact: {
+        fieldGap: 10,
+        fieldPaddingX: 10,
+        fieldPaddingY: 5,
+        fieldFontSize: 13,
+        labelFontSize: 11,
+        fieldRadius: 6,
+    },
+    default: DEFAULT_THEME_TOKENS,
+    comfortable: {
+        fieldGap: 22,
+        fieldPaddingX: 16,
+        fieldPaddingY: 11,
+        fieldFontSize: 15,
+        labelFontSize: 13,
+        fieldRadius: 12,
+    },
+};
+
+const THEME_SLIDERS: { key: keyof ThemeTokens; labelKey: string; min: number; max: number }[] = [
+    { key: 'fieldGap', labelKey: 'themeFieldGap', min: 4, max: 32 },
+    { key: 'fieldPaddingX', labelKey: 'themeFieldPaddingX', min: 4, max: 24 },
+    { key: 'fieldPaddingY', labelKey: 'themeFieldPaddingY', min: 2, max: 18 },
+    { key: 'fieldFontSize', labelKey: 'themeFieldFontSize', min: 11, max: 20 },
+    { key: 'labelFontSize', labelKey: 'themeLabelFontSize', min: 10, max: 16 },
+    { key: 'fieldRadius', labelKey: 'themeFieldRadius', min: 0, max: 20 },
+];
+
+function clampNum(v: unknown, min: number, max: number, fallback: number): number {
+    if (typeof v !== 'number' || !Number.isFinite(v)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(v)));
+}
+
+function resolvePanelThemeTokens(meta?: PanelThemeMeta): ThemeTokens {
+    return {
+        fieldGap: clampNum(meta?.field_gap_px, 4, 32, DEFAULT_THEME_TOKENS.fieldGap),
+        fieldPaddingX: clampNum(meta?.field_padding_x_px, 4, 24, DEFAULT_THEME_TOKENS.fieldPaddingX),
+        fieldPaddingY: clampNum(meta?.field_padding_y_px, 2, 18, DEFAULT_THEME_TOKENS.fieldPaddingY),
+        fieldFontSize: clampNum(meta?.field_font_size_px, 11, 20, DEFAULT_THEME_TOKENS.fieldFontSize),
+        labelFontSize: clampNum(meta?.label_font_size_px, 10, 16, DEFAULT_THEME_TOKENS.labelFontSize),
+        fieldRadius: clampNum(meta?.field_radius_px, 0, 20, DEFAULT_THEME_TOKENS.fieldRadius),
+    };
+}
+
+function tokensEqual(a: ThemeTokens, b: ThemeTokens): boolean {
+    return (
+        a.fieldGap === b.fieldGap &&
+        a.fieldPaddingX === b.fieldPaddingX &&
+        a.fieldPaddingY === b.fieldPaddingY &&
+        a.fieldFontSize === b.fieldFontSize &&
+        a.labelFontSize === b.labelFontSize &&
+        a.fieldRadius === b.fieldRadius
+    );
+}
+
+function applyThemeTokensToRoot(tokens: ThemeTokens): void {
+    const root = document.documentElement.style;
+    root.setProperty('--asaka-field-gap', `${tokens.fieldGap}px`);
+    root.setProperty('--asaka-field-px', `${tokens.fieldPaddingX}px`);
+    root.setProperty('--asaka-field-py', `${tokens.fieldPaddingY}px`);
+    root.setProperty('--asaka-field-font-size', `${tokens.fieldFontSize}px`);
+    root.setProperty('--asaka-label-font-size', `${tokens.labelFontSize}px`);
+    root.setProperty('--asaka-field-radius', `${tokens.fieldRadius}px`);
+}
+
 export type PanelMeta = {
     id?: string;
     title: string;
     prefix: string;
     primary_color?: string;
+    theme?: PanelThemeMeta;
     dir?: 'ltr' | 'rtl' | string;
     locale?: string;
     available_locales?: string[];
@@ -187,6 +283,8 @@ export default function AdminLayout({
     const [dir, setDir] = useState<'ltr' | 'rtl'>(panel.dir === 'rtl' ? 'rtl' : 'ltr');
     const [primaryColor, setPrimaryColor] = useState<string>(panel.primary_color || 'cyan');
     const [topNav, setTopNav] = useState<boolean>(Boolean(panel.top_navigation));
+    const [themeTokens, setThemeTokens] = useState<ThemeTokens>(() => resolvePanelThemeTokens(panel.theme));
+    const [snippetCopied, setSnippetCopied] = useState(false);
     const [themeMenuOpen, setThemeMenuOpen] = useState(false);
     const themeMenuRef = useRef<HTMLDivElement>(null);
     const [searchOpen, setSearchOpen] = useState(false);
@@ -237,7 +335,27 @@ export default function AdminLayout({
         } else {
             setTopNav(Boolean(panel.top_navigation));
         }
-    }, [panel.primary_color, panel.top_navigation]);
+        const baseTokens = resolvePanelThemeTokens(panel.theme);
+        let resolvedTokens = baseTokens;
+        const storedTokens = window.localStorage.getItem('asaka_theme_tokens');
+        if (storedTokens) {
+            try {
+                const parsed = JSON.parse(storedTokens) as Partial<ThemeTokens>;
+                resolvedTokens = {
+                    fieldGap: clampNum(parsed.fieldGap, 4, 32, baseTokens.fieldGap),
+                    fieldPaddingX: clampNum(parsed.fieldPaddingX, 4, 24, baseTokens.fieldPaddingX),
+                    fieldPaddingY: clampNum(parsed.fieldPaddingY, 2, 18, baseTokens.fieldPaddingY),
+                    fieldFontSize: clampNum(parsed.fieldFontSize, 11, 20, baseTokens.fieldFontSize),
+                    labelFontSize: clampNum(parsed.labelFontSize, 10, 16, baseTokens.labelFontSize),
+                    fieldRadius: clampNum(parsed.fieldRadius, 0, 20, baseTokens.fieldRadius),
+                };
+            } catch {
+                // Ignore malformed saved tokens
+            }
+        }
+        setThemeTokens(resolvedTokens);
+        applyThemeTokensToRoot(resolvedTokens);
+    }, [panel.primary_color, panel.top_navigation, panel.theme]);
 
     useEffect(() => {
         const params = new URLSearchParams(window.location.search);
@@ -334,23 +452,75 @@ export default function AdminLayout({
         window.localStorage.setItem('asaka_top_nav', enabled ? 'true' : 'false');
     };
 
+    const updateThemeToken = (key: keyof ThemeTokens, value: number) => {
+        setThemeTokens((prev) => {
+            const next = { ...prev, [key]: value };
+            applyThemeTokensToRoot(next);
+            window.localStorage.setItem('asaka_theme_tokens', JSON.stringify(next));
+            return next;
+        });
+    };
+
+    const applyThemePreset = (preset: 'compact' | 'default' | 'comfortable') => {
+        const next = THEME_PRESETS[preset];
+        setThemeTokens(next);
+        applyThemeTokensToRoot(next);
+        window.localStorage.setItem('asaka_theme_tokens', JSON.stringify(next));
+    };
+
     const resetThemePrefs = () => {
         window.localStorage.removeItem('asaka_primary_color');
         window.localStorage.removeItem('asaka_top_nav');
         window.localStorage.removeItem('asaka_dir');
+        window.localStorage.removeItem('asaka_theme_tokens');
         setPrimaryColor(panel.primary_color || 'cyan');
         setTopNav(Boolean(panel.top_navigation));
         const defaultDir: 'ltr' | 'rtl' = isRTLLocale(lang) ? 'rtl' : panel.dir === 'rtl' ? 'rtl' : 'ltr';
         setDir(defaultDir);
         document.documentElement.dir = defaultDir;
+        const baseTokens = resolvePanelThemeTokens(panel.theme);
+        setThemeTokens(baseTokens);
+        applyThemeTokensToRoot(baseTokens);
     };
 
     const themeGoSnippet = useMemo(() => {
         let s = `panel.WithPrimaryColor("${primaryColor}")`;
         if (topNav) s += '.WithTopNavigation(true)';
         if (dir === 'rtl') s += '.WithRTL(true)';
+        if (tokensEqual(themeTokens, THEME_PRESETS.compact)) {
+            s += '.WithTheme(asaka.ThemeCompact())';
+        } else if (tokensEqual(themeTokens, THEME_PRESETS.comfortable)) {
+            s += '.WithTheme(asaka.ThemeComfortable())';
+        } else if (!tokensEqual(themeTokens, DEFAULT_THEME_TOKENS)) {
+            const fields: string[] = [];
+            if (themeTokens.fieldGap !== DEFAULT_THEME_TOKENS.fieldGap) fields.push(`FieldGapPx: ${themeTokens.fieldGap}`);
+            if (themeTokens.fieldPaddingX !== DEFAULT_THEME_TOKENS.fieldPaddingX)
+                fields.push(`FieldPaddingXPx: ${themeTokens.fieldPaddingX}`);
+            if (themeTokens.fieldPaddingY !== DEFAULT_THEME_TOKENS.fieldPaddingY)
+                fields.push(`FieldPaddingYPx: ${themeTokens.fieldPaddingY}`);
+            if (themeTokens.fieldFontSize !== DEFAULT_THEME_TOKENS.fieldFontSize)
+                fields.push(`FieldFontSizePx: ${themeTokens.fieldFontSize}`);
+            if (themeTokens.labelFontSize !== DEFAULT_THEME_TOKENS.labelFontSize)
+                fields.push(`LabelFontSizePx: ${themeTokens.labelFontSize}`);
+            if (themeTokens.fieldRadius === 0) {
+                fields.push('FieldRadiusNone: true');
+            } else if (themeTokens.fieldRadius !== DEFAULT_THEME_TOKENS.fieldRadius) {
+                fields.push(`FieldRadiusPx: ${themeTokens.fieldRadius}`);
+            }
+            if (fields.length > 0) {
+                s += `.WithTheme(asaka.ThemeConfig{${fields.join(', ')}})`;
+            }
+        }
         return s;
-    }, [primaryColor, topNav, dir]);
+    }, [primaryColor, topNav, dir, themeTokens]);
+
+    const copyThemeSnippet = () => {
+        if (!navigator.clipboard) return;
+        navigator.clipboard.writeText(themeGoSnippet).then(() => {
+            setSnippetCopied(true);
+            window.setTimeout(() => setSnippetCopied(false), 1600);
+        });
+    };
 
     const toggleSidebar = () => {
         setSidebarOpen((prev) => {
@@ -780,7 +950,7 @@ export default function AdminLayout({
                                     <Palette className="h-4 w-4" />
                                 </button>
                                 {themeMenuOpen && (
-                                    <div ref={themeFocusRef} className="absolute end-0 top-10 z-50 w-72 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                                    <div ref={themeFocusRef} className="absolute end-0 top-10 z-50 max-h-[82vh] w-80 overflow-y-auto rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
                                         <div className="mb-3 flex items-center justify-between">
                                             <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
                                                 {t('themeCustomizer')}
@@ -865,8 +1035,73 @@ export default function AdminLayout({
                                                 </button>
                                             </div>
 
-                                            <div className="rounded-lg bg-slate-950 px-2.5 py-2 font-mono text-[10px] leading-relaxed text-emerald-300">
+                                            <div className="border-t border-slate-200 pt-3 dark:border-slate-800">
+                                                <div className="mb-1.5 flex items-center justify-between">
+                                                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                                        {t('formFieldsTheme')}
+                                                    </span>
+                                                </div>
+                                                <div className="mb-2.5 grid grid-cols-3 gap-1">
+                                                    {(['compact', 'default', 'comfortable'] as const).map((preset) => {
+                                                        const active = tokensEqual(themeTokens, THEME_PRESETS[preset]);
+                                                        const labelKey =
+                                                            preset === 'compact'
+                                                                ? 'themePresetCompact'
+                                                                : preset === 'comfortable'
+                                                                  ? 'themePresetComfortable'
+                                                                  : 'themePresetDefault';
+                                                        return (
+                                                            <button
+                                                                key={preset}
+                                                                type="button"
+                                                                onClick={() => applyThemePreset(preset)}
+                                                                className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
+                                                                    active
+                                                                        ? 'border-cyan-500 bg-cyan-50 text-cyan-700 dark:border-cyan-500/60 dark:bg-cyan-500/15 dark:text-cyan-300'
+                                                                        : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+                                                                }`}
+                                                            >
+                                                                {t(labelKey)}
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+                                                <div className="space-y-2">
+                                                    {THEME_SLIDERS.map((s) => (
+                                                        <label key={s.key} className="block">
+                                                            <div className="mb-0.5 flex items-center justify-between text-[11px]">
+                                                                <span className="font-medium text-slate-600 dark:text-slate-300">
+                                                                    {t(s.labelKey)}
+                                                                </span>
+                                                                <span className="font-mono text-[10px] font-semibold text-slate-500 tabular-nums dark:text-slate-400">
+                                                                    {themeTokens[s.key]}px
+                                                                </span>
+                                                            </div>
+                                                            <input
+                                                                type="range"
+                                                                min={s.min}
+                                                                max={s.max}
+                                                                step={1}
+                                                                value={themeTokens[s.key]}
+                                                                onChange={(e) => updateThemeToken(s.key, Number(e.target.value))}
+                                                                className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-cyan-600 dark:bg-slate-700"
+                                                            />
+                                                        </label>
+                                                    ))}
+                                                </div>
+                                            </div>
+
+                                            <div className="relative rounded-lg bg-slate-950 px-2.5 py-2 pe-8 font-mono text-[10px] leading-relaxed break-all text-emerald-300">
                                                 {themeGoSnippet}
+                                                <button
+                                                    type="button"
+                                                    onClick={copyThemeSnippet}
+                                                    title={snippetCopied ? t('copiedSnippet') : t('copyGoSnippet')}
+                                                    aria-label={snippetCopied ? t('copiedSnippet') : t('copyGoSnippet')}
+                                                    className="absolute end-1.5 top-1.5 rounded p-1 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+                                                >
+                                                    {snippetCopied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                                                </button>
                                             </div>
                                         </div>
                                     </div>
