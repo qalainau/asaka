@@ -600,3 +600,13 @@ func TestResumeActionDisabledLeavesWorkflowWaiting(t *testing.T) {
 		t.Fatal("disabled action resumed the workflow")
 	}
 }
+
+func TestResumeActionTakesTheIDAsText(t *testing.T) {
+	e := wfSetup(t)
+	item := e.seed(t, "approve me")
+	run := workflowtest.Start(e.client, testApproval{ItemID: item.ID}).AssertWaitingFor(wfDecision(item.ID))
+
+	e.http("1").PostJSON("/admin/wf-items/actions/approve", map[string]any{"ids": []string{fmt.Sprint(item.ID)}}).AssertFound()
+
+	run.Advance().AssertCompleted().AssertStepRan("mark approved")
+}

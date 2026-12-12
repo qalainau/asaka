@@ -2,6 +2,13 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.43.1] - 2026-12-12
+
+### Fixed
+- A create or save that left out a `CustomField` wrote an empty string, which an integer column refuses (HTTP 500). A custom field that is left out now takes its `WithDefault` value. Found by the valid-create check.
+- A resume action pressed from the web took its record id only as a number; text (`"ids": ["12"]`) was answered "Select exactly one record." It now takes both, like every other action.
+- MCP implementation version now reports `0.43.1`.
+
 ## [v0.43.0] - 2026-12-12
 
 ### Added

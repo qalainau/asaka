@@ -930,6 +930,10 @@ func TestValidationAndFormattingHelpers(t *testing.T) {
 		}
 	}
 
+	if got, err := validateFieldValue(cf.WithDefault(4), nil); err != "" || got != int64(4) {
+		t.Fatalf("custom left out = (%#v, %q), want its default", got, err)
+	}
+
 	txt := TextInput("title", "Title").WithMin(3).WithMax(5)
 	if _, err := validateFieldValue(txt, "ab"); err == "" {
 		t.Fatal("expected min length error")

@@ -614,8 +614,19 @@ func (p *Panel) handleResumeAction(r *web.Request, res *Resource, action *Action
 		}
 		body.IDs = []int64{id}
 		body.Versions = input.Versions
-	} else if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.IDs) != 1 {
-		return invalid()
+	} else {
+		// An id may come as a number or as text, as for every other action.
+		var input struct {
+			IDs []json.RawMessage `json:"ids"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil || len(input.IDs) != 1 {
+			return invalid()
+		}
+		id, err := strconv.ParseInt(rawBulkID(input.IDs[0]), 10, 64)
+		if err != nil {
+			return invalid()
+		}
+		body.IDs = []int64{id}
 	}
 
 	if isAPI(r) && !res.Policy.AllowsView(r) {

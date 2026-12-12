@@ -152,6 +152,10 @@ func validateFieldValue(f Field, raw any) (any, string) {
 			return nil, f.tx.T("valSelection", "label", f.tx.L(f.Label))
 		}
 	case "custom":
+		// A request that leaves the field out takes its default, as the form would have sent it.
+		if raw == nil && f.Default != nil {
+			raw = f.Default
+		}
 		switch v := raw.(type) {
 		case float64:
 			if v == float64(int64(v)) {
