@@ -2,6 +2,15 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.48.1] - 2026-12-13
+
+### Added
+- **Table Styling in Theme Editor & `Panel.WithTheme(ThemeConfig)`:** Added optional table theme fields (`TableCellPaddingXPx`, `TableCellPaddingYPx`, `TableFontSizePx`, `TableHeaderFontSizePx`, `TableRadiusPx`, `TableRadiusNone`) that inherit the corresponding form field tokens by default and can be overridden independently.
+- **Form / Table Tabs & Same-as-Form Toggle:** The header Theme Editor now includes **Form** and **Table** tabs with a **Same as Form** sync toggle, per-tab preset application when unlinked, live CSS variables (`--asaka-table-px`, `--asaka-table-py`, `--asaka-table-font-size`, `--asaka-table-header-font-size`, `--asaka-table-radius`) across `ResourceIndex`, `RelationManagerPanel`, `WidgetRenderer`, `Dashboard`, and `SystemPage`, and copyable Go snippets covering both shared and split configurations.
+
+### Changed
+- Rebuilt embedded `WithBundledUI` bundle (`asaka/ui/dist`) and updated MCP server version to `0.48.1`.
+
 ## [v0.48.0] - 2026-12-13
 
 ### Added
