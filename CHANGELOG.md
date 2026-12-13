@@ -2,6 +2,14 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.49.0] - 2026-12-13
+
+### Added
+- **Built-in Product Tour (`Panel.WithProductTour(TourConfig)`):** Zero-dependency spotlight product tour built into `AdminLayout` that automatically generates permission-aware steps (`welcome`, `sidebar`, `tenant-switcher`, `global-search`, `notifications`, `theme`, `resource:create`, `resource:search`) from the panel layout and visible resources, with `Version`-scoped `localStorage` completion, header compass replay button, `?tour=1` direct link trigger, `Include`/`Exclude`, custom `Steps` override/append and cross-page Inertia `Route` jumps, and configurable typography (`TitleFontSizePx`, `BodyFontSizePx`, `MaxWidthPx`).
+
+### Changed
+- Embedded UI stubs now include `components/ProductTour.tsx` (36 stub files), rebuilt embedded `WithBundledUI` bundle (`asaka/ui/dist`), and updated MCP server version to `0.49.0`.
+
 ## [v0.48.1] - 2026-12-13
 
 ### Added
