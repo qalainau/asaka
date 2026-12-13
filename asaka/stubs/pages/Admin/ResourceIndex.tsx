@@ -579,7 +579,7 @@ export default function ResourceIndex({
         }
     }, []);
     const [lastMetric, setLastMetric] = useState<{ label: string; ms: number }>({
-        label: 'Go + PG',
+        label: resolvedPanel.server_label ?? 'Go + PG',
         ms: serverMs,
     });
     const searchMounted = useRef(false);
@@ -667,7 +667,7 @@ export default function ResourceIndex({
     }, [records]);
 
     useEffect(() => {
-        setLastMetric({ label: 'Go + PG', ms: serverMs });
+        setLastMetric({ label: resolvedPanel.server_label ?? 'Go + PG', ms: serverMs });
     }, [serverMs, records]);
 
     useEffect(() => {
@@ -978,18 +978,33 @@ export default function ResourceIndex({
         );
         const payload = Object.fromEntries(Object.entries(formValues).filter(([name]) => !readOnly.has(name)));
 
-        router[method](url, payload as Record<string, never>, {
-            preserveScroll: true,
-            onSuccess: () => {
+        // Saved with fetch, as the create and edit pages do: the server answers a failed check with
+        // 422 JSON, which an Inertia visit would show as an error page instead of under the fields.
+        // A save that worked answers with a redirect, which is not followed so the flash stays.
+        void (async () => {
+            try {
+                const res = await fetch(url, {
+                    method: method.toUpperCase(),
+                    headers: asakaHeaders(true),
+                    body: JSON.stringify(payload),
+                    redirect: 'manual',
+                });
+                if (res.status === 422 || res.status === 409) {
+                    const body = await res.json().catch(() => null);
+                    const errors = (body?.errors as Record<string, string> | undefined) ?? {};
+                    setFormErrors(Object.keys(errors).length > 0 ? errors : { _form: body?.message ?? t('bulkRequestFailedStatus', { status: res.status }) });
+                    return;
+                }
+                if (!res.ok && res.type !== 'opaqueredirect') {
+                    setFormErrors({ _form: t('bulkRequestFailedStatus', { status: res.status }) });
+                    return;
+                }
                 setDrawerOpen(false);
+                router.reload();
+            } finally {
                 setSubmitting(false);
-            },
-            onError: (errors) => {
-                setFormErrors(errors as Record<string, string>);
-                setSubmitting(false);
-            },
-            onFinish: () => setSubmitting(false),
-        });
+            }
+        })();
     }
 
     function handleDelete(id: RecordKey) {

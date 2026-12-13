@@ -56,7 +56,7 @@ export default function CustomPage({
     flash?: string | null;
     notifications?: AsakaNotification[] | null;
 }) {
-    const { tLabel } = useI18n();
+    const { t, tLabel } = useI18n();
     const [formData, setFormData] = useState<Record<string, unknown>>({ ...state });
     const [baseline, setBaseline] = useState<Record<string, unknown>>({ ...state });
     const formRef = useRef({ formData, baseline });
@@ -190,11 +190,16 @@ export default function CustomPage({
                 method: 'POST',
                 headers: asakaHeaders(true),
                 body: JSON.stringify({ ...formData, _client: clientId }),
+                redirect: 'manual',
             });
             if (res.status === 422) {
                 const body = await res.json();
                 setErrors(body.errors ?? {});
                 setSaving(false);
+                return;
+            }
+            if (!res.ok && res.type !== 'opaqueredirect') {
+                setErrors({ _form: t('bulkRequestFailedStatus', { status: res.status }) });
                 return;
             }
             setBaseline({ ...formData });
@@ -265,6 +270,11 @@ export default function CustomPage({
                 {page.form_schema && page.form_schema.length > 0 && (
                     <form data-asaka-form="page" onSubmit={handleSubmit} className="space-y-5">
                         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                            {errors._form && (
+                                <p role="alert" className="mb-4 text-sm text-rose-600 dark:text-rose-400">
+                                    {errors._form}
+                                </p>
+                            )}
                             <CollabContext.Provider
                                 value={{
                                     fieldPeers,
@@ -297,7 +307,11 @@ export default function CustomPage({
                                     disabled={saving}
                                     className="inline-flex items-center gap-2 rounded-lg bg-cyan-700 px-5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-cyan-800 disabled:opacity-50"
                                 >
-                                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                                    {saving ? (
+                                        <Loader2 className="h-4 w-4 animate-spin" />
+                                    ) : (
+                                        <Save className="h-4 w-4" />
+                                    )}
                                     {tLabel(page.submit_label)}
                                 </button>
                             </div>

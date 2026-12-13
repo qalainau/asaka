@@ -149,6 +149,8 @@ export type PanelMeta = {
     id?: string;
     title: string;
     prefix: string;
+    /** Text before the server time badge; servers on other runtimes send their own (default "Go + PG"). */
+    server_label?: string;
     primary_color?: string;
     theme?: PanelThemeMeta;
     dir?: 'ltr' | 'rtl' | string;

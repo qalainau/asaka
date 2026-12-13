@@ -109,11 +109,16 @@ export default function ResourceCreate({
                     ...withoutReadOnly(formData, nodes),
                     ...(replicate_of ? { _replicate_of: replicate_of.key } : {}),
                 }),
+                redirect: 'manual',
             });
             if (res.status === 422) {
                 const body = await res.json();
                 setErrors(body.errors ?? {});
                 setSaving(false);
+                return;
+            }
+            if (!res.ok && res.type !== 'opaqueredirect') {
+                setErrors({ _form: t('bulkRequestFailedStatus', { status: res.status }) });
                 return;
             }
             leave();
@@ -157,7 +162,10 @@ export default function ResourceCreate({
                         role="status"
                         className="rounded-xl border border-sky-300 bg-sky-50 px-4 py-3 text-sm text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200"
                     >
-                        {t('replicateBanner', { singular: tLabel(resource.singular_label), key: replicate_of.key })}
+                        {t('replicateBanner', {
+                            singular: tLabel(resource.singular_label),
+                            key: replicate_of.key,
+                        })}
                     </div>
                 )}
 

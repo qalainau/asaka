@@ -171,7 +171,7 @@ export default function Dashboard({
                     <h1 className="text-lg font-bold tracking-tight sm:text-xl">{t('dashboard')}</h1>
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300">
                         <Zap className="h-3.5 w-3.5" />
-                        <bdi>Go + PG: {serverMs.toFixed(1)} ms</bdi>
+                        <bdi>{resolvedPanel.server_label ?? 'Go + PG'}: {serverMs.toFixed(1)} ms</bdi>
                     </span>
                 </div>
             }

@@ -2,6 +2,19 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.48.0] - 2026-12-13
+
+### Added
+- **Live Form Field Theme Editor (`Panel.WithTheme(ThemeConfig)`):** Built-in panel theme configuration and interactive header Theme Editor for tuning field vertical spacing (`--asaka-field-gap`, `4px–48px` applied consistently across `Section`, `Grid`, `Tabs`, `Tab`, `Split`, `Repeater`, and `Builder` containers), horizontal/vertical input padding, label and input font sizes, and border radius in real time, with one-click copyable Go (`WithTheme`) and CSS variable snippets.
+- **`panel.server_label`:** Servers running on another runtime can override the runtime label shown in the server timing badge (default `"Go + PG"`).
+
+### Fixed
+- Preserve success flash toasts on resource creation (`ResourceCreate`) and custom page form submissions (`CustomPage`) by setting `redirect: 'manual'` on `fetch` saves so the server redirect's flash session survives until Inertia navigation/reload.
+- Modal and slideover forms (`ResourceIndex`) now submit via `fetch` like the dedicated create and edit pages, rendering `422` / `409` server validation errors inline under the fields instead of opening Inertia's full-screen error modal.
+
+### Changed
+- Rebuilt embedded `WithBundledUI` bundle (`asaka/ui/dist`) and updated MCP server version to `0.48.0`.
+
 ## [v0.47.0] - 2026-12-13
 
 ### Added
