@@ -66,6 +66,8 @@ export type PanelThemeMeta = {
     table_font_size_px?: number;
     table_header_font_size_px?: number;
     table_radius_px?: number;
+    grid_gap_x_px?: number;
+    grid_gap_y_px?: number;
 };
 
 type FormThemeTokens = {
@@ -85,9 +87,17 @@ type TableThemeTokens = {
     tableRadius: number;
 };
 
-type ThemeTokens = FormThemeTokens & TableThemeTokens & {
-    tableLinked: boolean;
+type GridThemeTokens = {
+    gridGapX: number;
+    gridGapY: number;
 };
+
+type ThemeTokens = FormThemeTokens &
+    TableThemeTokens &
+    GridThemeTokens & {
+        tableLinked: boolean;
+        gridLinked: boolean;
+    };
 
 const DEFAULT_FORM_TOKENS: FormThemeTokens = {
     fieldGap: 16,
@@ -105,6 +115,13 @@ function tableFromForm(f: FormThemeTokens): TableThemeTokens {
         tableFontSize: f.fieldFontSize,
         tableHeaderFontSize: f.labelFontSize,
         tableRadius: f.fieldRadius,
+    };
+}
+
+function gridFromForm(f: FormThemeTokens): GridThemeTokens {
+    return {
+        gridGapX: f.fieldGap,
+        gridGapY: f.fieldGap,
     };
 }
 
@@ -145,6 +162,11 @@ const TABLE_THEME_SLIDERS: { key: keyof TableThemeTokens; labelKey: string; min:
     { key: 'tableRadius', labelKey: 'themeFieldRadius', min: 0, max: 20 },
 ];
 
+const GRID_THEME_SLIDERS: { key: keyof GridThemeTokens; labelKey: string; min: number; max: number }[] = [
+    { key: 'gridGapX', labelKey: 'themeGridGapX', min: 4, max: 48 },
+    { key: 'gridGapY', labelKey: 'themeGridGapY', min: 4, max: 48 },
+];
+
 function clampNum(v: unknown, min: number, max: number, fallback: number): number {
     if (typeof v !== 'number' || !Number.isFinite(v)) return fallback;
     return Math.min(max, Math.max(min, Math.round(v)));
@@ -166,6 +188,8 @@ function resolvePanelThemeTokens(meta?: PanelThemeMeta): ThemeTokens {
         meta?.table_font_size_px !== undefined ||
         meta?.table_header_font_size_px !== undefined ||
         meta?.table_radius_px !== undefined;
+    const inheritedGrid = gridFromForm(form);
+    const hasGridOverride = meta?.grid_gap_x_px !== undefined || meta?.grid_gap_y_px !== undefined;
     return {
         ...form,
         tableLinked: !hasTableOverride,
@@ -174,6 +198,9 @@ function resolvePanelThemeTokens(meta?: PanelThemeMeta): ThemeTokens {
         tableFontSize: clampNum(meta?.table_font_size_px, 11, 20, inherited.tableFontSize),
         tableHeaderFontSize: clampNum(meta?.table_header_font_size_px, 10, 16, inherited.tableHeaderFontSize),
         tableRadius: clampNum(meta?.table_radius_px, 0, 20, inherited.tableRadius),
+        gridLinked: !hasGridOverride,
+        gridGapX: clampNum(meta?.grid_gap_x_px, 4, 48, inheritedGrid.gridGapX),
+        gridGapY: clampNum(meta?.grid_gap_y_px, 4, 48, inheritedGrid.gridGapY),
     };
 }
 
@@ -198,6 +225,10 @@ function tableTokensEqual(a: TableThemeTokens, b: TableThemeTokens): boolean {
     );
 }
 
+function gridTokensEqual(a: GridThemeTokens, b: GridThemeTokens): boolean {
+    return a.gridGapX === b.gridGapX && a.gridGapY === b.gridGapY;
+}
+
 function effectiveTableTokens(tokens: ThemeTokens): TableThemeTokens {
     if (tokens.tableLinked) {
         return tableFromForm(tokens);
@@ -208,6 +239,16 @@ function effectiveTableTokens(tokens: ThemeTokens): TableThemeTokens {
         tableFontSize: tokens.tableFontSize,
         tableHeaderFontSize: tokens.tableHeaderFontSize,
         tableRadius: tokens.tableRadius,
+    };
+}
+
+function effectiveGridTokens(tokens: ThemeTokens): GridThemeTokens {
+    if (tokens.gridLinked) {
+        return gridFromForm(tokens);
+    }
+    return {
+        gridGapX: tokens.gridGapX,
+        gridGapY: tokens.gridGapY,
     };
 }
 
@@ -225,6 +266,9 @@ function applyThemeTokensToRoot(tokens: ThemeTokens): void {
     root.setProperty('--asaka-table-font-size', `${tbl.tableFontSize}px`);
     root.setProperty('--asaka-table-header-font-size', `${tbl.tableHeaderFontSize}px`);
     root.setProperty('--asaka-table-radius', `${tbl.tableRadius}px`);
+    const grd = effectiveGridTokens(tokens);
+    root.setProperty('--asaka-grid-gap-x', `${grd.gridGapX}px`);
+    root.setProperty('--asaka-grid-gap-y', `${grd.gridGapY}px`);
 }
 
 export type PanelMeta = {
@@ -375,7 +419,7 @@ export default function AdminLayout({
     const [primaryColor, setPrimaryColor] = useState<string>(panel.primary_color || 'cyan');
     const [topNav, setTopNav] = useState<boolean>(Boolean(panel.top_navigation));
     const [themeTokens, setThemeTokens] = useState<ThemeTokens>(() => resolvePanelThemeTokens(panel.theme));
-    const [themeTab, setThemeTab] = useState<'form' | 'table'>('form');
+    const [themeTab, setThemeTab] = useState<'form' | 'table' | 'grid'>('form');
     const [snippetCopied, setSnippetCopied] = useState(false);
     const [themeMenuOpen, setThemeMenuOpen] = useState(false);
     const themeMenuRef = useRef<HTMLDivElement>(null);
@@ -445,6 +489,9 @@ export default function AdminLayout({
                 const inherited = tableFromForm(form);
                 const linked =
                     typeof parsed.tableLinked === 'boolean' ? parsed.tableLinked : baseTokens.tableLinked;
+                const inheritedGrid = gridFromForm(form);
+                const gridLinked =
+                    typeof parsed.gridLinked === 'boolean' ? parsed.gridLinked : baseTokens.gridLinked;
                 resolvedTokens = {
                     ...form,
                     tableLinked: linked,
@@ -477,6 +524,19 @@ export default function AdminLayout({
                         0,
                         20,
                         linked ? inherited.tableRadius : baseTokens.tableRadius,
+                    ),
+                    gridLinked,
+                    gridGapX: clampNum(
+                        parsed.gridGapX,
+                        4,
+                        48,
+                        gridLinked ? inheritedGrid.gridGapX : baseTokens.gridGapX,
+                    ),
+                    gridGapY: clampNum(
+                        parsed.gridGapY,
+                        4,
+                        48,
+                        gridLinked ? inheritedGrid.gridGapY : baseTokens.gridGapY,
                     ),
                 };
             } catch {
@@ -593,9 +653,12 @@ export default function AdminLayout({
                 fieldRadius: prev.fieldRadius,
                 [key]: value,
             };
-            const next: ThemeTokens = prev.tableLinked
-                ? { ...prev, ...nextForm, ...tableFromForm(nextForm) }
-                : { ...prev, ...nextForm };
+            const next: ThemeTokens = {
+                ...prev,
+                ...nextForm,
+                ...(prev.tableLinked ? tableFromForm(nextForm) : {}),
+                ...(prev.gridLinked ? gridFromForm(nextForm) : {}),
+            };
             applyThemeTokensToRoot(next);
             window.localStorage.setItem('asaka_theme_tokens', JSON.stringify(next));
             return next;
@@ -631,16 +694,50 @@ export default function AdminLayout({
         });
     };
 
+    const updateGridToken = (key: keyof GridThemeTokens, value: number) => {
+        setThemeTokens((prev) => {
+            const baseGrid = prev.gridLinked ? gridFromForm(prev) : effectiveGridTokens(prev);
+            const next: ThemeTokens = {
+                ...prev,
+                ...baseGrid,
+                [key]: value,
+                gridLinked: false,
+            };
+            applyThemeTokensToRoot(next);
+            window.localStorage.setItem('asaka_theme_tokens', JSON.stringify(next));
+            return next;
+        });
+    };
+
+    const setGridLinked = (linked: boolean) => {
+        setThemeTokens((prev) => {
+            const synced = gridFromForm(prev);
+            const next: ThemeTokens = {
+                ...prev,
+                ...synced,
+                gridLinked: linked,
+            };
+            applyThemeTokensToRoot(next);
+            window.localStorage.setItem('asaka_theme_tokens', JSON.stringify(next));
+            return next;
+        });
+    };
+
     const applyThemePreset = (preset: 'compact' | 'default' | 'comfortable') => {
         const p = THEME_PRESETS[preset];
         setThemeTokens((prev) => {
             let next: ThemeTokens;
-            if (prev.tableLinked) {
-                next = { ...p, ...tableFromForm(p), tableLinked: true };
-            } else if (themeTab === 'table') {
+            if (themeTab === 'table' && !prev.tableLinked) {
                 next = { ...prev, ...tableFromForm(p), tableLinked: false };
+            } else if (themeTab === 'grid' && !prev.gridLinked) {
+                next = { ...prev, ...gridFromForm(p), gridLinked: false };
             } else {
-                next = { ...prev, ...p, tableLinked: false };
+                next = {
+                    ...prev,
+                    ...p,
+                    ...(prev.tableLinked ? tableFromForm(p) : {}),
+                    ...(prev.gridLinked ? gridFromForm(p) : {}),
+                };
             }
             applyThemeTokensToRoot(next);
             window.localStorage.setItem('asaka_theme_tokens', JSON.stringify(next));
@@ -670,11 +767,14 @@ export default function AdminLayout({
         const effTable = effectiveTableTokens(themeTokens);
         const inheritedTable = tableFromForm(themeTokens);
         const tableDiffers = !themeTokens.tableLinked && !tableTokensEqual(effTable, inheritedTable);
-        if (!tableDiffers && formTokensEqual(themeTokens, THEME_PRESETS.compact)) {
+        const effGrid = effectiveGridTokens(themeTokens);
+        const inheritedGrid = gridFromForm(themeTokens);
+        const gridDiffers = !themeTokens.gridLinked && !gridTokensEqual(effGrid, inheritedGrid);
+        if (!tableDiffers && !gridDiffers && formTokensEqual(themeTokens, THEME_PRESETS.compact)) {
             s += '.WithTheme(asaka.ThemeCompact())';
-        } else if (!tableDiffers && formTokensEqual(themeTokens, THEME_PRESETS.comfortable)) {
+        } else if (!tableDiffers && !gridDiffers && formTokensEqual(themeTokens, THEME_PRESETS.comfortable)) {
             s += '.WithTheme(asaka.ThemeComfortable())';
-        } else if (tableDiffers || !formTokensEqual(themeTokens, DEFAULT_FORM_TOKENS)) {
+        } else if (tableDiffers || gridDiffers || !formTokensEqual(themeTokens, DEFAULT_FORM_TOKENS)) {
             const fields: string[] = [];
             if (themeTokens.fieldGap !== DEFAULT_FORM_TOKENS.fieldGap) fields.push(`FieldGapPx: ${themeTokens.fieldGap}`);
             if (themeTokens.fieldPaddingX !== DEFAULT_FORM_TOKENS.fieldPaddingX)
@@ -704,6 +804,10 @@ export default function AdminLayout({
                 } else if (effTable.tableRadius !== inheritedTable.tableRadius) {
                     fields.push(`TableRadiusPx: ${effTable.tableRadius}`);
                 }
+            }
+            if (gridDiffers) {
+                if (effGrid.gridGapX !== inheritedGrid.gridGapX) fields.push(`GridGapXPx: ${effGrid.gridGapX}`);
+                if (effGrid.gridGapY !== inheritedGrid.gridGapY) fields.push(`GridGapYPx: ${effGrid.gridGapY}`);
             }
             if (fields.length > 0) {
                 s += `.WithTheme(asaka.ThemeConfig{${fields.join(', ')}})`;
@@ -1282,6 +1386,20 @@ export default function AdminLayout({
                                                                 <span className="h-1.5 w-1.5 rounded-full bg-cyan-500" />
                                                             )}
                                                         </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setThemeTab('grid')}
+                                                            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold transition ${
+                                                                themeTab === 'grid'
+                                                                    ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                                                                    : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+                                                            }`}
+                                                        >
+                                                            {t('themeTabGrid')}
+                                                            {!themeTokens.gridLinked && (
+                                                                <span className="h-1.5 w-1.5 rounded-full bg-cyan-500" />
+                                                            )}
+                                                        </button>
                                                     </div>
                                                 </div>
 
@@ -1299,6 +1417,20 @@ export default function AdminLayout({
                                                     </label>
                                                 )}
 
+                                                {themeTab === 'grid' && (
+                                                    <label className="mb-2.5 flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800/60">
+                                                        <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                                                            {t('themeTableSyncWithForm')}
+                                                        </span>
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={themeTokens.gridLinked}
+                                                            onChange={(e) => setGridLinked(e.target.checked)}
+                                                            className="h-3.5 w-3.5 cursor-pointer rounded border-slate-300 text-cyan-600 accent-cyan-600 focus:ring-cyan-500 dark:border-slate-600"
+                                                        />
+                                                    </label>
+                                                )}
+
                                                 <div className="mb-2.5 grid grid-cols-3 gap-1">
                                                     {(['compact', 'default', 'comfortable'] as const).map((preset) => {
                                                         const active =
@@ -1307,7 +1439,12 @@ export default function AdminLayout({
                                                                       effectiveTableTokens(themeTokens),
                                                                       tableFromForm(THEME_PRESETS[preset]),
                                                                   )
-                                                                : formTokensEqual(themeTokens, THEME_PRESETS[preset]);
+                                                                : themeTab === 'grid' && !themeTokens.gridLinked
+                                                                  ? gridTokensEqual(
+                                                                        effectiveGridTokens(themeTokens),
+                                                                        gridFromForm(THEME_PRESETS[preset]),
+                                                                    )
+                                                                  : formTokensEqual(themeTokens, THEME_PRESETS[preset]);
                                                         const labelKey =
                                                             preset === 'compact'
                                                                 ? 'themePresetCompact'
@@ -1355,7 +1492,7 @@ export default function AdminLayout({
                                                             </label>
                                                         ))}
                                                     </div>
-                                                ) : (
+                                                ) : themeTab === 'table' ? (
                                                     <div className="space-y-2">
                                                         {(() => {
                                                             const tbl = effectiveTableTokens(themeTokens);
@@ -1376,6 +1513,33 @@ export default function AdminLayout({
                                                                         step={1}
                                                                         value={tbl[s.key]}
                                                                         onChange={(e) => updateTableToken(s.key, Number(e.target.value))}
+                                                                        className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-cyan-600 dark:bg-slate-700"
+                                                                    />
+                                                                </label>
+                                                            ));
+                                                        })()}
+                                                    </div>
+                                                ) : (
+                                                    <div className="space-y-2">
+                                                        {(() => {
+                                                            const grd = effectiveGridTokens(themeTokens);
+                                                            return GRID_THEME_SLIDERS.map((s) => (
+                                                                <label key={s.key} className="block">
+                                                                    <div className="mb-0.5 flex items-center justify-between text-[11px]">
+                                                                        <span className="font-medium text-slate-600 dark:text-slate-300">
+                                                                            {t(s.labelKey)}
+                                                                        </span>
+                                                                        <span className="font-mono text-[10px] font-semibold text-slate-500 tabular-nums dark:text-slate-400">
+                                                                            {grd[s.key]}px
+                                                                        </span>
+                                                                    </div>
+                                                                    <input
+                                                                        type="range"
+                                                                        min={s.min}
+                                                                        max={s.max}
+                                                                        step={1}
+                                                                        value={grd[s.key]}
+                                                                        onChange={(e) => updateGridToken(s.key, Number(e.target.value))}
                                                                         className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-cyan-600 dark:bg-slate-700"
                                                                     />
                                                                 </label>

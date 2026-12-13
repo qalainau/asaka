@@ -178,10 +178,10 @@ export default function Dashboard({
         >
             <Head title={`${t('dashboard')} — ${panelTitle}`} />
 
-            <div className="space-y-6">
+            <div className="flex flex-col gap-y-[var(--asaka-grid-gap-y,16px)]">
                 {topWidgets.length > 0 && <WidgetRenderer widgets={topWidgets} />}
                         {/* 4 KPI Cards */}
-                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <div className="grid gap-x-[var(--asaka-grid-gap-x,16px)] gap-y-[var(--asaka-grid-gap-y,16px)] sm:grid-cols-2 lg:grid-cols-4">
                             {kpis.map((st) => (
                                 <div
                                     key={st.label}
@@ -208,7 +208,7 @@ export default function Dashboard({
 
                         {/* Two Side-by-Side Chart Cards */}
                         {(statusBreakdown.length > 0 || topCustomers.length > 0) && (
-                        <div className="grid gap-6 lg:grid-cols-2">
+                        <div className="grid gap-x-[var(--asaka-grid-gap-x,16px)] gap-y-[var(--asaka-grid-gap-y,16px)] lg:grid-cols-2">
                             {/* Order Status Breakdown */}
                             <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
                                 <div className="flex items-start justify-between gap-2">

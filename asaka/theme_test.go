@@ -141,3 +141,37 @@ func TestThemeConfigTableOverrides(t *testing.T) {
 		t.Errorf("table_radius_px = %v, want 0", got)
 	}
 }
+
+func TestThemeConfigGridOverrides(t *testing.T) {
+	p := New("Admin", "/admin").WithTheme(ThemeConfig{
+		FieldGapPx: 16,
+		GridGapXPx: 24,
+		GridGapYPx: 12,
+	})
+	theme, ok := p.panelMeta(nil)["theme"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected theme map in panelMeta")
+	}
+	want := map[string]int{
+		"field_gap_px":  16,
+		"grid_gap_x_px": 24,
+		"grid_gap_y_px": 12,
+	}
+	for k, w := range want {
+		if got, _ := theme[k].(int); got != w {
+			t.Errorf("theme[%q] = %v, want %d", k, theme[k], w)
+		}
+	}
+
+	clamped := New("Admin", "/admin").WithTheme(ThemeConfig{
+		GridGapXPx: 1,
+		GridGapYPx: 99,
+	}).panelMeta(nil)["theme"].(map[string]any)
+
+	if got := clamped["grid_gap_x_px"]; got != 4 {
+		t.Errorf("grid_gap_x_px = %v, want 4", got)
+	}
+	if got := clamped["grid_gap_y_px"]; got != 48 {
+		t.Errorf("grid_gap_y_px = %v, want 48", got)
+	}
+}

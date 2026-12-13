@@ -2345,7 +2345,7 @@ export default function ResourceIndex({
                                         {t('noMatchingRecords')}
                                     </div>
                                 ) : (
-                                    <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3">
+                                    <div className="grid grid-cols-1 gap-x-[var(--asaka-grid-gap-x,16px)] gap-y-[var(--asaka-grid-gap-y,16px)] p-4 sm:grid-cols-2 lg:grid-cols-3">
                                         {rows.map((row) => {
                                             const id = recordKey(row.id);
                                             const checked = isSelected(id);

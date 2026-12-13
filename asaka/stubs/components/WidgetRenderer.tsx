@@ -92,7 +92,7 @@ function StatsWidgetView({ widget }: { widget: WidgetPayload }) {
                     <bdi>{tLabel(widget.heading)}</bdi>
                 </h3>
             )}
-            <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${STATS_COLS[Math.min(stats.length, 4)] ?? STATS_COLS[4]}`}>
+            <div className={`grid grid-cols-1 gap-x-[var(--asaka-grid-gap-x,16px)] gap-y-[var(--asaka-grid-gap-y,16px)] sm:grid-cols-2 ${STATS_COLS[Math.min(stats.length, 4)] ?? STATS_COLS[4]}`}>
                 {stats.map((s, idx) => {
                     const sparkColor =
                         s.tone === 'emerald'
@@ -261,7 +261,7 @@ export default function WidgetRenderer({ widgets }: { widgets?: WidgetPayload[] 
     if (!widgets || widgets.length === 0) return null;
 
     return (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-[var(--asaka-grid-gap-x,16px)] gap-y-[var(--asaka-grid-gap-y,16px)] lg:grid-cols-2">
             {widgets.map((w) => {
                 const spanCls = w.column_span === 1 ? 'lg:col-span-1' : 'lg:col-span-2';
                 const CustomWidget = getAsakaWidget(w.type);

@@ -347,7 +347,7 @@ function SectionNode({ node, record }: { node: InfolistNode; record: Record<stri
             )}
             {!collapsed && (
                 <AssistantSectionContext.Provider value={{ label: node.label }}>
-                    <div className={`grid gap-4 p-5 ${gridCls}`}>
+                    <div className={`grid gap-x-[var(--asaka-grid-gap-x,16px)] gap-y-[var(--asaka-grid-gap-y,16px)] p-5 ${gridCls}`}>
                         {children.map((child, idx) => (
                             <NodeSwitch key={idx} node={child} record={record} />
                         ))}
@@ -372,7 +372,7 @@ function NodeSwitch({ node, record }: { node: InfolistNode; record: Record<strin
                         {tLabel(node.label)}
                     </legend>
                 )}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-x-[var(--asaka-grid-gap-x,16px)] gap-y-[var(--asaka-grid-gap-y,16px)] sm:grid-cols-2">
                     {(node.children ?? []).map((c, i) => (
                         <NodeSwitch key={i} node={c} record={record} />
                     ))}
@@ -382,7 +382,7 @@ function NodeSwitch({ node, record }: { node: InfolistNode; record: Record<strin
     }
     if (node.kind === 'split') {
         return (
-            <div className="col-span-full grid grid-cols-1 gap-5 lg:grid-cols-3">
+            <div className="col-span-full grid grid-cols-1 gap-x-[var(--asaka-grid-gap-x,16px)] gap-y-[var(--asaka-grid-gap-y,16px)] lg:grid-cols-3">
                 {(node.children ?? []).map((c, i) => (
                     <div key={i} className={i === 0 ? 'lg:col-span-2' : 'lg:col-span-1'}>
                         <NodeSwitch node={c} record={record} />
@@ -395,7 +395,7 @@ function NodeSwitch({ node, record }: { node: InfolistNode; record: Record<strin
         const cols = node.columns || 2;
         const gridCls = cols === 1 ? 'grid-cols-1' : cols === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2';
         return (
-            <div className={`col-span-full grid gap-4 ${gridCls}`}>
+            <div className={`col-span-full grid gap-x-[var(--asaka-grid-gap-x,16px)] gap-y-[var(--asaka-grid-gap-y,16px)] ${gridCls}`}>
                 {(node.children ?? []).map((c, i) => (
                     <NodeSwitch key={i} node={c} record={record} />
                 ))}

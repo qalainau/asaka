@@ -1,9 +1,9 @@
 package asaka
 
-// ThemeConfig configures form-field and table spacing, padding, typography, and
-// border radius tokens emitted to the admin layout as CSS custom properties.
+// ThemeConfig configures form-field, table, and grid spacing, padding, typography,
+// and border radius tokens emitted to the admin layout as CSS custom properties.
 // Zero values fall back to the panel defaults (use FieldRadiusNone / TableRadiusNone
-// for 0px radius). Omitted table fields inherit the corresponding form field tokens.
+// for 0px radius). Omitted table and grid fields inherit the corresponding form field tokens.
 type ThemeConfig struct {
 	FieldGapPx      int  `json:"field_gap_px,omitempty"`
 	FieldPaddingXPx int  `json:"field_padding_x_px,omitempty"`
@@ -19,6 +19,9 @@ type ThemeConfig struct {
 	TableHeaderFontSizePx int  `json:"table_header_font_size_px,omitempty"`
 	TableRadiusPx         int  `json:"table_radius_px,omitempty"`
 	TableRadiusNone       bool `json:"table_radius_none,omitempty"`
+
+	GridGapXPx int `json:"grid_gap_x_px,omitempty"`
+	GridGapYPx int `json:"grid_gap_y_px,omitempty"`
 }
 
 // ThemeCompact returns a denser form-field theme preset.
@@ -105,6 +108,12 @@ func (c ThemeConfig) metaMap() map[string]any {
 		out["table_radius_px"] = 0
 	} else if c.TableRadiusPx > 0 {
 		out["table_radius_px"] = clampThemeInt(c.TableRadiusPx, 0, 20)
+	}
+	if c.GridGapXPx > 0 {
+		out["grid_gap_x_px"] = clampThemeInt(c.GridGapXPx, 4, 48)
+	}
+	if c.GridGapYPx > 0 {
+		out["grid_gap_y_px"] = clampThemeInt(c.GridGapYPx, 4, 48)
 	}
 	return out
 }
