@@ -39,7 +39,7 @@ func TestUploadDiskIsCheckedOnTheFirstRequestOfAMountedPanel(t *testing.T) {
 	for _, disk := range []string{"nope", "public"} {
 		p := New("Mounted", "/admin").WithUploadDisk(disk)
 		h := mountTestKernel(t, p)
-		if rec := doReq(h, http.MethodGet, "/uploads/asaka/1_logo.png", nil); rec.Code != http.StatusInternalServerError {
+		if rec := doReq(h, http.MethodGet, "/admin/uploads/1_logo.png", nil); rec.Code != http.StatusInternalServerError {
 			t.Errorf("%s: status %d, want an error (500)", disk, rec.Code)
 		}
 	}

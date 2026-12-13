@@ -18,7 +18,7 @@ import (
 	"go.laravel.com/webtest"
 )
 
-const udLocalDir = "public/uploads/asaka"
+const udLocalDir = "storage/app/private/asaka/uploads/admin"
 
 var (
 	udPNG = append([]byte("\x89PNG\r\n\x1a\n"), []byte("not really an image")...)
@@ -90,7 +90,7 @@ func udSetup(t *testing.T, disk string, fake ...string) *laraveltest.Client {
 	return laraveltest.New(t, options, opts...).WithHeader("X-User", "u1")
 }
 
-var udURL = regexp.MustCompile(`^/uploads/asaka/(\d+_[0-9a-f]{32}_[a-z0-9_.-]+)$`)
+var udURL = regexp.MustCompile(`^/admin/uploads/(\d+_[0-9a-f]{32}_[a-z0-9_.-]+)$`)
 
 // udUpload sends a file through the panel's upload route and returns the name
 // the file was stored under.
@@ -106,7 +106,7 @@ func udUpload(t *testing.T, c *laraveltest.Client, name string, content []byte) 
 	}
 	m := udURL.FindStringSubmatch(out.URL)
 	if m == nil {
-		t.Fatalf("upload %s returned url %q, want /uploads/asaka/<ms>_<hex32>_<name>", name, out.URL)
+		t.Fatalf("upload %s returned url %q, want /admin/uploads/<ms>_<hex32>_<name>", name, out.URL)
 	}
 	return m[1]
 }
@@ -126,7 +126,7 @@ func TestUploadDiskStoresOnTheDiskNotLocally(t *testing.T) {
 
 	name := udUpload(t, c, "Logo.PNG", udPNG)
 
-	c.Disk("private").AssertExists("asaka/uploads/"+name).AssertContents("asaka/uploads/"+name, string(udPNG))
+	c.Disk("private").AssertExists("asaka/uploads/admin/"+name).AssertContents("asaka/uploads/admin/"+name, string(udPNG))
 	if after := udLocalFiles(); len(after) != len(before) {
 		t.Fatalf("the local folder changed: before %v, after %v", before, after)
 	}
@@ -142,7 +142,7 @@ func TestUploadDiskStreamsEverythingFromALocalDisk(t *testing.T) {
 
 	// The mount of a local disk would serve a redirect target with a sandbox that stops a PDF from showing.
 	for name, body := range map[string][]byte{png: udPNG, pdf: udPDF} {
-		res := c.Get("/uploads/asaka/" + name)
+		res := c.Get("/admin/uploads/" + name)
 		if res.Status != http.StatusOK || res.Header.Get("Location") != "" || res.Body != string(body) {
 			t.Errorf("%s: status %d, Location %q, want 200 streamed", name, res.Status, res.Header.Get("Location"))
 		}
@@ -155,7 +155,7 @@ func TestUploadDiskStreamsEverythingFromALocalDisk(t *testing.T) {
 	}
 
 	for name, body := range map[string][]byte{svg: udSVG, csv: udCSV} {
-		res := c.Get("/uploads/asaka/" + name)
+		res := c.Get("/admin/uploads/" + name)
 		if res.Status != http.StatusOK || res.Header.Get("Location") != "" {
 			t.Fatalf("%s: status %d, Location %q, want 200 and no redirect", name, res.Status, res.Header.Get("Location"))
 		}
@@ -179,7 +179,7 @@ func TestUploadDiskOwnMountRefusesAnUnsignedRequest(t *testing.T) {
 	name := udUpload(t, c, "logo.png", udPNG)
 
 	// Not even the logged-in user reaches the file through the disk's own URL without a signature.
-	res := c.WithoutRedirects().Get("/private-files/asaka/uploads/" + name)
+	res := c.WithoutRedirects().Get("/private-files/asaka/uploads/admin/" + name)
 	if res.Status != http.StatusNotFound && res.Status != http.StatusForbidden || strings.Contains(res.Body, "not really an image") {
 		t.Fatalf("the mount answered %d to an unsigned request, want 403 or 404", res.Status)
 	}
@@ -189,7 +189,7 @@ func TestUploadDiskFallsBackToStreamingWhenTheDiskHasNoTemporaryURL(t *testing.T
 	c := udSetup(t, "vault", "vault")
 	name := udUpload(t, c, "logo.png", udPNG)
 
-	res := c.WithoutRedirects().Get("/uploads/asaka/" + name)
+	res := c.WithoutRedirects().Get("/admin/uploads/" + name)
 	if res.Status != http.StatusOK || res.Header.Get("Location") != "" || res.Body != string(udPNG) {
 		t.Fatalf("status %d, Location %q, body %q, want the image streamed", res.Status, res.Header.Get("Location"), res.Body)
 	}
@@ -208,7 +208,7 @@ func TestUploadDiskServesNobodyWhoIsNotLoggedIn(t *testing.T) {
 
 	guest := c.WithHeader("X-User", "").WithoutRedirects()
 	for _, name := range []string{png, csv} {
-		res := guest.Get("/uploads/asaka/" + name)
+		res := guest.Get("/admin/uploads/" + name)
 		if res.Status != http.StatusUnauthorized || res.Header.Get("Location") != "" || strings.Contains(res.Body, "Acme") {
 			t.Errorf("%s: status %d, Location %q, want 401 with nothing to follow", name, res.Status, res.Header.Get("Location"))
 		}
@@ -224,15 +224,15 @@ func TestUploadDiskStillServesOldLocalFilesAndRefusesPathTricks(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A file whose name has two dots is on the disk: the check of the name, not the disk, refuses it.
-	c.Disk("private").Put(c.Context(), "asaka/uploads/a..b.png", udPNG)
+	c.Disk("private").Put(c.Context(), "asaka/uploads/admin/a..b.png", udPNG)
 	c = c.WithoutRedirects()
 
-	res := c.Get("/uploads/asaka/1_old_logo.png")
+	res := c.Get("/admin/uploads/1_old_logo.png")
 	if res.Status != http.StatusOK || res.Body != string(udPNG) {
 		t.Fatalf("old local file: status %d, body %q, want 200 from the local folder", res.Status, res.Body)
 	}
 	for _, p := range []string{"a..b.png", "..%2Fsecret.png", "a%2Fb.png", "a%5Cb.png"} {
-		if res := c.Get("/uploads/asaka/" + p); res.Status != http.StatusNotFound {
+		if res := c.Get("/admin/uploads/" + p); res.Status != http.StatusNotFound {
 			t.Errorf("%s: status %d, want 404", p, res.Status)
 		}
 	}
@@ -288,10 +288,10 @@ func TestUploadDiskFallsBackToTheLocalFolderWhenTheDiskCannotSay(t *testing.T) {
 	}
 	c = c.WithoutRedirects()
 
-	if res := c.Get("/uploads/asaka/1_old_logo.png"); res.Status != http.StatusOK || res.Body != string(udPNG) {
+	if res := c.Get("/admin/uploads/1_old_logo.png"); res.Status != http.StatusOK || res.Body != string(udPNG) {
 		t.Fatalf("a local file: status %d, want 200 although the disk errors", res.Status)
 	}
-	if res := c.Get("/uploads/asaka/2_new_logo.png"); res.Status != http.StatusInternalServerError {
+	if res := c.Get("/admin/uploads/2_new_logo.png"); res.Status != http.StatusInternalServerError {
 		t.Fatalf("a file that is nowhere: status %d, want the disk's error (500)", res.Status)
 	}
 }
@@ -299,7 +299,7 @@ func TestUploadDiskFallsBackToTheLocalFolderWhenTheDiskCannotSay(t *testing.T) {
 func TestUploadDiskNameThatTheDiskRefusesIsA404(t *testing.T) {
 	c := udSetup(t, "private", "private")
 	for _, p := range []string{"a%07b.png", "a%00b.png"} {
-		if res := c.WithoutRedirects().Get("/uploads/asaka/" + p); res.Status != http.StatusNotFound {
+		if res := c.WithoutRedirects().Get("/admin/uploads/" + p); res.Status != http.StatusNotFound {
 			t.Errorf("%s: status %d, want 404", p, res.Status)
 		}
 	}
@@ -335,10 +335,10 @@ func TestUploadWithoutDiskIsTheLocalFolderAsBefore(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(udLocalDir, name)); err != nil {
 		t.Fatalf("the file is not in the local folder: %v", err)
 	}
-	if ok, _ := c.Disk("private").Exists(c.Context(), "asaka/uploads/"+name); ok {
+	if ok, _ := c.Disk("private").Exists(c.Context(), "asaka/uploads/admin/"+name); ok {
 		t.Fatal("a panel without WithUploadDisk wrote to a disk")
 	}
-	res := c.WithoutRedirects().Get("/uploads/asaka/" + name)
+	res := c.WithoutRedirects().Get("/admin/uploads/" + name)
 	if res.Status != http.StatusOK || res.Body != string(udCSV) || !strings.HasPrefix(res.Header.Get("Content-Disposition"), "attachment") {
 		t.Fatalf("status %d, body %q, Content-Disposition %q", res.Status, res.Body, res.Header.Get("Content-Disposition"))
 	}

@@ -6,9 +6,11 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/web"
 )
@@ -84,10 +86,14 @@ func (n *Notification) Persistent() *Notification {
 }
 
 func (n *Notification) WithAction(label, url string, openInNewTab ...bool) *Notification {
+	trimmed := strings.TrimSpace(url)
+	if trimmed == "" || !bellURLAllowed(trimmed) {
+		return n
+	}
 	newTab := len(openInNewTab) > 0 && openInNewTab[0]
 	n.Actions = append(n.Actions, NotificationAction{
 		Label:        label,
-		URL:          url,
+		URL:          trimmed,
 		OpenInNewTab: newTab,
 	})
 	return n
@@ -130,16 +136,44 @@ func notificationsTableExists(ctx context.Context, conn *db.DB, d Dialect) bool 
 	return true
 }
 
+func notificationsHasPanelColumn(ctx context.Context, conn *db.DB, d Dialect) bool {
+	if conn == nil {
+		return false
+	}
+	rows, err := conn.QueryContext(ctx, `SELECT `+d.QuoteIdent("panel")+` FROM `+d.QuoteIdent("asaka_notifications")+` WHERE 1=0`)
+	if err != nil {
+		return false
+	}
+	_ = rows.Close()
+	return true
+}
+
+func ensureNotificationsPanelColumn(ctx context.Context, conn *db.DB) error {
+	d := dialectOf(conn)
+	if notificationsHasPanelColumn(ctx, conn, d) || db.InTransaction(ctx) {
+		return nil
+	}
+	stmt := `ALTER TABLE "asaka_notifications" ADD COLUMN "panel" TEXT NOT NULL DEFAULT ''`
+	if d == DialectMySQL {
+		stmt = "ALTER TABLE `asaka_notifications` ADD COLUMN `panel` VARCHAR(191) NOT NULL DEFAULT ''"
+	}
+	_, err := conn.ExecContext(ctx, stmt)
+	if err != nil && !notificationsHasPanelColumn(ctx, conn, d) {
+		return err
+	}
+	return nil
+}
+
 func ensureNotificationsTable(ctx context.Context, conn *db.DB) error {
 	d := dialectOf(conn)
 	if notificationsTableExists(ctx, conn, d) {
-		return nil
+		return ensureNotificationsPanelColumn(ctx, conn)
 	}
 
 	notificationsTableMu.Lock()
 	defer notificationsTableMu.Unlock()
 	if notificationsTableExists(ctx, conn, d) {
-		return nil
+		return ensureNotificationsPanelColumn(ctx, conn)
 	}
 	for _, stmt := range notificationsDDL(d) {
 		if _, err := conn.ExecContext(ctx, stmt); err != nil {
@@ -159,6 +193,7 @@ func notificationsDDL(d Dialect) []string {
 		return []string{`
 			CREATE TABLE IF NOT EXISTS ` + "`asaka_notifications`" + ` (
 				` + "`id`" + ` BIGINT AUTO_INCREMENT PRIMARY KEY,
+				` + "`panel`" + ` VARCHAR(191) NOT NULL DEFAULT '',
 				` + "`recipient_id`" + ` VARCHAR(191) NOT NULL DEFAULT '',
 				` + "`title`" + ` VARCHAR(255) NOT NULL,
 				` + "`body`" + ` TEXT NOT NULL,
@@ -174,6 +209,7 @@ func notificationsDDL(d Dialect) []string {
 	return []string{d.RewriteSQL(`
 		CREATE TABLE IF NOT EXISTS "asaka_notifications" (
 			"id" BIGSERIAL PRIMARY KEY,
+			"panel" TEXT NOT NULL DEFAULT '',
 			"recipient_id" TEXT NOT NULL DEFAULT '',
 			"title" TEXT NOT NULL,
 			"body" TEXT NOT NULL DEFAULT '',
@@ -192,6 +228,12 @@ func notificationsDDL(d Dialect) []string {
 // SendToDatabase persists this notification to the asaka_notifications table.
 // recipientID may be "" for panel-wide notifications or a user ID string.
 func (n *Notification) SendToDatabase(ctx context.Context, recipientID string) error {
+	return n.SendToPanelDatabase(ctx, "", recipientID)
+}
+
+// SendToPanelDatabase persists this notification scoped to a specific panel ID
+// (or "" for all panels) in the asaka_notifications table and publishes it to SSE.
+func (n *Notification) SendToPanelDatabase(ctx context.Context, panelID, recipientID string) error {
 	conn := db.From(ctx)
 	if conn == nil {
 		return nil
@@ -209,10 +251,22 @@ func (n *Notification) SendToDatabase(ctx context.Context, recipientID string) e
 		actionsJSON = []byte("[]")
 	}
 	now := time.Now()
-	insertedID, err := insertReturningID(ctx, conn, dialectOf(conn), `
-		INSERT INTO "asaka_notifications" ("recipient_id", "title", "body", "tone", "icon", "actions_json", "created_at")
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-	`, recipientID, n.Title, n.Body, n.Tone, n.Icon, string(actionsJSON), now)
+	d := dialectOf(conn)
+	var (
+		insertedID int64
+		err        error
+	)
+	if notificationsHasPanelColumn(ctx, conn, d) {
+		insertedID, err = insertReturningID(ctx, conn, d, `
+			INSERT INTO "asaka_notifications" ("panel", "recipient_id", "title", "body", "tone", "icon", "actions_json", "created_at")
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		`, panelID, recipientID, n.Title, n.Body, n.Tone, n.Icon, string(actionsJSON), now)
+	} else {
+		insertedID, err = insertReturningID(ctx, conn, d, `
+			INSERT INTO "asaka_notifications" ("recipient_id", "title", "body", "tone", "icon", "actions_json", "created_at")
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`, recipientID, n.Title, n.Body, n.Tone, n.Icon, string(actionsJSON), now)
+	}
 	if err != nil {
 		return err
 	}
@@ -226,7 +280,7 @@ func (n *Notification) SendToDatabase(ctx context.Context, recipientID string) e
 	// A rolled-back notification must not reach a toast: wait for the commit
 	// (outside a transaction this runs at once).
 	return db.AfterCommit(ctx, func(context.Context) error {
-		defaultNotificationHub.publish(recipientID, published)
+		defaultNotificationHub.publishPanel(panelID, recipientID, published)
 		return nil
 	})
 }
@@ -253,13 +307,20 @@ func (p *Panel) notificationRecipient(r *web.Request) string {
 		return p.NotificationRecipient(r)
 	}
 	if p.hasNotificationAccounts() {
-		return resolveRBACUserID(p, nil, r)
+		if id := resolveRBACUserID(p, nil, r); id != "" {
+			return id
+		}
+		if r != nil {
+			if id := auth.ID(r); id != "" {
+				return id
+			}
+		}
 	}
 	return ""
 }
 
 func (p *Panel) hasNotificationAccounts() bool {
-	return p.accounts != nil || (p.Auth != nil && p.Auth.Enabled)
+	return p.accounts != nil || (p.Auth != nil && p.Auth.Enabled) || p.Guard != nil
 }
 
 func (p *Panel) allowsBroadcastNotifications() bool {
@@ -286,13 +347,19 @@ func (p *Panel) handleNotificationsIndex(r *web.Request) *web.Response {
 	}
 
 	recipient := p.notificationRecipient(r)
+	where := p.notificationScope("$1")
+	args := []any{recipient}
+	if notificationsHasPanelColumn(r, conn, dialectOf(conn)) {
+		where += ` AND ("panel" = '' OR "panel" = $2)`
+		args = append(args, p.idKey())
+	}
 	listSQL, listArgs := dialectOf(conn).RewriteSQLWithArgs(`
 		SELECT "id", "title", "body", "tone", "icon", "actions_json"::text, "read_at", "created_at"
 		FROM "asaka_notifications"
-		WHERE `+p.notificationScope("$1")+`
+		WHERE `+where+`
 		ORDER BY "id" DESC
 		LIMIT 30
-	`, recipient)
+	`, args...)
 	rows, err := conn.QueryContext(r, listSQL, listArgs...)
 	if err != nil {
 		return web.JSON(map[string]any{"notifications": []Notification{}, "unread_count": 0})
@@ -340,7 +407,13 @@ func (p *Panel) handleNotificationMarkRead(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	recipient := p.notificationRecipient(r)
-	readSQL, readArgs := dialectOf(conn).RewriteSQLWithArgs(`UPDATE "asaka_notifications" SET "read_at" = NOW() WHERE "id" = $1 AND `+p.notificationScope("$2"), id, recipient)
+	where := `"id" = $1 AND ` + p.notificationScope("$2")
+	args := []any{id, recipient}
+	if notificationsHasPanelColumn(r, conn, dialectOf(conn)) {
+		where += ` AND ("panel" = '' OR "panel" = $3)`
+		args = append(args, p.idKey())
+	}
+	readSQL, readArgs := dialectOf(conn).RewriteSQLWithArgs(`UPDATE "asaka_notifications" SET "read_at" = NOW() WHERE `+where, args...)
 	if _, err := conn.ExecContext(r, readSQL, readArgs...); err != nil {
 		return web.Fail(err)
 	}
@@ -353,7 +426,13 @@ func (p *Panel) handleNotificationsMarkAllRead(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	recipient := p.notificationRecipient(r)
-	readAllSQL, readAllArgs := dialectOf(conn).RewriteSQLWithArgs(`UPDATE "asaka_notifications" SET "read_at" = NOW() WHERE "read_at" IS NULL AND `+p.notificationScope("$1"), recipient)
+	where := `"read_at" IS NULL AND ` + p.notificationScope("$1")
+	args := []any{recipient}
+	if notificationsHasPanelColumn(r, conn, dialectOf(conn)) {
+		where += ` AND ("panel" = '' OR "panel" = $2)`
+		args = append(args, p.idKey())
+	}
+	readAllSQL, readAllArgs := dialectOf(conn).RewriteSQLWithArgs(`UPDATE "asaka_notifications" SET "read_at" = NOW() WHERE `+where, args...)
 	if _, err := conn.ExecContext(r, readAllSQL, readAllArgs...); err != nil {
 		return web.Fail(err)
 	}
@@ -371,6 +450,10 @@ func (p *Panel) handleNotificationDelete(r *web.Request) *web.Response {
 	}
 	recipient := p.notificationRecipient(r)
 	query, args := p.notificationDeleteQuery(id, recipient)
+	if notificationsHasPanelColumn(r, conn, dialectOf(conn)) {
+		query += ` AND ("panel" = '' OR "panel" = $3)`
+		args = append(args, p.idKey())
+	}
 	query, args = dialectOf(conn).RewriteSQLWithArgs(query, args...)
 	if _, err := conn.ExecContext(r, query, args...); err != nil {
 		return web.Fail(err)

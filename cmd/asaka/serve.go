@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"html"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -43,7 +44,40 @@ func runServe(args []string) error {
 	mux := newSQLiteServeMux(dbPath)
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	fmt.Printf("Asaka Zero-Config SQLite Admin serving %s on http://%s\n", dbPath, addr)
-	return http.ListenAndServe(addr, mux)
+	return http.ListenAndServe(addr, requireLocalHost(mux))
+}
+
+func requireLocalHost(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		host = strings.ToLower(strings.TrimSpace(host))
+		if host != "localhost" && host != "127.0.0.1" && host != "::1" {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func neutralizeServeCSVCell(s string) string {
+	if s == "" {
+		return s
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r', '\n':
+		return "'" + s
+	}
+	trimmed := strings.TrimLeft(s, " \t\r\n")
+	if trimmed != "" {
+		switch trimmed[0] {
+		case '=', '+', '-', '@':
+			return "'" + s
+		}
+	}
+	return s
 }
 
 func newSQLiteServeMux(dbPath string) *http.ServeMux {
@@ -85,7 +119,7 @@ func newSQLiteServeMux(dbPath string) *http.ServeMux {
 				for _, row := range rows {
 					rec := make([]string, len(cols))
 					for i, c := range cols {
-						rec[i] = fmt.Sprintf("%v", row[c])
+						rec[i] = neutralizeServeCSVCell(fmt.Sprintf("%v", row[c]))
 					}
 					_ = cw.Write(rec)
 				}

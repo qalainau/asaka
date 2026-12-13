@@ -653,11 +653,6 @@ func (p *Panel) notifyCommentMentions(r *web.Request, target *collabTarget, auth
 		return
 	}
 	tr := p.tr(r)
-	snippet := body
-	if utf8.RuneCountInString(snippet) > 120 {
-		runes := []rune(snippet)
-		snippet = string(runes[:120]) + "…"
-	}
 	title := tr.T("commentMentionTitle", "author", author.Name)
 	openLabel := tr.T("actionRunOpen")
 	sentRecipients := map[string]bool{}
@@ -670,10 +665,11 @@ func (p *Panel) notifyCommentMentions(r *web.Request, target *collabTarget, auth
 			continue
 		}
 		sentRecipients[recipient] = true
+		// Omit raw comment text from mention notifications so restricted record
+		// content is never disclosed before the recipient's target access is checked.
 		_ = Notify(title).
 			Info().
-			WithBody(snippet).
 			WithAction(openLabel, target.url).
-			SendToDatabase(r, recipient)
+			SendToPanelDatabase(r, p.idKey(), recipient)
 	}
 }

@@ -22,32 +22,33 @@ func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
 	}
 
 	var reader io.Reader
+	const maxSyncCSVBytes = 10 << 20 // 10 MiB ceiling for synchronous CSV import
 	ct := strings.ToLower(r.Header.Get("Content-Type"))
 	if strings.Contains(ct, "application/json") {
 		var body struct {
 			CSV string `json:"csv"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if err := json.NewDecoder(io.LimitReader(r.Body, maxSyncCSVBytes)).Decode(&body); err != nil {
 			r.Session().Flash("flash", p.tr(r).T("importFailedJSON"))
 			return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 		}
 		reader = strings.NewReader(body.CSV)
 	} else {
-		if err := r.ParseMultipartForm(10 << 20); err != nil {
+		if err := r.ParseMultipartForm(maxSyncCSVBytes); err != nil {
 			r.Session().Flash("flash", p.tr(r).T("importFailedFile"))
 			return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 		}
 		file, _, err := r.FormFile("file")
 		if err != nil {
 			if csvText := r.FormValue("csv"); strings.TrimSpace(csvText) != "" {
-				reader = strings.NewReader(csvText)
+				reader = io.LimitReader(strings.NewReader(csvText), maxSyncCSVBytes)
 			} else {
 				r.Session().Flash("flash", p.tr(r).T("importFailedNoInput"))
 				return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 			}
 		} else {
 			defer file.Close()
-			reader = file
+			reader = io.LimitReader(file, maxSyncCSVBytes)
 		}
 	}
 
@@ -89,7 +90,7 @@ func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
 					continue
 				}
 			}
-			cols, placeholders, vals, fieldErrs := extractFieldValuesIn(p.tr(r), res, payload, "")
+			cols, placeholders, vals, fieldErrs := extractFieldValuesIn(p.tr(r), res, payload, "create")
 			if len(fieldErrs) > 0 {
 				skipped++
 				continue
@@ -314,7 +315,7 @@ func parseCSVRows(res *Resource, reader io.Reader, maxRows int) ([]map[string]an
 		}
 		if maxRows > 0 && len(rows) >= maxRows {
 			skipped++
-			continue
+			break
 		}
 
 		m := make(map[string]any, len(fields))
@@ -407,6 +408,9 @@ func (p *Panel) handleExportCSV(r *web.Request, res *Resource) *web.Response {
 	joins, joinMap := res.relationJoins()
 	joinSQL, args := p.joinSQLFor(r, res, joins)
 	selectCols := res.selectColumnsAliased(joins)
+	if res.Policy.CanViewRecord != nil {
+		selectCols = res.selectColumnsForPolicy(joins)
+	}
 
 	whereParts := []string{"1=1"}
 	argIdx := len(args) + 1
@@ -487,6 +491,20 @@ func (p *Panel) handleExportCSV(r *web.Request, res *Resource) *web.Response {
 		for sqlRows.Next() {
 			if err := sqlRows.Scan(ptrs...); err != nil {
 				return err
+			}
+			if res.Policy.CanViewRecord != nil {
+				rowMap := make(map[string]any, len(colNames))
+				for i, name := range colNames {
+					v := rawVals[i]
+					if b, ok := v.([]byte); ok {
+						rowMap[name] = string(b)
+					} else {
+						rowMap[name] = v
+					}
+				}
+				if !res.Policy.AllowsViewRecord(r, rowMap) {
+					continue
+				}
 			}
 			line[0] = ""
 			if idx, ok := colIdx["id"]; ok && rawVals[idx] != nil {
@@ -584,8 +602,7 @@ func importSummary(t translator, imported, skipped int, refused []string) string
 func (p *Panel) relationFieldOptions(r *web.Request, conn *db.DB, res *Resource, f Field, limit int) []Option {
 	qctx, cancel := p.queryCtx(r)
 	defer cancel()
-	whereParts, args, argIdx := p.appendTenantWhere(r, res, "", nil, nil, 1)
-	whereParts, args, _ = p.appendOptionScope(r, f.RelationTable, "", whereParts, args, argIdx)
+	whereParts, args, _ := p.appendTargetOptionWhere(r, res, f.RelationTable, nil, nil, 1)
 	whereClause := ""
 	if len(whereParts) > 0 {
 		whereClause = " WHERE " + strings.Join(whereParts, " AND ")

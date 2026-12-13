@@ -109,7 +109,7 @@ export default function ResourceCreate({
         try {
             const res = await fetch(`${panel.prefix}/${resource.slug}`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                headers: asakaHeaders(true),
                 body: JSON.stringify({
                     ...withoutReadOnly(formData, nodes),
                     ...(replicate_of ? { _replicate_of: replicate_of.key } : {}),

@@ -283,7 +283,7 @@ func TestAccountsSharedUploadsKeepFirstPanelGuard(t *testing.T) {
 		Drivers: []db.Driver{sqlite.Driver}, Packages: []laravel.Package{asaka.Package(p, asaka.New("Public", "/public").WithoutAuth())},
 		Middleware: func(m *laravel.Middleware, _ *config.Config) { m.Web.Append(auth.Session[AcUser]{}) },
 	}).WithoutRedirects()
-	c.Get("/uploads/asaka/missing.png").AssertRedirect("/team/login")
+	c.Get("/team/uploads/missing.png").AssertRedirect("/team/login")
 }
 func TestAccountsNamesKeepApplicationRoutes(t *testing.T) {
 	p := asaka.WithAccounts(asaka.New("Team", "/team"), asaka.Accounts[AcUser]{})

@@ -16,6 +16,7 @@ const (
 )
 
 type notificationSubscription struct {
+	panel     string
 	recipient string
 	broadcast bool
 }
@@ -34,10 +35,14 @@ func newNotificationHub() *notificationHub {
 var defaultNotificationHub = newNotificationHub()
 
 func (h *notificationHub) subscribe(recipient string, broadcasts ...bool) (<-chan Notification, func()) {
+	return h.subscribePanel("", recipient, broadcasts...)
+}
+
+func (h *notificationHub) subscribePanel(panel, recipient string, broadcasts ...bool) (<-chan Notification, func()) {
 	ch := make(chan Notification, notificationSubscriberBuffer)
 
 	h.mu.Lock()
-	h.subscribers[ch] = notificationSubscription{recipient: recipient, broadcast: len(broadcasts) == 0 || broadcasts[0]}
+	h.subscribers[ch] = notificationSubscription{panel: panel, recipient: recipient, broadcast: len(broadcasts) == 0 || broadcasts[0]}
 	h.mu.Unlock()
 
 	var once sync.Once
@@ -54,11 +59,18 @@ func (h *notificationHub) subscribe(recipient string, broadcasts ...bool) (<-cha
 }
 
 func (h *notificationHub) publish(recipient string, n Notification) {
+	h.publishPanel("", recipient, n)
+}
+
+func (h *notificationHub) publishPanel(panel, recipient string, n Notification) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	for ch, subRecipient := range h.subscribers {
-		if (recipient == "" && subRecipient.broadcast) || (recipient != "" && subRecipient.recipient == recipient) {
+	for ch, sub := range h.subscribers {
+		if panel != "" && sub.panel != "" && sub.panel != panel {
+			continue
+		}
+		if (recipient == "" && sub.broadcast) || (recipient != "" && sub.recipient == recipient) {
 			select {
 			case ch <- n:
 			default:
@@ -76,7 +88,7 @@ func (p *Panel) handleNotificationsStream(r *web.Request) *web.Response {
 	watch := p.watchFromRequest(r)
 
 	return web.Stream(func(w io.Writer) error {
-		ch, unsubscribe := defaultNotificationHub.subscribe(recipient, p.allowsBroadcastNotifications())
+		ch, unsubscribe := defaultNotificationHub.subscribePanel(p.idKey(), recipient, p.allowsBroadcastNotifications())
 		defer unsubscribe()
 		// A nil channel is never ready, so a stream that watches nothing skips this case.
 		var saved <-chan recordEvent

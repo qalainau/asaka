@@ -103,7 +103,7 @@ func (p *Panel) planBackup(r *web.Request) (*backupPlan, *web.Response) {
 		all := p.resourcesForTable(res.Table, "")
 		allowed := true
 		for _, o := range all {
-			if !o.Policy.AllowsView(r) {
+			if !o.Policy.AllowsView(r) || o.Policy.CanViewRecord != nil {
 				allowed = false
 			}
 		}

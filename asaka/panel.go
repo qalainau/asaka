@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
@@ -589,16 +590,7 @@ func (p *Panel) mount(route *routing.Router) {
 		route.Post(p.Prefix+"/upload", p.withGuard(func(r *web.Request) *web.Response { return p.handleUpload(r) })).
 			Limits(web.Limits{Uploads: int64(hardCapMaxUploadKB)*1024 + 1<<20})
 	}
-	hasUploadServe := false
-	for _, rt := range route.Routes() {
-		if rt.URI == "/uploads/asaka/{filename}" {
-			hasUploadServe = true
-			break
-		}
-	}
-	if !hasUploadServe {
-		route.Get("/uploads/asaka/{filename}", p.withGuard(func(r *web.Request) *web.Response { return p.handleServeUpload(r) }))
-	}
+	route.Get(p.Prefix+"/uploads/{filename}", p.withGuard(func(r *web.Request) *web.Response { return p.handleServeUpload(r) }))
 
 	// Database Notifications routes
 	route.Get(p.Prefix+"/notifications", p.withGuard(func(r *web.Request) *web.Response { return p.handleNotificationsIndex(r) }))
@@ -726,8 +718,6 @@ func (p *Panel) panelMeta(r *web.Request) map[string]any {
 		"clusters":               p.Clusters,
 		"sibling_panels":         p.SiblingPanels,
 		"server_timing":          p.ServerTiming,
-		"goroutines":             runtime.NumGoroutine(),
-		"backup_enabled":         p.BackupEnabled,
 	}
 	if p.Theme != nil {
 		if themeMeta := p.Theme.metaMap(); len(themeMeta) > 0 {
@@ -750,6 +740,10 @@ func (p *Panel) panelMeta(r *web.Request) map[string]any {
 	}
 	if u := p.CurrentUser(r); u != nil {
 		meta["user"] = u
+	}
+	if !p.hasNotificationAccounts() || meta["user"] != nil || (r != nil && auth.ID(r) != "") {
+		meta["goroutines"] = runtime.NumGoroutine()
+		meta["backup_enabled"] = p.BackupEnabled
 	}
 	if p.Tenancy != nil && ((p.accounts == nil && !(p.Auth != nil && p.Auth.Enabled)) || meta["user"] != nil) {
 		label := p.Tenancy.Label
@@ -965,6 +959,9 @@ func (p *Panel) navigation(ctx context.Context) []NavItem {
 		})
 	}
 	for _, page := range p.Pages {
+		if req != nil && page.CanAccess != nil && !page.CanAccess(req) {
+			continue
+		}
 		items = append(items, NavItem{
 			Slug:    page.Slug,
 			Label:   page.Title,

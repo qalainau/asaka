@@ -47,7 +47,7 @@ type Page struct {
 func (p *Panel) handleCustomPage(r *web.Request, page *Page) *web.Response {
 	var originalFields []Field
 	collectSchemaFields(page.FormSchema, &originalFields)
-	rules := collectRules(r, nil, originalFields, nil)
+	rules := collectRules(r, nil, originalFields, page.InfolistSchema)
 	page = page.forRequest(r)
 	if page.CanAccess != nil && !page.CanAccess(r) {
 		return web.Abort(http.StatusForbidden)
@@ -237,8 +237,9 @@ func (page *Page) forRequest(r *web.Request) *Page {
 	c := *page
 	var fields []Field
 	collectSchemaFields(page.FormSchema, &fields)
-	rules := collectRules(r, nil, fields, nil)
+	rules := collectRules(r, nil, fields, page.InfolistSchema)
 	c.FormSchema = filterSchemaNodes(page.FormSchema, rules.field)
+	c.InfolistSchema = filterInfolistNodes(page.InfolistSchema, rules.hidden, r)
 	c.HeaderActions = (&Resource{HeaderActions: page.HeaderActions}).toSchemaFor(r).HeaderActions
 	return &c
 }

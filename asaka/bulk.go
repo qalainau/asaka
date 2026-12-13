@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -128,7 +129,7 @@ type bulkBody struct {
 
 func readBulkBody(r *web.Request) (bulkBody, error) {
 	var b bulkBody
-	err := json.NewDecoder(r.Body).Decode(&b)
+	err := json.NewDecoder(io.LimitReader(r.Body, maxJSONBodyBytes)).Decode(&b)
 	return b, err
 }
 
@@ -272,6 +273,9 @@ func (p *Panel) bulkEntries(r *web.Request, res *Resource, action *Action, b bul
 	case "all":
 		if !res.Policy.AllowsView(r) {
 			return nil, web.Abort(http.StatusForbidden)
+		}
+		if len(rawExcept) > limit {
+			return nil, bulkLimitResponse(p.tr(r), limit)
 		}
 		q := url.Values{}
 		for k, v := range query {

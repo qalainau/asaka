@@ -129,14 +129,18 @@ func rawToolCallsMatch(message asaka.AssistantMessage) bool {
 		calls[call.ID] = call.Name
 	}
 	for _, block := range blocks {
-		if block.Type != "tool_use" {
+		switch block.Type {
+		case "text", "thinking", "redacted_thinking":
 			continue
-		}
-		name, exists := calls[block.ID]
-		if !exists || name != block.Name {
+		case "tool_use":
+			name, exists := calls[block.ID]
+			if !exists || name != block.Name {
+				return false
+			}
+			delete(calls, block.ID)
+		default:
 			return false
 		}
-		delete(calls, block.ID)
 	}
 	return len(calls) == 0
 }

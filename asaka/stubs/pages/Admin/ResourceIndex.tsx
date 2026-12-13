@@ -1149,8 +1149,11 @@ export default function ResourceIndex({
             return;
         }
         if (action.url) {
+            if (!/^(?:https?:\/\/|\/(?!\/))/i.test(action.url.trim())) {
+                return;
+            }
             if (action.open_in_new_tab) {
-                window.open(action.url, '_blank', 'noreferrer');
+                window.open(action.url, '_blank', 'noopener,noreferrer');
             } else {
                 router.visit(action.url);
             }

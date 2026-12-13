@@ -43,15 +43,22 @@ func insertReturningID(ctx context.Context, conn *db.DB, d Dialect, insertSQL st
 }
 
 // neutralizeCSVCell prevents CSV formula injection by prefixing values that
-// begin with spreadsheet formula trigger characters with a single quote.
+// begin with spreadsheet formula trigger characters (even after leading spaces/newlines)
+// with a single quote.
 func neutralizeCSVCell(s string) string {
 	if s == "" {
 		return s
 	}
 	switch s[0] {
-	case '=', '+', '-', '@', '\t', '\r':
+	case '=', '+', '-', '@', '\t', '\r', '\n':
 		return "'" + s
-	default:
-		return s
 	}
+	trimmed := strings.TrimLeft(s, " \t\r\n")
+	if trimmed != "" {
+		switch trimmed[0] {
+		case '=', '+', '-', '@':
+			return "'" + s
+		}
+	}
+	return s
 }

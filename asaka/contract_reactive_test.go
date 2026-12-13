@@ -115,11 +115,12 @@ func TestNestedRelationAndUploadSaveValidation(t *testing.T) {
 	related := &Resource{Slug: "related", Model: Model[contractRelatedRecord](), Policy: ModelPolicy(GuestAbilities[contractRelatedRecord, struct{}]{Scope: func(_ context.Context, _ *struct{}, q *model.Builder[contractRelatedRecord]) *model.Builder[contractRelatedRecord] {
 		return q.Where("id", ">", 1)
 	}})}
-	if err := os.MkdirAll(uploadBaseDir, 0755); err != nil {
+	localDir := filepath.Join(uploadBaseDir, "admin")
+	if err := os.MkdirAll(localDir, 0755); err != nil {
 		t.Fatal(err)
 	}
 	name := "nested_" + randomHex(8) + "_contract.png"
-	path := filepath.Join(uploadBaseDir, name)
+	path := filepath.Join(localDir, name)
 	if err := os.WriteFile(path, []byte(strings.Repeat("x", 1025)), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -138,8 +139,8 @@ func TestNestedRelationAndUploadSaveValidation(t *testing.T) {
 				file  string
 				bad   bool
 			}{
-				{999, "", true}, {1, "", true}, {2, "/uploads/asaka/wrong.txt", true}, {2, "/uploads/asaka/" + name, true},
-				{2, "/uploads/asaka/missing_contract.png", false}, {2, "https://example.com/file.txt", false}, {2, "", false},
+				{999, "", true}, {1, "", true}, {2, "/admin/uploads/wrong.txt", true}, {2, "/admin/uploads/" + name, true},
+				{2, "/admin/uploads/missing_contract.png", false}, {2, "https://example.com/file.txt", false}, {2, "", false},
 			} {
 				row := map[string]any{"owner": tc.owner, "file": tc.file}
 				var item any = row

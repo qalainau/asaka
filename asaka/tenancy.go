@@ -121,19 +121,20 @@ func (p *Panel) handleTenantSwitch(r *web.Request) *web.Response {
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.TenantID == "" {
 		return web.JSON(map[string]any{"error": p.tr(r).T("tenantRequired")}).WithStatus(http.StatusBadRequest)
 	}
-	if p.Tenancy.ListTenants != nil {
-		allowed := false
-		if list, err := p.Tenancy.ListTenants(r); err == nil {
-			for _, t := range list {
-				if t.ID == body.TenantID {
-					allowed = true
-					break
-				}
+	if p.Tenancy.ListTenants == nil {
+		return web.Abort(http.StatusForbidden)
+	}
+	allowed := false
+	if list, err := p.Tenancy.ListTenants(r); err == nil {
+		for _, t := range list {
+			if t.ID == body.TenantID {
+				allowed = true
+				break
 			}
 		}
-		if !allowed {
-			return web.Abort(http.StatusForbidden)
-		}
+	}
+	if !allowed {
+		return web.Abort(http.StatusForbidden)
 	}
 	if r.Session() != nil {
 		r.Session().Put(p.tenantSessionKey(), body.TenantID)

@@ -153,6 +153,9 @@ func (e InfolistEntry) WithSize(px int) InfolistEntry {
 }
 
 func (e InfolistEntry) WithURL(u string, openInNewTab bool) InfolistEntry {
+	if u != "" && !bellURLAllowed(u) {
+		return e
+	}
 	e.URL = u
 	e.OpenInNewTab = openInNewTab
 	return e

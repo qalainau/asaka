@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strconv"
@@ -389,6 +390,9 @@ func (p *Panel) updateModelPayload(r *web.Request, res *Resource, key any, paylo
 		}
 		res = &partial
 	}
+	if restore == nil && full.RequireVersion && !full.LastWriteWins && meta.version == "" {
+		return web.JSON(map[string]any{"error": "Missing _version for optimistic locking."}).WithStatus(http.StatusUnprocessableEntity)
+	}
 	if resp := p.refuseNotEditable(r, res, key, payload); resp != nil {
 		return resp
 	}
@@ -484,7 +488,7 @@ func (p *Panel) handleInlineUpdateModel(r *web.Request, res *Resource) *web.Resp
 	}
 
 	var body inlineBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxJSONBodyBytes)).Decode(&body); err != nil {
 		return web.Abort(http.StatusBadRequest)
 	}
 
@@ -502,12 +506,15 @@ func (p *Panel) handleInlineUpdateModel(r *web.Request, res *Resource) *web.Resp
 	if targetField == nil {
 		return web.Abort(http.StatusUnprocessableEntity)
 	}
-	if targetField.NotEditable {
+	if targetField.NotEditable || targetField.ReadOnly || targetField.Disabled || targetField.SkipSave || targetField.HiddenOn == "edit" {
 		return web.Abort(http.StatusForbidden)
 	}
 
 	tc := p.tenantCondOf(r, res)
 	expected, hasExpected := body.expectation(res)
+	if res.RequireVersion && !res.LastWriteWins && !hasExpected {
+		return web.JSON(map[string]any{"error": "Missing expected value for optimistic locking."}).WithStatus(http.StatusUnprocessableEntity)
+	}
 	if hasExpected {
 		row, err := p.readRecordRow(r, tc, res, key, false)
 		if err != nil {
@@ -745,7 +752,7 @@ func (p *Panel) importCSVModel(r *web.Request, res *Resource, rows []map[string]
 					continue
 				}
 			}
-			cols, _, vals, fieldErrs := extractFieldValuesIn(p.tr(r), res, payload, "")
+			cols, _, vals, fieldErrs := extractFieldValuesIn(p.tr(r), res, payload, "create")
 			if len(fieldErrs) > 0 {
 				skipped++
 				continue

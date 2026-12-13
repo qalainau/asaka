@@ -334,6 +334,21 @@ func checkRBACPermission(p *Panel, cfg *RBACConfig, r *web.Request, resourceSlug
 	if err != nil {
 		return false
 	}
+	if resourceSlug == "roles" {
+		// Wildcard "*" resource grants must not implicitly grant control over RBAC roles.
+		for i, perms := range permMaps {
+			if perms == nil || perms["*"] == nil {
+				continue
+			}
+			cloned := make(RolePermissions, len(perms))
+			for k, v := range perms {
+				if k != "*" {
+					cloned[k] = v
+				}
+			}
+			permMaps[i] = cloned
+		}
+	}
 	return evaluateRBACPermissions(roleNames, permMaps, cfg.superAdminRole(), resourceSlug, ability)
 }
 

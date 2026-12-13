@@ -236,6 +236,9 @@ func packageMigrations() []db.Migration {
 		{Name: "2026_12_07_000001_create_asaka_action_runs_table", Run: execDDL(actionRunsDDL)},
 		{Name: "2026_12_11_000001_create_asaka_saved_views_table", Run: execDDL(savedViewsDDL)},
 		{Name: "2026_12_13_000001_create_asaka_comments_table", Run: execDDL(commentsDDL)},
+		{Name: "2026_12_13_000002_add_panel_to_asaka_notifications", Run: func(ctx context.Context) error {
+			return ensureNotificationsPanelColumn(ctx, db.From(ctx))
+		}},
 	}
 }
 

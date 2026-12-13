@@ -7,12 +7,23 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/qalainau/asaka/asaka"
 )
+
+var validGeneratorNameRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9 _-]*$`)
+
+func validateGeneratorName(name string) error {
+	trimmed := strings.TrimSpace(name)
+	if !validGeneratorNameRe.MatchString(trimmed) {
+		return fmt.Errorf("invalid generator name %q: must start with a letter and contain only letters, digits, spaces, underscores, or hyphens", name)
+	}
+	return nil
+}
 
 func toSnakeCase(s string) string {
 	var b strings.Builder
@@ -118,6 +129,9 @@ func runMakeResource(args []string) error {
 	}
 
 	rawName := fsFlags.Arg(0)
+	if err := validateGeneratorName(rawName); err != nil {
+		return err
+	}
 	pascal := toPascalCase(rawName)
 	singular := pascal
 	plural := pluralizeSimple(pascal)
@@ -246,6 +260,9 @@ func runMakePage(args []string) error {
 	}
 
 	rawName := fsFlags.Arg(0)
+	if err := validateGeneratorName(rawName); err != nil {
+		return err
+	}
 	pascal := toPascalCase(rawName)
 	slug := toKebabCase(pascal)
 	pkg := filepath.Base(dir)
@@ -312,6 +329,9 @@ func runMakeWidget(args []string) error {
 	}
 
 	rawName := fsFlags.Arg(0)
+	if err := validateGeneratorName(rawName); err != nil {
+		return err
+	}
 	pascal := toPascalCase(rawName)
 	id := toKebabCase(pascal)
 	pkg := filepath.Base(dir)
@@ -394,6 +414,12 @@ func runMakeRelationManager(args []string) error {
 	}
 	if fsFlags.NArg() < 2 {
 		return fmt.Errorf("usage: asaka make:relation-manager <Resource> <Relation> [--fk=...] [--dir=admin]")
+	}
+	if err := validateGeneratorName(fsFlags.Arg(0)); err != nil {
+		return err
+	}
+	if err := validateGeneratorName(fsFlags.Arg(1)); err != nil {
+		return err
 	}
 
 	resName := toPascalCase(fsFlags.Arg(0))

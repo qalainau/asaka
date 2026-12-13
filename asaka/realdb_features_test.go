@@ -183,7 +183,12 @@ func TestRealDBDashboardAndGlobalSearch(t *testing.T) {
 }
 
 func TestRealDBDemoDashboard(t *testing.T) {
-	e := realDBSetup(t)
+	e := realDBSetup(t, func(p *asaka.Panel) {
+		p.Register(
+			&asaka.Resource{Slug: "customers", Table: "customers", Label: "Customers"},
+			&asaka.Resource{Slug: "orders", Table: "orders", Label: "Orders"},
+		)
+	})
 	e.schema(t, "customers", `id BIGINT PRIMARY KEY, company_name VARCHAR(190), "rank" VARCHAR(20)`)
 	e.schema(t, "orders", `id BIGINT PRIMARY KEY, customer_id BIGINT, customer_name VARCHAR(190), order_number VARCHAR(50), item_summary VARCHAR(190), status VARCHAR(20), amount BIGINT, due_date VARCHAR(20)`)
 	e.exec(t, `INSERT INTO customers (id,company_name,"rank") VALUES (1,'Acme','vip')`)

@@ -1033,6 +1033,9 @@ func (p *Panel) handleExportPDF(r *web.Request, res *Resource) *web.Response {
 	joins, joinMap := res.relationJoins()
 	joinSQL, args := p.joinSQLFor(r, res, joins)
 	selectCols := res.selectColumnsAliased(joins)
+	if res.Policy.CanViewRecord != nil {
+		selectCols = res.selectColumnsForPolicy(joins)
+	}
 
 	whereParts := []string{"1=1"}
 	argIdx := len(args) + 1
@@ -1093,6 +1096,15 @@ func (p *Panel) handleExportPDF(r *web.Request, res *Resource) *web.Response {
 	rows, err := queryRowsAsMaps(qctx, db.From(r), sqlStr, args...)
 	if err != nil {
 		return web.Fail(err)
+	}
+	if res.Policy.CanViewRecord != nil {
+		filtered := make([]map[string]any, 0, len(rows))
+		for _, row := range rows {
+			if res.Policy.AllowsViewRecord(r, row) {
+				filtered = append(filtered, row)
+			}
+		}
+		rows = filtered
 	}
 
 	truncated := false

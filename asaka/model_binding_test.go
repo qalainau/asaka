@@ -972,7 +972,10 @@ func TestDoctorNotesTellWhatModelBindingSkips(t *testing.T) {
 }
 
 func TestDoctorNotesTellWhenNoNotificationRecipientHidesBellMessages(t *testing.T) {
-	e := mbSetup(t)
+	e := mbSetup(t, func(p *asaka.Panel) {
+		p.Guard = nil
+		p.WithoutAuth()
+	})
 	var found string
 	for _, n := range e.panel.DoctorNotes(e.ctx) {
 		if strings.Contains(n, "NotificationRecipient") {

@@ -1,8 +1,10 @@
 package asaka
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -22,12 +24,24 @@ import (
 )
 
 const (
-	uploadBaseDir      = "public/uploads/asaka"
+	uploadBaseDir      = "storage/app/private/asaka/uploads"
 	uploadDiskDir      = "asaka/uploads" // where WithUploadDisk keeps the files on the disk
 	uploadURLLifetime  = 5 * time.Minute
 	defaultMaxUploadKB = 10240 // 10 MB
 	hardCapMaxUploadKB = 20480 // 20 MB
 )
+
+func (p *Panel) uploadURLPrefix() string {
+	return strings.TrimRight(p.Prefix, "/") + "/uploads/"
+}
+
+func (p *Panel) uploadLocalDir() string {
+	return filepath.Join(uploadBaseDir, p.idKey())
+}
+
+func (p *Panel) uploadDiskKey(filename string) string {
+	return uploadDiskDir + "/" + p.idKey() + "/" + filename
+}
 
 var allowedUploadExtensions = map[string]string{
 	".png":  "image/png",
@@ -160,20 +174,21 @@ func (p *Panel) handleUpload(r *web.Request) *web.Response {
 		if err != nil {
 			return web.Fail(err)
 		}
-		if err := disk.Put(r, uploadDiskDir+"/"+storedName, data); err != nil {
+		if err := disk.Put(r, p.uploadDiskKey(storedName), data); err != nil {
 			return web.Fail(err)
 		}
 	} else {
-		if err := os.MkdirAll(uploadBaseDir, 0o755); err != nil {
+		dir := p.uploadLocalDir()
+		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return web.Fail(err)
 		}
-		if err := os.WriteFile(filepath.Join(uploadBaseDir, storedName), data, 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, storedName), data, 0o600); err != nil {
 			return web.Fail(err)
 		}
 	}
 
 	return web.JSON(map[string]any{
-		"url":  "/uploads/asaka/" + storedName,
+		"url":  p.uploadURLPrefix() + storedName,
 		"name": filepath.Base(form.File.Name),
 		"size": len(data),
 		"mime": mimeType,
@@ -208,8 +223,8 @@ func validateUploadContent(ext string, data []byte) (string, string) {
 		if detected != "text/xml" && detected != "application/xml" && detected != "text/plain" && detected != "image/svg+xml" {
 			return "", fmt.Sprintf("File content (%s) does not match .svg extension.", detected)
 		}
-		if strings.Contains(strings.ToLower(string(data)), "<script") {
-			return "", "SVG files containing <script> tags are not allowed."
+		if reason := validateSVGActiveContent(data); reason != "" {
+			return "", reason
 		}
 		return expected, ""
 	case ".csv", ".txt", ".json":
@@ -219,6 +234,55 @@ func validateUploadContent(ext string, data []byte) (string, string) {
 		return expected, ""
 	default:
 		return "", fmt.Sprintf("File type %q is not allowed.", ext)
+	}
+}
+
+// validateSVGActiveContent rejects SVGs that contain scripts, event handlers,
+// foreignObject/animation gadgets, entity declarations, or dangerous URI schemes.
+func validateSVGActiveContent(data []byte) string {
+	lower := strings.ToLower(string(data))
+	if strings.Contains(lower, "<script") {
+		return "SVG files containing <script> tags are not allowed."
+	}
+	if strings.Contains(lower, "<!entity") || strings.Contains(lower, "<!doctype") {
+		return "SVG files containing DOCTYPE or ENTITY declarations are not allowed."
+	}
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	dec.Strict = false
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			return ""
+		}
+		if err != nil {
+			return "SVG file is not valid XML."
+		}
+		se, ok := tok.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		tag := strings.ToLower(se.Name.Local)
+		switch tag {
+		case "script", "foreignobject", "iframe", "object", "embed", "animate", "set", "animatetransform", "animatemotion", "handler", "listener":
+			return fmt.Sprintf("SVG files containing <%s> elements are not allowed.", tag)
+		}
+		for _, attr := range se.Attr {
+			name := strings.ToLower(attr.Name.Local)
+			if strings.HasPrefix(name, "on") {
+				return fmt.Sprintf("SVG files containing event handler attribute %q are not allowed.", name)
+			}
+			if name == "href" || name == "src" || name == "action" || name == "formaction" || name == "from" || name == "to" || name == "values" {
+				val := strings.ToLower(strings.Map(func(r rune) rune {
+					if r <= 0x20 || unicode.IsSpace(r) {
+						return -1
+					}
+					return r
+				}, attr.Value))
+				if strings.HasPrefix(val, "javascript:") || strings.HasPrefix(val, "vbscript:") || strings.HasPrefix(val, "data:") {
+					return "SVG files containing active URI schemes are not allowed."
+				}
+			}
+		}
 	}
 }
 
@@ -311,8 +375,8 @@ func (p *Panel) handleServeUpload(r *web.Request) *web.Response {
 		diskErr = err
 	}
 
-	// Files that were uploaded before WithUploadDisk are still in the local folder.
-	fullPath, err := filepath.Abs(filepath.Join(uploadBaseDir, filename))
+	// Files that were uploaded before WithUploadDisk are still in the panel's local folder.
+	fullPath, err := filepath.Abs(filepath.Join(p.uploadLocalDir(), filename))
 	if err == nil {
 		if info, err := os.Stat(fullPath); err == nil && !info.IsDir() {
 			return applyUploadServeHeaders(web.File(fullPath), filename)
@@ -338,7 +402,7 @@ func (p *Panel) serveUploadFromDisk(r *web.Request, filename string) (*web.Respo
 	if err != nil {
 		return nil, err
 	}
-	path := uploadDiskDir + "/" + filename
+	path := p.uploadDiskKey(filename)
 	if ok, err := disk.Exists(r, path); err != nil || !ok {
 		return nil, err
 	}

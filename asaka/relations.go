@@ -610,13 +610,12 @@ func (p *Panel) handleRelatedAttachableOptions(r *web.Request, res *Resource) *w
 	whereParts := []string{"1=1"}
 	args := []any{}
 	argIdx := 1
-	whereParts, args, argIdx = p.appendTenantWhere(r, res, "", whereParts, args, argIdx)
 	if q != "" {
 		whereParts = append(whereParts, p.Dialect.ILIKE(quoteIdent(titleCol), fmt.Sprintf("$%d", argIdx)))
 		args = append(args, "%"+q+"%")
 		argIdx++
 	}
-	whereParts, args, _ = p.appendOptionScope(r, rel.Table, "", whereParts, args, argIdx)
+	whereParts, args, _ = p.appendTargetOptionWhere(r, res, rel.Table, whereParts, args, argIdx)
 	sqlStr := fmt.Sprintf(`SELECT "id", %s FROM %s WHERE %s ORDER BY %s ASC, "id" LIMIT 50`, quoteIdent(titleCol), quoteIdent(rel.Table), strings.Join(whereParts, " AND "), quoteIdent(titleCol))
 	sqlStr, args = p.Dialect.RewriteSQLWithArgs(sqlStr, args...)
 	rows, err := db.From(r).QueryContext(r, sqlStr, args...)

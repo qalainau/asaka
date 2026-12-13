@@ -1081,6 +1081,11 @@ type Resource struct {
 	// By default the edit page hands out a version, and a save that carries an
 	// older one is refused with a 409 (see stale.go).
 	LastWriteWins bool
+	// RequireVersion enforces strict optimistic locking: when true (and
+	// LastWriteWins is false), PUT updates without _version and PATCH inline
+	// updates without expected are refused with 422 instead of bypassing the
+	// stale-write check.
+	RequireVersion bool
 	// Replicate adds a "Replicate" action to rows and to the record pages: a
 	// link to the create form filled from the row (see Replication). Nil means
 	// the Resource cannot be replicated.

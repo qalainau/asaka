@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -138,6 +139,9 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 		return web.Fail(err)
 	}
 	meta := takeSaveMeta(payload)
+	if res.RequireVersion && !res.LastWriteWins && meta.version == "" {
+		return web.JSON(map[string]any{"error": "Missing _version for optimistic locking."}).WithStatus(http.StatusUnprocessableEntity)
+	}
 	// A save of one section validates and writes that section's fields; the
 	// version still covers the whole record, so it is checked against full.
 	full := res
@@ -183,6 +187,9 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 	vals = append(vals, time.Now(), id)
 
 	whereParts := []string{fmt.Sprintf(`"id" = $%d`, len(vals))}
+	if res.SoftDeletes {
+		whereParts = append(whereParts, `"deleted_at" IS NULL`)
+	}
 	whereParts, vals, _ = p.appendTenantWhere(r, res, "", whereParts, vals, len(vals)+1)
 
 	sqlStr := fmt.Sprintf(
@@ -260,7 +267,7 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 	}
 
 	var body inlineBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxJSONBodyBytes)).Decode(&body); err != nil {
 		return web.Abort(http.StatusBadRequest)
 	}
 
@@ -279,12 +286,15 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 	if targetField == nil {
 		return web.Abort(http.StatusUnprocessableEntity)
 	}
-	if targetField.NotEditable {
+	if targetField.NotEditable || targetField.ReadOnly || targetField.Disabled || targetField.SkipSave || targetField.HiddenOn == "edit" {
 		return web.Abort(http.StatusForbidden)
 	}
 
 	tc := p.tenantCondOf(r, res)
 	expected, hasExpected := body.expectation(res)
+	if res.RequireVersion && !res.LastWriteWins && !hasExpected {
+		return web.JSON(map[string]any{"error": "Missing expected value for optimistic locking."}).WithStatus(http.StatusUnprocessableEntity)
+	}
 	if hasExpected {
 		row, err := p.readRecordRow(r, tc, res, id, false)
 		if err != nil {
@@ -336,6 +346,9 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 	}
 
 	whereParts := []string{`"id" = $3`}
+	if res.SoftDeletes {
+		whereParts = append(whereParts, `"deleted_at" IS NULL`)
+	}
 	args := []any{dbVal, time.Now(), id}
 	whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 4)
 

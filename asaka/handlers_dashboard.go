@@ -221,8 +221,14 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 	qctx, cancel := p.queryCtx(r)
 	defer cancel()
 
+	ordersRes := p.resourceForTable("orders", "")
+	customersRes := p.resourceForTable("customers", "")
+
 	var hasDemoTables bool
-	if conn != nil {
+	if conn != nil && ordersRes != nil && customersRes != nil &&
+		ordersRes.Policy.AllowsView(r) && customersRes.Policy.AllowsView(r) &&
+		ordersRes.Policy.CanViewRecord == nil && customersRes.Policy.CanViewRecord == nil &&
+		!demoDashboardFieldsHidden(ordersRes.forRequest(r), customersRes.forRequest(r)) {
 		if p.Dialect.SupportsToRegclass() {
 			_ = conn.QueryRowContext(qctx, `SELECT to_regclass('public.orders') IS NOT NULL AND to_regclass('public.customers') IS NOT NULL`).Scan(&hasDemoTables)
 		} else {
@@ -243,10 +249,15 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 	recentOrders := make([]RecentOrderItem, 0)
 
 	if hasDemoTables {
-		// 1. KPI aggregates
+		// 1. KPI aggregates (scoped by tenant / ReadScope / SoftDeletes on orders and customers)
 		var activeOrders, totalPipeline, enterpriseCustomers int64
-		_ = conn.QueryRowContext(qctx, p.Dialect.RewriteSQL(`SELECT COUNT(*), COALESCE(SUM("amount"), 0) FROM "orders" WHERE "status" != 'cancelled'`)).Scan(&activeOrders, &totalPipeline)
-		_ = conn.QueryRowContext(qctx, p.Dialect.RewriteSQL(`SELECT COUNT(*) FROM "customers" WHERE "rank" = 'vip'`)).Scan(&enterpriseCustomers)
+		orderWhere, orderArgs, _ := p.appendReadWhere(r, ordersRes, "", []string{`"status" != 'cancelled'`}, nil, 1)
+		q1, a1 := p.Dialect.RewriteSQLWithArgs(`SELECT COUNT(*), COALESCE(SUM("amount"), 0) FROM "orders" WHERE `+strings.Join(orderWhere, " AND "), orderArgs...)
+		_ = conn.QueryRowContext(qctx, q1, a1...).Scan(&activeOrders, &totalPipeline)
+
+		custWhere, custArgs, _ := p.appendReadWhere(r, customersRes, "", []string{`"rank" = 'vip'`}, nil, 1)
+		q2, a2 := p.Dialect.RewriteSQLWithArgs(`SELECT COUNT(*) FROM "customers" WHERE `+strings.Join(custWhere, " AND "), custArgs...)
+		_ = conn.QueryRowContext(qctx, q2, a2...).Scan(&enterpriseCustomers)
 
 		var avgOrderValue int64
 		if activeOrders > 0 {
@@ -294,7 +305,14 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 		statusOrder := []string{"pending", "processing", "shipped", "completed", "cancelled"}
 		statusCounts := make(map[string]StatusBreakdownItem)
 
-		if sbRows, err := conn.QueryContext(qctx, p.Dialect.RewriteSQL(`SELECT "status", COUNT(*), COALESCE(SUM("amount"), 0) FROM "orders" GROUP BY "status"`)); err == nil {
+		sbWhere, sbArgs, _ := p.appendReadWhere(r, ordersRes, "", nil, nil, 1)
+		sbSQL := `SELECT "status", COUNT(*), COALESCE(SUM("amount"), 0) FROM "orders"`
+		if len(sbWhere) > 0 {
+			sbSQL += ` WHERE ` + strings.Join(sbWhere, " AND ")
+		}
+		sbSQL += ` GROUP BY "status"`
+		sbSQL, sbArgs = p.Dialect.RewriteSQLWithArgs(sbSQL, sbArgs...)
+		if sbRows, err := conn.QueryContext(qctx, sbSQL, sbArgs...); err == nil {
 			for sbRows.Next() {
 				var st string
 				var cnt, amt int64
@@ -343,15 +361,22 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 
 		// 3. Top 6 customers by order revenue
 		topCustomers = make([]TopCustomerItem, 0, 6)
-		topSQL := `
+		joinOn, topArgs, nextIdx := p.appendReadWhere(r, ordersRes, "o", []string{`o."customer_id" = c."id"`, `o."status" != 'cancelled'`}, nil, 1)
+		topWhere, topArgs, _ := p.appendReadWhere(r, customersRes, "c", nil, topArgs, nextIdx)
+		topWhereClause := ""
+		if len(topWhere) > 0 {
+			topWhereClause = "\n\t\t\tWHERE " + strings.Join(topWhere, " AND ")
+		}
+		topSQL := fmt.Sprintf(`
 			SELECT c."id", c."company_name", COUNT(o."id") AS order_count, COALESCE(SUM(o."amount"), 0) AS revenue
 			FROM "customers" c
-			LEFT JOIN "orders" o ON o."customer_id" = c."id" AND o."status" != 'cancelled'
+			LEFT JOIN "orders" o ON %s%s
 			GROUP BY c."id", c."company_name"
 			ORDER BY revenue DESC, c."id" ASC
 			LIMIT 6
-		`
-		if tcRows, err := conn.QueryContext(qctx, p.Dialect.RewriteSQL(topSQL)); err == nil {
+		`, strings.Join(joinOn, " AND "), topWhereClause)
+		topSQL, topArgs = p.Dialect.RewriteSQLWithArgs(topSQL, topArgs...)
+		if tcRows, err := conn.QueryContext(qctx, topSQL, topArgs...); err == nil {
 			for tcRows.Next() {
 				var item TopCustomerItem
 				if err := tcRows.Scan(&item.ID, &item.CompanyName, &item.OrderCount, &item.Revenue); err == nil {
@@ -363,15 +388,22 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 
 		// 4. Recent 8 orders joined with customers.company_name
 		recentOrders = make([]RecentOrderItem, 0, 8)
-		recentSQL := `
+		recentJoin, recentArgs, nextIdx := p.appendReadWhere(r, customersRes, "c", []string{`o."customer_id" = c."id"`}, nil, 1)
+		recentWhere, recentArgs, _ := p.appendReadWhere(r, ordersRes, "o", nil, recentArgs, nextIdx)
+		recentWhereClause := ""
+		if len(recentWhere) > 0 {
+			recentWhereClause = "\n\t\t\tWHERE " + strings.Join(recentWhere, " AND ")
+		}
+		recentSQL := fmt.Sprintf(`
 			SELECT o."id", o."order_number", COALESCE(c."company_name", o."customer_name", '') AS customer_name,
 			       o."item_summary", o."status", o."amount", o."due_date"
 			FROM "orders" o
-			LEFT JOIN "customers" c ON o."customer_id" = c."id"
+			LEFT JOIN "customers" c ON %s%s
 			ORDER BY o."id" DESC
 			LIMIT 8
-		`
-		if roRows, err := conn.QueryContext(qctx, p.Dialect.RewriteSQL(recentSQL)); err == nil {
+		`, strings.Join(recentJoin, " AND "), recentWhereClause)
+		recentSQL, recentArgs = p.Dialect.RewriteSQLWithArgs(recentSQL, recentArgs...)
+		if roRows, err := conn.QueryContext(qctx, recentSQL, recentArgs...); err == nil {
 			for roRows.Next() {
 				var item RecentOrderItem
 				if err := roRows.Scan(&item.ID, &item.OrderNumber, &item.CustomerName, &item.ItemSummary, &item.Status, &item.Amount, &item.DueDate); err == nil {
@@ -388,13 +420,11 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 				navCounts[item.Slug] = item.Count
 			}
 		}
-		limit := len(p.Resources)
-		if limit > 4 {
-			limit = 4
-		}
-		kpis = make([]StatCard, 0, limit)
-		for i := 0; i < limit; i++ {
-			res := p.Resources[i]
+		kpis = make([]StatCard, 0, 4)
+		for _, res := range p.Resources {
+			if !res.Policy.AllowsView(r) {
+				continue
+			}
 			desc := res.Group
 			if desc == "" {
 				desc = "Total records"
@@ -403,8 +433,11 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 				Label:       res.Label,
 				Value:       formatCommas(navCounts[res.Slug]),
 				Description: desc,
-				Tone:        tones[i%len(tones)],
+				Tone:        tones[len(kpis)%len(tones)],
 			})
+			if len(kpis) == 4 {
+				break
+			}
 		}
 	}
 
@@ -434,6 +467,24 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 		"flash":             r.Session().Get("flash"),
 		"notifications":     p.popSessionNotifications(r),
 	}, p.assistantPageProps(r))
+}
+
+func demoDashboardFieldsHidden(ordersRes, customersRes *Resource) bool {
+	if ordersRes != nil {
+		for _, col := range []string{"amount", "status", "order_number", "customer_name", "item_summary", "due_date", "customer_id"} {
+			if ordersRes.hiddenFields[col] {
+				return true
+			}
+		}
+	}
+	if customersRes != nil {
+		for _, col := range []string{"company_name", "rank"} {
+			if customersRes.hiddenFields[col] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func formatUSD(n int64) string {

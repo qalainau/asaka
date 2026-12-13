@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -11,6 +12,18 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/web"
 )
+
+// appendTargetOptionWhere scopes option queries using the target table's own
+// registered resource(s) (so a SkipTenant parent cannot leak cross-tenant options
+// from a tenant-scoped target table), falling back to the parent's tenant scope
+// when no resource owns the target table.
+func (p *Panel) appendTargetOptionWhere(r *web.Request, parent *Resource, targetTable string, whereParts []string, args []any, argIdx int) ([]string, []any, int) {
+	if all := p.resourcesForTable(targetTable, ""); len(all) > 0 {
+		return p.appendTargetWhere(r, all, "", whereParts, args, argIdx)
+	}
+	whereParts, args, argIdx = p.appendTenantWhere(r, parent, "", whereParts, args, argIdx)
+	return p.appendOptionScope(r, targetTable, "", whereParts, args, argIdx)
+}
 
 // handleLiveFormUpdate runs Filament-style server-driven reactivity (AfterStateUpdated + OptionsResolver)
 // when a field marked Live changes in the browser.
@@ -23,7 +36,7 @@ func (p *Panel) handleLiveFormUpdate(r *web.Request, res *Resource) *web.Respons
 		ChangedField string         `json:"changed_field"`
 		State        map[string]any `json:"state"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxJSONBodyBytes)).Decode(&body); err != nil {
 		return web.JSON(map[string]any{"error": "invalid payload"}).WithStatus(http.StatusBadRequest)
 	}
 	if body.State == nil {
@@ -116,8 +129,7 @@ func (p *Panel) fieldOptions(r *web.Request, res *Resource, field Field, q strin
 		args = append(args, "%"+q+"%")
 		argIdx++
 	}
-	whereParts, args, argIdx = p.appendTenantWhere(r, res, "", whereParts, args, argIdx)
-	whereParts, args, _ = p.appendOptionScope(r, target.RelationTable, "", whereParts, args, argIdx)
+	whereParts, args, _ = p.appendTargetOptionWhere(r, res, target.RelationTable, whereParts, args, argIdx)
 
 	sqlStr := fmt.Sprintf(
 		`SELECT "id", "%s" FROM "%s" WHERE %s ORDER BY "%s" ASC, "id" LIMIT %d`,

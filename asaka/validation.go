@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -49,9 +50,11 @@ func parseNumericValue(raw any) (int64, bool) {
 	}
 }
 
+const maxJSONBodyBytes = 4 << 20 // 4 MiB ceiling for JSON request bodies
+
 func readJSONBody(r *web.Request) (map[string]any, error) {
 	var data map[string]any
-	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxJSONBodyBytes)).Decode(&data); err != nil {
 		return nil, err
 	}
 	return data, nil
@@ -515,7 +518,7 @@ func extractFieldValuesIn(t translator, res *Resource, payload map[string]any, o
 		// A field that the user may not edit keeps the value it has; a save does not
 		// write it. A create has no value to keep, so it takes the field's default.
 		raw := payload[f.Name]
-		if f.NotEditable {
+		if f.NotEditable || f.ReadOnly || f.Disabled {
 			if op != "create" || f.Default == nil || f.SkipSave {
 				continue
 			}
@@ -781,7 +784,10 @@ func (p *Panel) uploadFieldErrors(r *web.Request, fields []Field, cleaned map[st
 			urls = []string{url}
 		}
 		for _, url := range urls {
-			name, ok := strings.CutPrefix(url, "/uploads/asaka/")
+			name, ok := strings.CutPrefix(url, p.uploadURLPrefix())
+			if !ok {
+				name, ok = strings.CutPrefix(url, "/uploads/asaka/")
+			}
 			if !ok || name == "" || strings.Contains(name, "..") || strings.ContainsAny(name, `/\`) {
 				continue
 			}
@@ -799,10 +805,10 @@ func (p *Panel) uploadFieldErrors(r *web.Request, fields []Field, cleaned map[st
 				if err != nil {
 					return nil, err
 				}
-				size, sizeErr = disk.Size(r, uploadDiskDir+"/"+name)
+				size, sizeErr = disk.Size(r, p.uploadDiskKey(name))
 			}
 			if p.uploadDisk == "" || sizeErr != nil {
-				info, err := os.Stat(filepath.Join(uploadBaseDir, name))
+				info, err := os.Stat(filepath.Join(p.uploadLocalDir(), name))
 				sizeErr = err
 				if err == nil {
 					size = info.Size()

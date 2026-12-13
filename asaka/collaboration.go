@@ -431,11 +431,15 @@ func (h *presenceHub) upsert(scopeKey string, m PresenceMember, now time.Time) [
 		h.rooms[scopeKey] = room
 	}
 	m.updatedAt = now
-	room.members[m.Client] = m
+	room.members[presenceKey(m.ID, m.Client)] = m
 	return h.snapshotLocked(scopeKey, room, now)
 }
 
-func (h *presenceHub) leave(scopeKey, clientID string, now time.Time) ([]PresenceMember, bool) {
+func presenceKey(ownerID, clientID string) string {
+	return ownerID + "\x00" + clientID
+}
+
+func (h *presenceHub) leave(scopeKey, ownerID, clientID string, now time.Time) ([]PresenceMember, bool) {
 	if clientID == "" {
 		return nil, false
 	}
@@ -445,10 +449,11 @@ func (h *presenceHub) leave(scopeKey, clientID string, now time.Time) ([]Presenc
 	if room == nil {
 		return nil, false
 	}
-	if _, existed := room.members[clientID]; !existed {
+	key := presenceKey(ownerID, clientID)
+	if _, existed := room.members[key]; !existed {
 		return nil, false
 	}
-	delete(room.members, clientID)
+	delete(room.members, key)
 	list := h.snapshotLocked(scopeKey, room, now)
 	return list, true
 }
@@ -523,11 +528,12 @@ func (p *Panel) collabStreamFromRequest(r *web.Request) (<-chan collabSSEMessage
 	if errResp != nil || target == nil {
 		return nil, nil
 	}
+	viewer := p.collaboratorOf(r)
 	ch, unsub := defaultCollabStreamHub.subscribe(target.scopeKey, clientID, target.rules.hidden)
 	return ch, func() {
 		unsub()
 		if clientID != "" && target.presenceOn {
-			if members, removed := defaultPresenceHub.leave(target.scopeKey, clientID, time.Now()); removed {
+			if members, removed := defaultPresenceHub.leave(target.scopeKey, viewer.ID, clientID, time.Now()); removed {
 				broadcastPresence(target.scopeKey, target.canonical, members)
 			}
 		}
@@ -622,7 +628,8 @@ func (p *Panel) handlePresenceLeave(r *web.Request) *web.Response {
 	if errResp != nil {
 		return errResp
 	}
-	if members, removed := defaultPresenceHub.leave(target.scopeKey, clientID, time.Now()); removed {
+	viewer := p.collaboratorOf(r)
+	if members, removed := defaultPresenceHub.leave(target.scopeKey, viewer.ID, clientID, time.Now()); removed {
 		broadcastPresence(target.scopeKey, target.canonical, members)
 	}
 	return web.JSON(map[string]any{"ok": true})

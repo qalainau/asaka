@@ -117,7 +117,11 @@ func parseMappedCSVWithHeaders(res *Resource, reader io.Reader, mapping map[stri
 			if target == "" {
 				continue
 			}
-			colIndexToField[idx] = target
+			canonical, known := fieldLookup[strings.ToLower(target)]
+			if !known {
+				continue
+			}
+			colIndexToField[idx] = canonical
 		}
 	} else {
 		for idx, h := range cleanHeaders {
@@ -329,7 +333,14 @@ func (p *Panel) handleAsyncImportCSV(r *web.Request, res *Resource) *web.Respons
 	if p.AsyncRunner != nil {
 		p.AsyncRunner(context.Background(), run)
 	} else {
+		select {
+		case asyncCSVSlots <- struct{}{}:
+		default:
+			return web.JSON(map[string]any{"error": "Too many background CSV jobs running; please retry shortly."}).WithStatus(http.StatusTooManyRequests)
+		}
 		go func() {
+			defer func() { <-asyncCSVSlots }()
+			sweepStaleLocalExports(job.storageDir, 24*time.Hour)
 			bgCtx, cancel := context.WithTimeout(context.Background(), asyncImportTimeout)
 			defer cancel()
 			run(bgCtx)

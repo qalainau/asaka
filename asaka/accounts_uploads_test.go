@@ -32,7 +32,7 @@ func TestAccountsPublicUploadsBeforeNonUploadingPanel(t *testing.T) {
 				},
 			}, laraveltest.FakeDisk("local")).WithoutRedirects()
 			name := udUpload(t, c, "logo.png", udPNG)
-			c.Get("/uploads/asaka/" + name).AssertOK().AssertSee(string(udPNG))
+			c.Get("/admin/uploads/" + name).AssertOK().AssertSee(string(udPNG))
 			c.PostJSON("/team/upload", nil).AssertNotFound()
 		})
 	}

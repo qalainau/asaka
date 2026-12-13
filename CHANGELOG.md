@@ -2,6 +2,22 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.52.0] - 2026-12-13
+
+### Breaking
+- **Isolated upload URLs and storage per panel outside `public/`**: uploads are now served per panel at `{prefix}/uploads/{filename}` (wrapped with that panel's own guard) instead of the shared `/uploads/asaka/{filename}` route, and default local storage moved from `public/uploads/asaka/` to `storage/app/private/asaka/uploads/<panel-id>/` (and `asaka/uploads/<panel-id>/` on `WithUploadDisk`). Previously, a public panel mounted before an authenticated panel could serve the authenticated panel's uploads without authentication, and static web servers serving `public/` could bypass upload security headers.
+
+### Security
+- **Dashboard scoping**: `handleDashboard` now queries `orders`/`customers` summary aggregates only when both resources are registered on the current panel, permitted by `Policy.CanView`, free of per-record `CanViewRecord`/hidden-field restrictions, and scoped via `appendReadWhere` (tenancy, `ReadScope`, `SoftDeletes`). Fallback KPIs also filter by `Policy.AllowsView`.
+- **RBAC wildcard escalation**: stripped the `"*"` resource wildcard when checking RBAC permissions for the built-in `roles` resource so wildcard roles cannot modify `asaka_roles` to escalate to `super_admin`.
+- **Upload & SVG hardening**: added XML token validation for `.svg` uploads (rejecting `<script>`, `<foreignObject>`, `<animate>`, `on*` event handlers, active URI schemes, and `DOCTYPE`/`ENTITY` declarations).
+- **Notification & SSE isolation**: `WithAuthGuard` panels now resolve `auth.ID(r)` and disable broadcast notifications by default; added a `panel` column (`2026_12_13_000002_add_panel_to_asaka_notifications`) and per-panel SSE hub scoping; omitted raw comment text from `@mention` notifications; validated `Notification.WithAction` and `InfolistEntry.WithURL` URLs.
+- **Per-record policy enforcement**: enforced `Policy.CanViewRecord` in synchronous CSV/PDF exports, refused async CSV exports on `CanViewRecord` resources, and excluded `CanViewRecord` tables from `backup.sql.gz`.
+- **Mass assignment & DoS hardening**: enforced `ReadOnly`, `Disabled`, `SkipSave`, and `HiddenOn("edit")` on inline updates and form saves; passed `"create"` to sync CSV import; added JSON/CSV body size limits, bulk `selection.except` ceiling, in-process async CSV concurrency semaphore (429) and stale local file cleanup, and opt-in `Resource.RequireVersion` for strict optimistic locking.
+- **Additional hardening**: fail-closed `Tenancy.ListTenants == nil` on tenant switch, target-table tenant scoping for relation options on `SkipTenant` resources, custom page `InfolistSchema` `VisibleFor` and navigation `CanAccess` filtering, soft-deleted row update guard, CSV leading-whitespace/newline formula neutralization, Presence `viewer.ID` ownership binding, Anthropic raw content block allowlist, `ResourceCreate.tsx` CSRF headers, frontend action URL validation, and `asaka serve` `Host` header validation + generator name validation.
+- **Runtime metadata**: omitted `goroutines` and `backup_enabled` from `panelMeta` on unauthenticated screens.
+- Rebuilt embedded UI bundle (`asaka/ui/dist`) and updated the MCP server version to `0.52.0`.
+
 ## [v0.51.0] - 2026-12-13
 
 ### Fixed

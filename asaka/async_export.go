@@ -128,11 +128,19 @@ func (p *Panel) handleAsyncExportCSV(r *web.Request, res *Resource) *web.Respons
 	if !res.Policy.AllowsView(r) {
 		return web.Abort(http.StatusForbidden)
 	}
+	if res.Policy.CanViewRecord != nil {
+		// Background exports run without the caller's request context, so per-record
+		// CanViewRecord policies cannot be evaluated safely; use Scope or sync export.
+		return web.Abort(http.StatusForbidden)
+	}
 
 	filename, err := p.queueAsyncExport(r, res, db.From(r))
 	if errors.Is(err, errScopeArgType) {
 		slog.ErrorContext(r, "asaka: the export was refused", "resource", res.Slug, "error", err)
 		return web.JSON(map[string]any{"error": p.tr(r).T("exportScopeArg")}).WithStatus(http.StatusUnprocessableEntity)
+	}
+	if errors.Is(err, errAsyncCSVBusy) {
+		return web.JSON(map[string]any{"error": "Too many background CSV jobs running; please retry shortly."}).WithStatus(http.StatusTooManyRequests)
 	}
 	if err != nil {
 		return web.Fail(err)
@@ -196,7 +204,14 @@ func (p *Panel) queueAsyncExport(r *web.Request, res *Resource, conn *db.DB) (st
 	if p.AsyncRunner != nil {
 		p.AsyncRunner(context.Background(), run)
 	} else {
+		select {
+		case asyncCSVSlots <- struct{}{}:
+		default:
+			return "", errAsyncCSVBusy
+		}
 		go func() {
+			defer func() { <-asyncCSVSlots }()
+			sweepStaleLocalExports(job.storageDir, 24*time.Hour)
 			bgCtx, cancel := context.WithTimeout(context.Background(), asyncExportTimeout)
 			defer cancel()
 			run(bgCtx)
@@ -204,6 +219,29 @@ func (p *Panel) queueAsyncExport(r *web.Request, res *Resource, conn *db.DB) (st
 	}
 
 	return filename, nil
+}
+
+var (
+	asyncCSVSlots   = make(chan struct{}, 8)
+	errAsyncCSVBusy = errors.New("asaka: too many concurrent async CSV jobs")
+)
+
+func sweepStaleLocalExports(dir string, maxAge time.Duration) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-maxAge)
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || info.ModTime().After(cutoff) {
+			continue
+		}
+		_ = os.Remove(filepath.Join(dir, entry.Name()))
+	}
 }
 
 // runAsyncExport writes the CSV and tells the recipient how it went. It returns

@@ -48,11 +48,12 @@ func TestUploadFieldValidation(t *testing.T) {
 			t.Fatal(errs)
 		}
 	}
-	if err := os.MkdirAll(uploadBaseDir, 0755); err != nil {
+	localDir := p.uploadLocalDir()
+	if err := os.MkdirAll(localDir, 0755); err != nil {
 		t.Fatal(err)
 	}
 	name := "v045_" + randomHex(8) + "_contract.txt"
-	path := filepath.Join(uploadBaseDir, name)
+	path := filepath.Join(localDir, name)
 	if err := os.WriteFile(path, []byte(strings.Repeat("x", 1025)), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +64,7 @@ func TestUploadFieldValidation(t *testing.T) {
 		refused bool
 	}{{1, name, true}, {2, name, false}, {1, "missing_contract.txt", false}} {
 		f := FileUploadInput("file", "File").WithMaxSizeKB(tc.limit)
-		errs, err := p.uploadFieldErrors(r, []Field{f}, map[string]any{"file": "/uploads/asaka/" + tc.name})
+		errs, err := p.uploadFieldErrors(r, []Field{f}, map[string]any{"file": p.uploadURLPrefix() + tc.name})
 		if err != nil || (errs["file"] != "") != tc.refused {
 			t.Fatalf("%+v: %v %v", tc, errs, err)
 		}
@@ -179,22 +180,22 @@ func TestUploadFieldSizeOnDisk(t *testing.T) {
 	}
 	name := "v045_disk_" + randomHex(8) + "_contract.txt"
 	for _, size := range []int{1024, 1025} {
-		if err := disk.Put(r, uploadDiskDir+"/"+name, []byte(strings.Repeat("x", size))); err != nil {
+		if err := disk.Put(r, p.uploadDiskKey(name), []byte(strings.Repeat("x", size))); err != nil {
 			t.Fatal(err)
 		}
-		errs, err := p.uploadFieldErrors(r, []Field{field}, map[string]any{"file": "/uploads/asaka/" + name})
+		errs, err := p.uploadFieldErrors(r, []Field{field}, map[string]any{"file": p.uploadURLPrefix() + name})
 		if err != nil || (errs["file"] != "") != (size > 1024) {
 			t.Fatalf("size %d: %v %v", size, errs, err)
 		}
 	}
-	if err := disk.Delete(r, uploadDiskDir+"/"+name); err != nil {
+	if err := disk.Delete(r, p.uploadDiskKey(name)); err != nil {
 		t.Fatal(err)
 	}
-	if errs, err := p.uploadFieldErrors(r, []Field{field}, map[string]any{"file": "/uploads/asaka/" + name}); err != nil || len(errs) != 0 {
+	if errs, err := p.uploadFieldErrors(r, []Field{field}, map[string]any{"file": p.uploadURLPrefix() + name}); err != nil || len(errs) != 0 {
 		t.Fatalf("missing file: %v %v", errs, err)
 	}
 	p.WithUploadDisk("missing")
-	if _, err := p.uploadFieldErrors(r, []Field{field}, map[string]any{"file": "/uploads/asaka/" + name}); err == nil {
+	if _, err := p.uploadFieldErrors(r, []Field{field}, map[string]any{"file": p.uploadURLPrefix() + name}); err == nil {
 		t.Fatal("bad disk configuration was swallowed")
 	}
 }

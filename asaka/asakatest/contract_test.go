@@ -815,7 +815,7 @@ func TestCheckContractUploadProbesOnPanel(t *testing.T) {
 	uploaded := []string{}
 	t.Cleanup(func() {
 		for _, name := range uploaded {
-			_ = os.Remove(filepath.Join("public/uploads/asaka", name))
+			_ = os.Remove(filepath.Join("storage/app/private/asaka/uploads/admin", name))
 		}
 	})
 	report := &contractReport{}
@@ -837,7 +837,7 @@ func TestCheckContractUploadProbesOnPanel(t *testing.T) {
 		t.Fatalf("uploaded=%v logs=%v", uploaded, report.logs)
 	}
 	for _, name := range uploaded {
-		if !strings.Contains(strings.Join(report.logs, "\n"), "uploaded /uploads/asaka/"+name) {
+		if !strings.Contains(strings.Join(report.logs, "\n"), "uploaded /admin/uploads/"+name) {
 			t.Fatal(report.logs)
 		}
 	}
