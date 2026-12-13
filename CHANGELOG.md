@@ -2,6 +2,11 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.52.1] - 2026-12-13
+
+### Fixed
+- Fixed `2026_12_13_000002_add_panel_to_asaka_notifications` migration on PostgreSQL: check `information_schema.columns` (and `pragma_table_info` on SQLite) before running `ALTER TABLE ... ADD COLUMN IF NOT EXISTS "panel"` so an existing table without the `panel` column never aborts the migration transaction (`SQLSTATE 25P02`).
+
 ## [v0.52.0] - 2026-12-13
 
 ### Breaking

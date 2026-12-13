@@ -140,28 +140,46 @@ func notificationsHasPanelColumn(ctx context.Context, conn *db.DB, d Dialect) bo
 	if conn == nil {
 		return false
 	}
-	rows, err := conn.QueryContext(ctx, `SELECT `+d.QuoteIdent("panel")+` FROM `+d.QuoteIdent("asaka_notifications")+` WHERE 1=0`)
-	if err != nil {
-		return false
+	var q string
+	switch d {
+	case DialectSQLite:
+		q = `SELECT 1 FROM pragma_table_info('asaka_notifications') WHERE name = 'panel' LIMIT 1`
+	case DialectMySQL:
+		q = `SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'asaka_notifications' AND column_name = 'panel' LIMIT 1`
+	default:
+		q = `SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'asaka_notifications' AND column_name = 'panel' LIMIT 1`
 	}
-	_ = rows.Close()
-	return true
+	var one int
+	return conn.QueryRowContext(ctx, q).Scan(&one) == nil
 }
 
-func ensureNotificationsPanelColumn(ctx context.Context, conn *db.DB) error {
+func migrateNotificationsPanelColumn(ctx context.Context, conn *db.DB) error {
 	d := dialectOf(conn)
-	if notificationsHasPanelColumn(ctx, conn, d) || db.InTransaction(ctx) {
+	if notificationsHasPanelColumn(ctx, conn, d) {
 		return nil
 	}
-	stmt := `ALTER TABLE "asaka_notifications" ADD COLUMN "panel" TEXT NOT NULL DEFAULT ''`
-	if d == DialectMySQL {
+	var stmt string
+	switch d {
+	case DialectMySQL:
 		stmt = "ALTER TABLE `asaka_notifications` ADD COLUMN `panel` VARCHAR(191) NOT NULL DEFAULT ''"
+	case DialectSQLite:
+		stmt = `ALTER TABLE "asaka_notifications" ADD COLUMN "panel" TEXT NOT NULL DEFAULT ''`
+	default:
+		stmt = `ALTER TABLE "asaka_notifications" ADD COLUMN IF NOT EXISTS "panel" TEXT NOT NULL DEFAULT ''`
 	}
 	_, err := conn.ExecContext(ctx, stmt)
 	if err != nil && !notificationsHasPanelColumn(ctx, conn, d) {
 		return err
 	}
 	return nil
+}
+
+func ensureNotificationsPanelColumn(ctx context.Context, conn *db.DB) error {
+	d := dialectOf(conn)
+	if notificationsHasPanelColumn(ctx, conn, d) || (d == DialectMySQL && db.InTransaction(ctx)) {
+		return nil
+	}
+	return migrateNotificationsPanelColumn(ctx, conn)
 }
 
 func ensureNotificationsTable(ctx context.Context, conn *db.DB) error {
