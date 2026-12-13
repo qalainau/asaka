@@ -34,8 +34,8 @@ export default function ResourceView({
     resource,
     record,
     record_meta,
-    recordHistory,
-    recordVersion,
+    record_history,
+    record_version,
     header_widgets,
     footer_widgets,
     flash,
@@ -45,8 +45,8 @@ export default function ResourceView({
     nav: NavItemDef[];
     resource: ResourceSchemaProp;
     record: Record<string, unknown>;
-    recordHistory?: boolean;
-    recordVersion?: string;
+    record_history?: boolean;
+    record_version?: string;
     record_meta?: { can_update?: boolean; can_delete?: boolean; actions?: RecordActionMeta };
     header_widgets?: WidgetPayload[];
     footer_widgets?: WidgetPayload[];
@@ -78,7 +78,7 @@ export default function ResourceView({
         const onSaved = (ev: Event) => {
             const detail = (ev as CustomEvent<RecordSaved>).detail;
             if (detail?.resource === resource.slug && String(detail.key) === String(id)) {
-                router.reload({ only: ['record', 'recordVersion', 'record_meta'] });
+                router.reload({ only: ['record', 'record_version', 'record_meta'] });
             }
         };
         window.addEventListener(RECORD_SAVED_EVENT, onSaved);
@@ -232,7 +232,7 @@ export default function ResourceView({
                     </div>
                 )}
 
-                {recordHistory && recordVersion && <RecordHistory key={`${resource.slug}/${id}`} endpoint={`${panel.prefix}/${resource.slug}/${encodeURIComponent(id)}/history`} version={recordVersion} />}
+                {record_history && record_version && <RecordHistory key={`${resource.slug}/${id}`} endpoint={`${panel.prefix}/${resource.slug}/${encodeURIComponent(id)}/history`} version={record_version} />}
 
                 {commentsEnabled && (
                     <CommentsPanel

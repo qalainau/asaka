@@ -762,7 +762,7 @@ func TestReadScopeNarrowsOptionsByTheScopeOfTheTablesResource(t *testing.T) {
 		"the create page": rsPage(t, as.Get("/admin/rs-docs/create").AssertOK()),
 		"the edit page":   rsPage(t, as.Get("/admin/rs-docs/"+fmt.Sprint(s.mine1.ID)+"/edit").AssertOK()),
 	} {
-		opts, _ := page["relationOptions"].(map[string]any)
+		opts, _ := page["relation_options"].(map[string]any)
 		if opts == nil {
 			opts, _ = page["relation_options"].(map[string]any)
 		}

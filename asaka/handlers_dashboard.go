@@ -418,21 +418,21 @@ func (p *Panel) handleDashboard(r *web.Request) *web.Response {
 	}
 
 	return inertia.Render("Admin/Dashboard", inertia.Props{
-		"panelTitle":       p.Title,
-		"prefix":           p.Prefix,
-		"panel":            p.panelMeta(r),
-		"navigation":       nav,
-		"serverMs":         serverMs,
-		"kpis":             kpis,
-		"statusBreakdown":  statusBreakdown,
-		"topCustomers":     topCustomers,
-		"recentOrders":     recentOrders,
-		"widgets":          resolveWidgets(r, p.Widgets, dashFilters),
-		"dashboardFilters": p.DashboardFilters,
-		"activeFilters":    dashFilters,
-		"pollIntervalSec":  p.DashboardPollSec,
-		"flash":            r.Session().Get("flash"),
-		"notifications":    p.popSessionNotifications(r),
+		"panel_title":       p.Title,
+		"prefix":            p.Prefix,
+		"panel":             p.panelMeta(r),
+		"navigation":        nav,
+		"server_ms":         serverMs,
+		"kpis":              kpis,
+		"status_breakdown":  statusBreakdown,
+		"top_customers":     topCustomers,
+		"recent_orders":     recentOrders,
+		"widgets":           resolveWidgets(r, p.Widgets, dashFilters),
+		"dashboard_filters": p.DashboardFilters,
+		"active_filters":    dashFilters,
+		"poll_interval_sec": p.DashboardPollSec,
+		"flash":             r.Session().Get("flash"),
+		"notifications":     p.popSessionNotifications(r),
 	}, p.assistantPageProps(r))
 }
 

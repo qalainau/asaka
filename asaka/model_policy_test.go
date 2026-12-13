@@ -365,10 +365,11 @@ func (e *mpEnv) as(user *MpUser) *laraveltest.Client {
 
 type mpPage struct {
 	Props struct {
-		Records    []map[string]any          `json:"records"`
-		RecordMeta map[string]map[string]any `json:"recordMeta"`
-		Record     map[string]any            `json:"record"`
-		Meta       map[string]any            `json:"record_meta"`
+		Records       []map[string]any          `json:"records"`
+		Record        map[string]any            `json:"record"`
+		RawRecordMeta json.RawMessage           `json:"record_meta"`
+		RecordMeta    map[string]map[string]any `json:"-"`
+		Meta          map[string]any            `json:"-"`
 	} `json:"props"`
 }
 
@@ -377,6 +378,10 @@ func mpDecode(t *testing.T, body string) mpPage {
 	var p mpPage
 	if err := json.Unmarshal([]byte(body), &p); err != nil {
 		t.Fatalf("decode page: %v\n%s", err, body)
+	}
+	if len(p.Props.RawRecordMeta) > 0 {
+		_ = json.Unmarshal(p.Props.RawRecordMeta, &p.Props.RecordMeta)
+		_ = json.Unmarshal(p.Props.RawRecordMeta, &p.Props.Meta)
 	}
 	return p
 }
@@ -405,7 +410,7 @@ func TestModelPolicyDecidesEveryRowOfTheList(t *testing.T) {
 	page := mpDecode(t, e.as(me).Get("/admin/mp-docs").AssertOK().Body)
 	want := map[int64][2]bool{mine.ID: {true, true}, theirs.ID: {false, false}, locked.ID: {false, true}}
 	if len(page.Props.RecordMeta) != 3 {
-		t.Fatalf("recordMeta has %d rows, want 3", len(page.Props.RecordMeta))
+		t.Fatalf("record_meta has %d rows, want 3", len(page.Props.RecordMeta))
 	}
 	for id, w := range want {
 		meta := page.Props.RecordMeta[mpID(id)]

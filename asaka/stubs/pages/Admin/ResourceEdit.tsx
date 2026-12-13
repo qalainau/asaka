@@ -82,8 +82,8 @@ export default function ResourceEdit({
     nav,
     resource,
     record,
-    recordVersion,
-    recordHistory,
+    record_version: recordVersion,
+    record_history: recordHistory,
     record_meta,
     relation_options = {},
     header_widgets,
@@ -95,8 +95,8 @@ export default function ResourceEdit({
     nav: NavItemDef[];
     resource: ResourceSchemaProp;
     record: Record<string, unknown>;
-    recordVersion?: string;
-    recordHistory?: boolean;
+    record_version?: string;
+    record_history?: boolean;
     record_meta?: { can_delete?: boolean; actions?: RecordActionMeta };
     relation_options?: Record<string, SchemaOption[]>;
     header_widgets?: WidgetPayload[];

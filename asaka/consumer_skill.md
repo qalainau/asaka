@@ -204,3 +204,4 @@ func approveOrderAction() asaka.Action {
 3. **Date columns across DBs**: Use Laravel for Go's `date.Date` (not `time.Time`) for pure `DATE` columns so SQLite/MySQL/PostgreSQL comparisons match.
 4. **HeaderAction nil record**: `HeaderActions` invoke `Visible` and `Disabled` with `rec == nil`. Guard against `nil` if sharing callbacks with `RowActions`.
 5. **Diagnostics**: Run `go run . asaka:doctor` (or `asaka:doctor --json`) to check live DB schema parity on PostgreSQL, MySQL, or SQLite.
+6. **Inertia props**: Always use `snake_case` for all Inertia page prop keys (top-level and nested).

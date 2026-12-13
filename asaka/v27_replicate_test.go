@@ -261,7 +261,7 @@ func TestReplicateActionShowsOnRowsAndRecordPages(t *testing.T) {
 				return rep
 			}
 			props := rsPage(t, v27As(e, false).Get("/admin/"+slug).AssertOK())
-			rep := meta(props["recordMeta"], src.ID)
+			rep := meta(props["record_meta"], src.ID)
 			if rep["visible"] != canCreate {
 				t.Errorf("row action visible = %v, want %v", rep["visible"], canCreate)
 			}
@@ -270,7 +270,7 @@ func TestReplicateActionShowsOnRowsAndRecordPages(t *testing.T) {
 				if rep["url"] != want {
 					t.Errorf("url = %v, want %s", rep["url"], want)
 				}
-				if v := meta(props["recordMeta"], noview.ID); v["visible"] != false {
+				if v := meta(props["record_meta"], noview.ID); v["visible"] != false {
 					t.Errorf("a row that View refuses has the action: %v", v)
 				}
 			}

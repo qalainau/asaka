@@ -2,6 +2,31 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.50.0] - 2026-12-13
+
+### Breaking
+- **Standardized all Inertia page prop names to `snake_case`** (no compatibility aliases). Previously, index/dashboard and CRUD pages mixed camelCase and `snake_case` keys. Renamed props:
+  - `panelTitle` → `panel_title` (`Admin/Dashboard`, `Admin/ResourceIndex`)
+  - `relationOptions` → `relation_options` (`Admin/ResourceIndex`)
+  - `headerWidgets` → `header_widgets` (`Admin/ResourceIndex`)
+  - `footerWidgets` → `footer_widgets` (`Admin/ResourceIndex`)
+  - `recordMeta` → `record_meta` (`Admin/ResourceIndex`)
+  - `serverMs` → `server_ms` (`Admin/Dashboard`, `Admin/ResourceIndex`)
+  - `bulkResult` → `bulk_result` (`Admin/ResourceIndex`)
+  - `statusBreakdown` → `status_breakdown` (`Admin/Dashboard`)
+  - `topCustomers` → `top_customers` (`Admin/Dashboard`)
+  - `recentOrders` → `recent_orders` (`Admin/Dashboard`)
+  - `dashboardFilters` → `dashboard_filters` (`Admin/Dashboard`)
+  - `activeFilters` → `active_filters` (`Admin/Dashboard`)
+  - `pollIntervalSec` → `poll_interval_sec` (`Admin/Dashboard`)
+  - `recordHistory` → `record_history` (`Admin/ResourceView`, `Admin/ResourceEdit`)
+  - `recordVersion` → `record_version` (`Admin/ResourceView`, `Admin/ResourceEdit`)
+  - `gaId` → `ga_id` (`Admin/Dashboard`, `Admin/ResourceIndex`)
+
+### Changed
+- Rebuilt embedded `WithBundledUI` bundle (`asaka/ui/dist`) and updated embedded UI stubs (`Dashboard.tsx`, `ResourceIndex.tsx`, `ResourceView.tsx`, `ResourceEdit.tsx`) and `asakatest` contract checks to use the new `snake_case` prop names.
+- Updated MCP server version to `0.50.0`.
+
 ## [v0.49.0] - 2026-12-13
 
 ### Added

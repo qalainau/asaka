@@ -289,8 +289,8 @@ func (p *Panel) handleViewPage(r *web.Request, res *Resource) *web.Response {
 	}
 	props := p.sharedPageProps(r)
 	props["resource"] = res.toSchemaFor(r)
-	props["recordHistory"] = history
-	props["recordVersion"] = historyVersion
+	props["record_history"] = history
+	props["record_version"] = historyVersion
 	recordMeta := res.evaluateRecordPageMeta(r, record, res.hasResumeAction() && p.recordTrashed(r, res, record))
 	p.addReplicateURLs(res, recordMeta, record)
 	props["record_meta"] = recordMeta
@@ -340,11 +340,11 @@ func (p *Panel) handleEditPage(r *web.Request, res *Resource) *web.Response {
 
 	props := p.sharedPageProps(r)
 	props["resource"] = res.toSchemaFor(r)
-	props["recordHistory"] = history
+	props["record_history"] = history
 	props["record_meta"] = meta
 	props["record"] = record
 	if version != "" {
-		props["recordVersion"] = version
+		props["record_version"] = version
 	}
 	props["relation_options"] = relationOptions
 	props["header_widgets"] = resolveWidgets(r, res.HeaderWidgets, nil)

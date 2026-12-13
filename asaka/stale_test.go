@@ -141,9 +141,9 @@ func stProps(t *testing.T, e *mbEnv, tenant, slug string, id int64) map[string]a
 // stVersion is the version that the edit page hands to the form.
 func stVersion(t *testing.T, e *mbEnv, slug string, id int64) string {
 	t.Helper()
-	v, _ := stProps(t, e, "1", slug, id)["recordVersion"].(string)
+	v, _ := stProps(t, e, "1", slug, id)["record_version"].(string)
 	if v == "" {
-		t.Fatalf("%s: the edit page has no recordVersion", slug)
+		t.Fatalf("%s: the edit page has no record_version", slug)
 	}
 	return v
 }
@@ -342,8 +342,8 @@ func TestStaleLastWriteWins(t *testing.T) {
 		t.Run(slug, func(t *testing.T) {
 			e, _ := stSetup(t)
 			o := e.seedOrder(t, MbOrder{Title: "orig", Qty: 3, Status: "draft", Note: ptr("kept")})
-			if v := stProps(t, e, "1", slug, o.ID)["recordVersion"]; v != nil && v != "" {
-				t.Fatalf("a LastWriteWins resource hands out recordVersion %v", v)
+			if v := stProps(t, e, "1", slug, o.ID)["record_version"]; v != nil && v != "" {
+				t.Fatalf("a LastWriteWins resource hands out record_version %v", v)
 			}
 			e.http("1").PutJSON(stURL(slug, o.ID), stBody("A", 3, map[string]any{"_version": "0000"})).AssertStatus(http.StatusFound)
 			e.http("1").PutJSON(stURL(slug, o.ID), stBody("B", 3, map[string]any{"_version": "0000"})).AssertStatus(http.StatusFound)

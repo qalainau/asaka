@@ -689,3 +689,7 @@ go test ./asaka/stubs
 
 - **Setup**: `panel.WithTheme(asaka.ThemeCompact())` / `ThemeDefault()` / `ThemeComfortable()` or `panel.WithTheme(asaka.ThemeConfig{FieldGapPx, FieldPaddingXPx, FieldPaddingYPx, FieldFontSizePx, LabelFontSizePx, FieldRadiusPx, FieldRadiusNone, TableCellPaddingXPx, TableCellPaddingYPx, TableFontSizePx, TableHeaderFontSizePx, TableRadiusPx, TableRadiusNone})`.
 - **Shared vs. independent tables**: Omitted `Table*` fields inherit the corresponding form field tokens (`--asaka-table-px`, `--asaka-table-py`, `--asaka-table-font-size`, `--asaka-table-header-font-size`, `--asaka-table-radius`). The header Theme Editor provides **Form** / **Table** tabs with a **Same as Form** toggle and exports a matching Go snippet.
+
+### Inertia Prop Naming Convention (v0.50+)
+
+- All Inertia page props (both top-level and nested keys) must use `snake_case`. Never introduce camelCase prop keys.

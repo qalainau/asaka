@@ -193,7 +193,7 @@ func TestRealDBDemoDashboard(t *testing.T) {
 	if cards[0].(map[string]any)["value"] != "$1,200" || cards[1].(map[string]any)["value"] != "1" || cards[2].(map[string]any)["value"] != "1" {
 		t.Fatalf("demo aggregates: %v", cards)
 	}
-	if len(props["topCustomers"].([]any)) != 1 || len(props["recentOrders"].([]any)) != 2 {
+	if len(props["top_customers"].([]any)) != 1 || len(props["recent_orders"].([]any)) != 2 {
 		t.Fatalf("demo rows: %v", props)
 	}
 }

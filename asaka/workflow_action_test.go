@@ -262,8 +262,8 @@ func TestResumeActionIsVisibleOnlyWhereTheRunWaits(t *testing.T) {
 
 	// The index never asks the workflow store, even for the record that waits.
 	e.page("1").Get("/admin/wf-items").AssertOK().
-		AssertProp(fmt.Sprintf("recordMeta.%d.actions.approve.visible", waiting.ID), false).
-		AssertProp(fmt.Sprintf("recordMeta.%d.actions.approve.visible", idle.ID), false)
+		AssertProp(fmt.Sprintf("record_meta.%d.actions.approve.visible", waiting.ID), false).
+		AssertProp(fmt.Sprintf("record_meta.%d.actions.approve.visible", idle.ID), false)
 }
 
 func TestResumeActionAdvancesTheRun(t *testing.T) {
@@ -573,8 +573,8 @@ func TestAuthorizeAppliesToEveryKindOfAction(t *testing.T) {
 	post("bulk", ok.ID).AssertFound()
 
 	e.page("1").Get("/admin/wf-plain").AssertOK().
-		AssertProp(fmt.Sprintf("recordMeta.%d.actions.row.visible", ok.ID), true).
-		AssertProp(fmt.Sprintf("recordMeta.%d.actions.row.visible", refused.ID), false)
+		AssertProp(fmt.Sprintf("record_meta.%d.actions.row.visible", ok.ID), true).
+		AssertProp(fmt.Sprintf("record_meta.%d.actions.row.visible", refused.ID), false)
 	e.page("1").Get(fmt.Sprintf("/admin/wf-plain/%d/edit", refused.ID)).AssertOK().
 		AssertProp("record_meta.actions.row.visible", false)
 }

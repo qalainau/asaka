@@ -144,7 +144,7 @@ type StatCard = {
 type Props = {
     saved_views?: SavedView[];
     active_view?: SavedView | null;
-    panelTitle: string;
+    panel_title: string;
     prefix: string;
     panel?: PanelMeta;
     navigation: NavItemDef[];
@@ -177,10 +177,10 @@ type Props = {
         bulk_actions?: Action[];
         relations?: RelationTab[];
     };
-    relationOptions?: Record<string, Option[]>;
+    relation_options?: Record<string, Option[]>;
     stats?: StatCard[];
-    headerWidgets?: WidgetPayload[];
-    footerWidgets?: WidgetPayload[];
+    header_widgets?: WidgetPayload[];
+    footer_widgets?: WidgetPayload[];
     summaries?: Record<string, number | string>;
     // The range of a column as numbers, so that the page writes it in its language.
     summary_details?: Record<string, { min: number; max: number }>;
@@ -194,7 +194,7 @@ type Props = {
         }
     >;
     records: Record<string, unknown>[];
-    recordMeta?: Record<
+    record_meta?: Record<
         string,
         {
             can_view?: boolean;
@@ -203,7 +203,7 @@ type Props = {
             actions?: Record<string, { visible?: boolean; disabled?: boolean; url?: string }>;
         }
     >;
-    serverMs?: number;
+    server_ms?: number;
     meta: {
         total: number;
         per_page: number;
@@ -229,9 +229,9 @@ type Props = {
         filters: Record<string, string>;
     };
     flash?: string | null;
-    bulkResult?: BulkResultProps | null;
+    bulk_result?: BulkResultProps | null;
     notifications?: AsakaNotification[] | null;
-    gaId?: string;
+    ga_id?: string;
 };
 
 type BulkStatus = 'done' | 'rejected' | 'failed' | 'skipped';
@@ -489,28 +489,28 @@ function parseCSVHeaderLine(text: string): string[] {
 export default function ResourceIndex({
     saved_views,
     active_view = null,
-    panelTitle,
+    panel_title: panelTitle,
     prefix,
     panel,
     navigation,
     permissions = { create: true, update: true, delete: true },
     schema,
-    relationOptions = {},
+    relation_options: relationOptions = {},
     stats = [],
-    headerWidgets,
-    footerWidgets,
+    header_widgets: headerWidgets,
+    footer_widgets: footerWidgets,
     summaries = {},
     summary_details = {},
     group_summaries = {},
     records,
-    recordMeta = {},
-    serverMs = 0,
+    record_meta: recordMeta = {},
+    server_ms: serverMs = 0,
     meta,
     query,
     flash,
-    bulkResult,
+    bulk_result: bulkResult,
     notifications,
-    gaId,
+    ga_id: gaId,
 }: Props) {
     const { t, tLabel } = useI18n();
     const fmt = useFormat();
@@ -1163,7 +1163,7 @@ export default function ResourceIndex({
     useEffect(() => {
         if (!schema.poll_interval_sec || schema.poll_interval_sec <= 0) return;
         const id = window.setInterval(() => {
-            router.reload({ only: ['records', 'meta', 'stats', 'summaries', 'summary_details', 'group_summaries', 'serverMs'] });
+            router.reload({ only: ['records', 'meta', 'stats', 'summaries', 'summary_details', 'group_summaries', 'server_ms'] });
         }, schema.poll_interval_sec * 1000);
         return () => window.clearInterval(id);
     }, [schema.poll_interval_sec]);

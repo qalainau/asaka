@@ -329,14 +329,14 @@ func (e *bkEnv) result(t *testing.T, as *laraveltest.Client, slug string) bkResu
 	body := as.Get("/admin/" + slug).AssertOK().Body
 	var page struct {
 		Props struct {
-			BulkResult *bkResult `json:"bulkResult"`
+			BulkResult *bkResult `json:"bulk_result"`
 		} `json:"props"`
 	}
 	if err := json.Unmarshal([]byte(body), &page); err != nil {
 		t.Fatalf("decode page: %v", err)
 	}
 	if page.Props.BulkResult == nil {
-		t.Fatalf("the list has no bulkResult (%d bytes of page)", len(body))
+		t.Fatalf("the list has no bulk_result (%d bytes of page)", len(body))
 	}
 	return *page.Props.BulkResult
 }
@@ -544,8 +544,8 @@ func TestBulkRefusalIsAResultAndContinuesWithoutTheRefusedRows(t *testing.T) {
 			if !sameIDs(r.RefusedIDs, []int64{refused}) {
 				t.Fatalf("refused_ids = %v, want [%d]", r.RefusedIDs, refused)
 			}
-			if again := as.Get("/admin/" + c.slug).AssertOK().Body; strings.Contains(again, `"bulkResult":{`) {
-				t.Logf("flash on 2nd page: %.200s", again[strings.Index(again, `"bulkResult"`):])
+			if again := as.Get("/admin/" + c.slug).AssertOK().Body; strings.Contains(again, `"bulk_result":{`) {
+				t.Logf("flash on 2nd page: %.200s", again[strings.Index(again, `"bulk_result"`):])
 				t.Fatal("the result stayed for a second page")
 			}
 
@@ -757,7 +757,7 @@ func TestBulkDeleteOfAUUIDResource(t *testing.T) {
 				BulkResult *struct {
 					Done, Rejected, Failed, Skipped, Total int
 					Entries                                []bkEntry
-				} `json:"bulkResult"`
+				} `json:"bulk_result"`
 			} `json:"props"`
 		}
 		body := as.Get("/admin/mb-tags").AssertOK().Body
@@ -1028,7 +1028,7 @@ func TestMixedBulkResultFlashesNoSuccessMessage(t *testing.T) {
 	if f := page.Prop[string]("flash"); f != "" {
 		t.Fatalf("a mixed result flashed %q next to its banner", f)
 	}
-	if page.Prop[float64]("bulkResult.rejected") < 1 {
+	if page.Prop[float64]("bulk_result.rejected") < 1 {
 		t.Fatal("the banner lost the refused row")
 	}
 

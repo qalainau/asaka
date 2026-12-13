@@ -1146,7 +1146,7 @@ func TestVersionGivesNoSignalOfAHiddenColumn(t *testing.T) {
 	item := fpSeed(t, e)[0]
 	id := fmt.Sprint(item.ID)
 	user, admin := e.as(false), e.as(true)
-	opened := user.Get("/admin/fp-items/" + id + "/edit").AssertOK().Prop[string]("recordVersion")
+	opened := user.Get("/admin/fp-items/" + id + "/edit").AssertOK().Prop[string]("record_version")
 	if opened == "" {
 		t.Fatal("the edit page has no version")
 	}
@@ -1154,7 +1154,7 @@ func TestVersionGivesNoSignalOfAHiddenColumn(t *testing.T) {
 	if _, err := db.From(e.ctx).ExecContext(e.ctx, fmt.Sprintf(`UPDATE fp_items SET wholesale = 'CHANGED-SECRET' WHERE id = %s`, id)); err != nil {
 		t.Fatal(err)
 	}
-	if again := user.Get("/admin/fp-items/" + id + "/edit").AssertOK().Prop[string]("recordVersion"); again != opened {
+	if again := user.Get("/admin/fp-items/" + id + "/edit").AssertOK().Prop[string]("record_version"); again != opened {
 		t.Errorf("the version moved from %s to %s because a hidden column changed", opened, again)
 	}
 	res := user.PutJSON("/admin/fp-items/"+id, map[string]any{"name": "Renamed", "note": item.Note, "_version": opened})

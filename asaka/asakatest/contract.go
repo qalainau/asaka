@@ -461,7 +461,7 @@ func contractReadOnly(t ContractTB, role string, route contractRoute, request co
 		var page struct {
 			Props struct {
 				Record  map[string]any
-				Version string `json:"recordVersion"`
+				Version string `json:"record_version"`
 			}
 		}
 		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &page) != nil || page.Props.Record == nil {

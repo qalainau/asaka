@@ -277,7 +277,7 @@ func TestRecordHistoryNonIntegerKey(t *testing.T) {
 	path := fmt.Sprintf("/admin/mb-tags/%v", tag.ID)
 	e.http("1").Get(path + "/history").AssertNotFound()
 	e.http("1").PostJSON(path+"/history/1/restore", map[string]any{}).AssertNotFound()
-	e.page("1").Get(path).AssertOK().AssertDontSee(`"recordHistory":true`)
+	e.page("1").Get(path).AssertOK().AssertDontSee(`"record_history":true`)
 }
 
 func TestRecordHistoryExactNumbersAndNullableValues(t *testing.T) {
@@ -326,7 +326,7 @@ func TestRecordHistoryUpdatePolicyAndPageProps(t *testing.T) {
 	if err := json.Unmarshal([]byte(view.Body), &page); err != nil {
 		t.Fatal(err)
 	}
-	if page.Props["recordHistory"] != true || page.Props["recordVersion"] == "" {
+	if page.Props["record_history"] != true || page.Props["record_version"] == "" {
 		t.Fatalf("props: %+v", page.Props)
 	}
 	e.panel.WithRecordHistory(false)
@@ -334,7 +334,7 @@ func TestRecordHistoryUpdatePolicyAndPageProps(t *testing.T) {
 	if err := json.Unmarshal([]byte(view.Body), &page); err != nil {
 		t.Fatal(err)
 	}
-	if page.Props["recordHistory"] != false {
+	if page.Props["record_history"] != false {
 		t.Fatal("disabled history exposed")
 	}
 }
@@ -373,7 +373,7 @@ func TestRecordHistoryModelPolicyAndReadScope(t *testing.T) {
 		}
 	}
 	// Edit must evaluate model-policy view access before stripping policy columns.
-	e.as(&MpUser{ID: 1, Editor: true}).WithHeader("X-Inertia", "true").WithHeader("X-Inertia-Version", "test").Get(fmt.Sprintf("/admin/mp-docs/%d/edit", mine.ID)).AssertOK().AssertSee(`"recordHistory":true`)
+	e.as(&MpUser{ID: 1, Editor: true}).WithHeader("X-Inertia", "true").WithHeader("X-Inertia-Version", "test").Get(fmt.Sprintf("/admin/mp-docs/%d/edit", mine.ID)).AssertOK().AssertSee(`"record_history":true`)
 }
 
 func TestRecordHistoryTextAndNullConflicts(t *testing.T) {
