@@ -23,6 +23,10 @@ Built for Go from day one — not ported from PHP abstractions. Declare a resour
 - **Built for AI-assisted development**: Flat Go struct schemas, fast Go rebuilds, an embedded version-matched Agent Skill (`asaka install` / `asaka skill` / `laravel asaka:skill`), `--from-model` Go AST resource generation, startup operator/model validation, 3-DB `asaka:doctor --json`, and one-line `asakatest.VerifyApp` contract checks let coding agents build and self-verify complete panels in one pass.
 - **Drop-in React ecosystem**: Declare 90% of your admin in Go, and plug any React component (shadcn/ui, TanStack, Recharts, WarpUI) into fields, widgets, or custom pages in 10 lines via `registerAsakaField` / `registerAsakaWidget`.
 
+## Product Tour & `Panel.WithProductTour`
+
+Call `panel.WithProductTour(asaka.TourConfig{Enabled: true})` to enable a zero-dependency spotlight **Product Tour** that automatically generates permission-aware steps from your panel layout and visible resources (`welcome`, `sidebar`, `tenant-switcher`, `global-search`, `notifications`, `theme`, `resource:create`, `resource:search`). Tune it with `Version`, `DisableAutoStart`, `DisableAutoSteps`, `HideReplayButton`, `Include`/`Exclude`, custom `Steps` (matching IDs override auto steps; `Route` jumps across Inertia pages), and typography options (`TitleFontSizePx`, `BodyFontSizePx`, `MaxWidthPx`). Users can replay anytime from the header compass button or force-start any page with `?tour=1`.
+
 ## Theme Editor & `Panel.WithTheme`
 
 Open the built-in **Theme Editor** from the admin header (palette icon) to live-tune primary color, navigation layout, dark mode, RTL direction, and **Form & Table** spacing, padding, typography, and border radius — then copy the generated Go snippet straight into your panel setup. Call `panel.WithTheme(asaka.ThemeCompact())` / `ThemeDefault()` / `ThemeComfortable()`, or pass `asaka.ThemeConfig{...}` to customize form fields and tables together or independently (`TableCellPaddingXPx`, `TableCellPaddingYPx`, `TableFontSizePx`, `TableHeaderFontSizePx`, `TableRadiusPx` / `TableRadiusNone`; omitted table fields inherit the corresponding form tokens).

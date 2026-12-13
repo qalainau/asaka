@@ -40,6 +40,7 @@ type Panel struct {
 	BrandLogo             string
 	PrimaryColor          string // cyan (default), indigo, emerald, amber, rose, violet, slate
 	Theme                 *ThemeConfig
+	Tour                  *TourConfig
 	RTL                   bool
 	DefaultLocale         string
 	AvailableLocales      []string
@@ -766,6 +767,9 @@ func (p *Panel) panelMeta(r *web.Request) map[string]any {
 			"tenants":    tenants,
 			"can_create": p.canCreateTenant(r),
 		}
+	}
+	if tourMeta := p.tourMeta(r, meta["tenancy"] != nil); tourMeta != nil {
+		meta["tour"] = tourMeta
 	}
 	return meta
 }

@@ -7,6 +7,7 @@ import {
     Check,
     ChevronDown,
     ChevronRight,
+    Compass,
     Copy,
     FileText,
     FolderKanban,
@@ -36,6 +37,7 @@ import { useAccountSubmit } from '@/pages/Admin/Auth/AccountForm';
 
 import GlobalSearchModal from '@/components/GlobalSearchModal';
 import { type AsakaNotification, NotificationBell, ToastStack } from '@/components/NotificationCenter';
+import ProductTour, { type PanelTourMeta } from '@/components/ProductTour';
 import { isRTLLocale, registerPanelI18n, useI18n } from '@/lib/i18n';
 import { useDialogFocus, usePopoverFocus } from '@/lib/useDialogFocus';
 import { asakaHeaders } from '@/lib/csrf';
@@ -259,6 +261,7 @@ export type PanelMeta = {
         live_fields?: boolean;
         viewer?: { id: string; name: string; avatar?: string };
     } | null;
+    tour?: PanelTourMeta | null;
 };
 
 const PRIMARY_ACCENT: Record<string, { bg: string; active: string; badge: string }> = {
@@ -378,6 +381,7 @@ export default function AdminLayout({
     const themeMenuRef = useRef<HTMLDivElement>(null);
     const [searchOpen, setSearchOpen] = useState(false);
     const [shortcutsOpen, setShortcutsOpen] = useState(false);
+    const [tourReplaySignal, setTourReplaySignal] = useState(0);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [sidebarOpen, setSidebarOpen] = useState(true);
     const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
@@ -771,7 +775,7 @@ export default function AdminLayout({
     };
 
     const renderNavList = () => (
-        <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-4">
+        <nav data-asaka-tour="sidebar" className="flex-1 space-y-4 overflow-y-auto px-3 py-4">
             <Link
                 href={panel.prefix}
                 className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
@@ -812,6 +816,7 @@ export default function AdminLayout({
                                         <Link
                                             key={`${item.kind || 'res'}-${item.slug}`}
                                             href={itemHref(item)}
+                                            data-asaka-tour={`nav:${item.slug}`}
                                             className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
                                                 active
                                                     ? accent.active
@@ -840,7 +845,7 @@ export default function AdminLayout({
 
     const renderTenancySwitcher = () =>
         panel.tenancy && panel.tenancy.tenants ? (
-            <div className="border-b border-slate-200 px-3 py-2.5 dark:border-slate-800">
+            <div data-asaka-tour="tenant-switcher" className="border-b border-slate-200 px-3 py-2.5 dark:border-slate-800">
                 <label htmlFor="asaka-tenant-select" className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     {tLabel(panel.tenancy.label)}
                 </label>
@@ -1070,11 +1075,12 @@ export default function AdminLayout({
                                     <Link href={panel.prefix} className="text-sm font-bold tracking-tight">
                                         {panel.title}
                                     </Link>
-                                    <div className="hidden items-center gap-1 md:flex">
+                                    <div data-asaka-tour="sidebar" className="hidden items-center gap-1 md:flex">
                                         {nav.map((item) => (
                                             <Link
                                                 key={item.slug}
                                                 href={itemHref(item)}
+                                                data-asaka-tour={`nav:${item.slug}`}
                                                 className={`rounded-lg px-2.5 py-1.5 text-xs font-medium ${
                                                     activeSlug === item.slug
                                                         ? accent.active
@@ -1093,6 +1099,7 @@ export default function AdminLayout({
                         <div className="flex flex-wrap items-center gap-2">
                             <button
                                 type="button"
+                                data-asaka-tour="global-search"
                                 onClick={() => setSearchOpen(true)}
                                 className="inline-flex h-8 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-500 transition hover:border-slate-300 hover:bg-white hover:text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-slate-200"
                             >
@@ -1132,10 +1139,25 @@ export default function AdminLayout({
                                     RTL
                                 </span>
                             </button>
-                            <NotificationBell prefix={panel.prefix} />
+                            <div data-asaka-tour="notifications" className="inline-flex">
+                                <NotificationBell prefix={panel.prefix} />
+                            </div>
+                            {panel.tour?.enabled && panel.tour.show_replay !== false && (
+                                <button
+                                    type="button"
+                                    data-asaka-tour="tour-replay"
+                                    onClick={() => setTourReplaySignal((n) => n + 1)}
+                                    title={t('tourReplay')}
+                                    aria-label={t('tourReplay')}
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                                >
+                                    <Compass className="h-4 w-4" />
+                                </button>
+                            )}
                             <div ref={themeMenuRef} className="relative">
                                 <button
                                     type="button"
+                                    data-asaka-tour="theme"
                                     onClick={() => setThemeMenuOpen((o) => !o)}
                                     title={t('customizeThemeTitle')}
                                     aria-label={t('customizeTheme')}
@@ -1472,6 +1494,15 @@ export default function AdminLayout({
                 </div>
             )}
             <AssistantChat launcher />
+            {panel.tour?.enabled && (
+                <ProductTour
+                    panelKey={panel.id || panel.prefix}
+                    panelTitle={panel.title}
+                    tour={panel.tour}
+                    replaySignal={tourReplaySignal}
+                    t={t}
+                />
+            )}
         </div>
     );
 }

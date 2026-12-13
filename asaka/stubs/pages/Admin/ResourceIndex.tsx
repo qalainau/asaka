@@ -1841,6 +1841,7 @@ export default function ResourceIndex({
                             (schema.page_mode === 'page' ? (
                                 <Link
                                     href={`${baseUrl}/create`}
+                                    data-asaka-tour="resource:create"
                                     className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-cyan-700 px-3 text-xs font-semibold text-white shadow-xs transition hover:bg-cyan-800"
                                 >
                                     <Plus className="h-3.5 w-3.5" />
@@ -1849,6 +1850,7 @@ export default function ResourceIndex({
                             ) : (
                                 <button
                                     type="button"
+                                    data-asaka-tour="resource:create"
                                     onClick={openCreate}
                                     className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-cyan-700 px-3 text-xs font-semibold text-white shadow-xs transition hover:bg-cyan-800"
                                 >
@@ -2009,11 +2011,11 @@ export default function ResourceIndex({
                         )}
 
                         {/* Table Card */}
-                        <div className="rounded-[var(--asaka-table-radius,8px)] border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                        <div data-asaka-tour="resource:table" className="rounded-[var(--asaka-table-radius,8px)] border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
                             {/* Toolbar */}
                             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
                                 <div className="flex flex-wrap items-center gap-2.5">
-                                    <form onSubmit={handleSearchSubmit} className="relative">
+                                    <form data-asaka-tour="resource:search" onSubmit={handleSearchSubmit} className="relative">
                                         <Search className="pointer-events-none absolute top-2.5 start-3 h-4 w-4 text-slate-500 dark:text-slate-400" />
                                         <input
                                             type="text"
