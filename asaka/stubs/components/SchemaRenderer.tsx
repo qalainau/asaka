@@ -2293,7 +2293,7 @@ function BuilderField({
                                 </div>
 
                                 {!isCollapsed && def && (
-                                    <div className="grid grid-cols-1 gap-3 p-3.5 sm:grid-cols-2">
+                                    <div className="grid grid-cols-1 gap-[var(--asaka-field-gap,16px)] p-3.5 sm:grid-cols-2">
                                         {def.fields.map((bf) => (
                                             <div key={bf.name} className={bf.span_full || bf.type === 'textarea' ? 'sm:col-span-2' : ''}>
                                                 <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
@@ -2410,10 +2410,10 @@ function RepeaterField({
 
     const subGridClass =
         subFields.length >= 4
-            ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4'
+            ? 'grid grid-cols-1 gap-[var(--asaka-field-gap,16px)] sm:grid-cols-2 lg:grid-cols-4'
             : subFields.length === 3
-              ? 'grid grid-cols-1 gap-3 sm:grid-cols-3'
-              : 'grid grid-cols-1 gap-3 sm:grid-cols-2';
+              ? 'grid grid-cols-1 gap-[var(--asaka-field-gap,16px)] sm:grid-cols-3'
+              : 'grid grid-cols-1 gap-[var(--asaka-field-gap,16px)] sm:grid-cols-2';
 
     function addRow() {
         const newRow: Record<string, unknown> = {};
@@ -2926,7 +2926,7 @@ function TabsNodeView({
     const activeTab = visibleTabs[safeIdx];
 
     return (
-        <div data-asaka-tabs={schemaKey(node, 'tabs')} className="space-y-4">
+        <div data-asaka-tabs={schemaKey(node, 'tabs')} className="flex flex-col gap-[var(--asaka-field-gap,16px)]">
             <div role="group" className="flex flex-wrap items-center gap-1 border-b border-slate-200 dark:border-slate-800">
                 {visibleTabs.map((tab, idx) => {
                     const isActive = idx === safeIdx;
@@ -2955,7 +2955,7 @@ function TabsNodeView({
                     );
                 })}
             </div>
-            <div data-asaka-tab-panel={node.children?.indexOf(activeTab)} className="space-y-4">
+            <div data-asaka-tab-panel={node.children?.indexOf(activeTab)} className="flex flex-col gap-[var(--asaka-field-gap,16px)]">
                 {(activeTab.children ?? []).map((child, idx) => (
                     <SchemaNodeView
                         key={child.field?.name || child.label || `tab-child-${idx}`}
@@ -3553,7 +3553,7 @@ function SchemaNodeView({
 
         case 'tab':
             return (
-                <div className="space-y-4">
+                <div className="flex flex-col gap-[var(--asaka-field-gap,16px)]">
                     {(node.children ?? []).map((child, idx) => (
                         <SchemaNodeView
                             key={child.field?.name || child.label || `tab-item-${idx}`}
@@ -3634,7 +3634,7 @@ function SchemaNodeView({
 
         case 'split':
             return (
-                <div className="col-span-full grid grid-cols-1 gap-5 lg:grid-cols-3">
+                <div className="col-span-full grid grid-cols-1 gap-[var(--asaka-field-gap,16px)] lg:grid-cols-3">
                     {(node.children ?? []).map((child, idx) => (
                         <div key={idx} className={idx === 0 ? 'lg:col-span-2' : 'lg:col-span-1'}>
                             <SchemaNodeView

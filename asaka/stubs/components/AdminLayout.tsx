@@ -100,7 +100,7 @@ const THEME_PRESETS: Record<'compact' | 'default' | 'comfortable', ThemeTokens> 
 };
 
 const THEME_SLIDERS: { key: keyof ThemeTokens; labelKey: string; min: number; max: number }[] = [
-    { key: 'fieldGap', labelKey: 'themeFieldGap', min: 4, max: 32 },
+    { key: 'fieldGap', labelKey: 'themeFieldGap', min: 4, max: 48 },
     { key: 'fieldPaddingX', labelKey: 'themeFieldPaddingX', min: 4, max: 24 },
     { key: 'fieldPaddingY', labelKey: 'themeFieldPaddingY', min: 2, max: 18 },
     { key: 'fieldFontSize', labelKey: 'themeFieldFontSize', min: 11, max: 20 },
@@ -115,7 +115,7 @@ function clampNum(v: unknown, min: number, max: number, fallback: number): numbe
 
 function resolvePanelThemeTokens(meta?: PanelThemeMeta): ThemeTokens {
     return {
-        fieldGap: clampNum(meta?.field_gap_px, 4, 32, DEFAULT_THEME_TOKENS.fieldGap),
+        fieldGap: clampNum(meta?.field_gap_px, 4, 48, DEFAULT_THEME_TOKENS.fieldGap),
         fieldPaddingX: clampNum(meta?.field_padding_x_px, 4, 24, DEFAULT_THEME_TOKENS.fieldPaddingX),
         fieldPaddingY: clampNum(meta?.field_padding_y_px, 2, 18, DEFAULT_THEME_TOKENS.fieldPaddingY),
         fieldFontSize: clampNum(meta?.field_font_size_px, 11, 20, DEFAULT_THEME_TOKENS.fieldFontSize),
@@ -348,7 +348,7 @@ export default function AdminLayout({
             try {
                 const parsed = JSON.parse(storedTokens) as Partial<ThemeTokens>;
                 resolvedTokens = {
-                    fieldGap: clampNum(parsed.fieldGap, 4, 32, baseTokens.fieldGap),
+                    fieldGap: clampNum(parsed.fieldGap, 4, 48, baseTokens.fieldGap),
                     fieldPaddingX: clampNum(parsed.fieldPaddingX, 4, 24, baseTokens.fieldPaddingX),
                     fieldPaddingY: clampNum(parsed.fieldPaddingY, 2, 18, baseTokens.fieldPaddingY),
                     fieldFontSize: clampNum(parsed.fieldFontSize, 11, 20, baseTokens.fieldFontSize),

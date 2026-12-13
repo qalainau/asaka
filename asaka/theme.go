@@ -62,7 +62,7 @@ func clampThemeInt(v, minV, maxV int) int {
 func (c ThemeConfig) metaMap() map[string]any {
 	out := map[string]any{}
 	if c.FieldGapPx > 0 {
-		out["field_gap_px"] = clampThemeInt(c.FieldGapPx, 4, 32)
+		out["field_gap_px"] = clampThemeInt(c.FieldGapPx, 4, 48)
 	}
 	if c.FieldPaddingXPx > 0 {
 		out["field_padding_x_px"] = clampThemeInt(c.FieldPaddingXPx, 4, 24)
