@@ -87,3 +87,57 @@ func TestThemePresets(t *testing.T) {
 		}
 	}
 }
+
+func TestThemeConfigTableOverrides(t *testing.T) {
+	p := New("Admin", "/admin").WithTheme(ThemeConfig{
+		FieldPaddingXPx:       16,
+		FieldPaddingYPx:       11,
+		TableCellPaddingXPx:   8,
+		TableCellPaddingYPx:   4,
+		TableFontSizePx:       12,
+		TableHeaderFontSizePx: 11,
+		TableRadiusPx:         6,
+	})
+	theme, ok := p.panelMeta(nil)["theme"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected theme map in panelMeta")
+	}
+	want := map[string]int{
+		"field_padding_x_px":       16,
+		"field_padding_y_px":       11,
+		"table_cell_padding_x_px":  8,
+		"table_cell_padding_y_px":  4,
+		"table_font_size_px":       12,
+		"table_header_font_size_px": 11,
+		"table_radius_px":          6,
+	}
+	for k, w := range want {
+		if got, _ := theme[k].(int); got != w {
+			t.Errorf("theme[%q] = %v, want %d", k, theme[k], w)
+		}
+	}
+
+	clamped := New("Admin", "/admin").WithTheme(ThemeConfig{
+		TableCellPaddingXPx:   1,
+		TableCellPaddingYPx:   99,
+		TableFontSizePx:       1,
+		TableHeaderFontSizePx: 99,
+		TableRadiusNone:       true,
+	}).panelMeta(nil)["theme"].(map[string]any)
+
+	if got := clamped["table_cell_padding_x_px"]; got != 4 {
+		t.Errorf("table_cell_padding_x_px = %v, want 4", got)
+	}
+	if got := clamped["table_cell_padding_y_px"]; got != 18 {
+		t.Errorf("table_cell_padding_y_px = %v, want 18", got)
+	}
+	if got := clamped["table_font_size_px"]; got != 11 {
+		t.Errorf("table_font_size_px = %v, want 11", got)
+	}
+	if got := clamped["table_header_font_size_px"]; got != 16 {
+		t.Errorf("table_header_font_size_px = %v, want 16", got)
+	}
+	if got := clamped["table_radius_px"]; got != 0 {
+		t.Errorf("table_radius_px = %v, want 0", got)
+	}
+}

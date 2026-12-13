@@ -153,7 +153,7 @@ export default function RelationManagerPanel({
     const pivotNodes: SchemaNode[] = (relation.pivot_fields ?? []).map((f) => ({ kind: 'field', field: f }));
 
     return (
-        <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+        <div className="rounded-[var(--asaka-table-radius,8px)] border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
                 <div className="flex items-center gap-2">
                     <h4 className="text-sm font-semibold text-slate-900 dark:text-white">{tLabel(relation.label)}</h4>
@@ -196,8 +196,8 @@ export default function RelationManagerPanel({
             </div>
 
             <div className="overflow-x-auto">
-                <table className="w-full text-start text-xs">
-                    <thead className="border-b border-slate-100 bg-slate-50/70 text-[11px] uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
+                <table className="w-full text-start text-[length:var(--asaka-table-font-size,14px)] [&_th]:px-[var(--asaka-table-px,12px)] [&_th]:py-[var(--asaka-table-py,8px)] [&_td]:px-[var(--asaka-table-px,12px)] [&_td]:py-[var(--asaka-table-py,8px)]">
+                    <thead className="border-b border-slate-100 bg-slate-50/70 text-[length:var(--asaka-table-header-font-size,12px)] uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
                         <tr>
                             {relation.columns.map((c) => (
                                 <th key={c.name} className="px-4 py-2.5 font-semibold">
@@ -212,13 +212,13 @@ export default function RelationManagerPanel({
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {loading && records.length === 0 ? (
                             <tr>
-                                <td colSpan={relation.columns.length + 1} className="px-4 py-6 text-center text-slate-500 dark:text-slate-400">
+                                <td colSpan={relation.columns.length + 1} className="px-4 !py-6 text-center text-slate-500 dark:text-slate-400">
                                     {t('loadingEllipsis')}
                                 </td>
                             </tr>
                         ) : records.length === 0 ? (
                             <tr>
-                                <td colSpan={relation.columns.length + 1} className="px-4 py-6 text-center text-slate-500 dark:text-slate-400">
+                                <td colSpan={relation.columns.length + 1} className="px-4 !py-6 text-center text-slate-500 dark:text-slate-400">
                                     {t('relNone')}
                                 </td>
                             </tr>

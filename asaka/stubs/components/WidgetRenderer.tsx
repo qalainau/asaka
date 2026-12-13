@@ -197,7 +197,7 @@ function TableWidgetView({ widget }: { widget: WidgetPayload }) {
     const rows = widget.rows ?? [];
 
     return (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="overflow-hidden rounded-[var(--asaka-table-radius,8px)] border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
                 <div>
                     {widget.heading && (
@@ -222,8 +222,8 @@ function TableWidgetView({ widget }: { widget: WidgetPayload }) {
                 )}
             </div>
             <div className="overflow-x-auto">
-                <table className="w-full text-start text-xs">
-                    <thead className="border-b border-slate-100 bg-slate-50/70 text-[11px] uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
+                <table className="w-full text-start text-[length:var(--asaka-table-font-size,14px)] [&_th]:px-[var(--asaka-table-px,12px)] [&_th]:py-[var(--asaka-table-py,8px)] [&_td]:px-[var(--asaka-table-px,12px)] [&_td]:py-[var(--asaka-table-py,8px)]">
+                    <thead className="border-b border-slate-100 bg-slate-50/70 text-[length:var(--asaka-table-header-font-size,12px)] uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
                         <tr>
                             {cols.map((c) => (
                                 <th key={c.name} className="px-4 py-2.5 font-semibold">
@@ -235,7 +235,7 @@ function TableWidgetView({ widget }: { widget: WidgetPayload }) {
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {rows.length === 0 ? (
                             <tr>
-                                <td colSpan={Math.max(1, cols.length)} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
+                                <td colSpan={Math.max(1, cols.length)} className="px-4 !py-8 text-center text-slate-500 dark:text-slate-400">
                                     {t('noRecords')}
                                 </td>
                             </tr>

@@ -338,7 +338,7 @@ export default function Dashboard({
 
                         {/* Recent Orders Table Card */}
                         {(statusBreakdown.length > 0 || recentOrders.length > 0) && (
-                        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                        <div className="overflow-hidden rounded-[var(--asaka-table-radius,8px)] border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
                             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
                                 <div>
                                     <h2 className="text-sm font-bold tracking-tight">{t('recentOrders')}</h2>
@@ -354,9 +354,9 @@ export default function Dashboard({
                             </div>
 
                             <div className="overflow-x-auto">
-                                <table className="w-full border-collapse text-start text-sm">
+                                <table className="w-full border-collapse text-start text-[length:var(--asaka-table-font-size,14px)] [&_th]:px-[var(--asaka-table-px,12px)] [&_th]:py-[var(--asaka-table-py,8px)] [&_td]:px-[var(--asaka-table-px,12px)] [&_td]:py-[var(--asaka-table-py,8px)]">
                                     <thead>
-                                        <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase dark:border-slate-800 dark:bg-slate-800/50">
+                                        <tr className="border-b border-slate-200 bg-slate-50/80 text-[length:var(--asaka-table-header-font-size,12px)] font-semibold text-slate-500 dark:text-slate-400 uppercase dark:border-slate-800 dark:bg-slate-800/50">
                                             <th className="px-5 py-3">{tLabel('Order #')}</th>
                                             <th className="px-5 py-3">{tLabel('Customer')}</th>
                                             <th className="px-5 py-3">{tLabel('Line Item')}</th>
@@ -368,7 +368,7 @@ export default function Dashboard({
                                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                                         {recentOrders.length === 0 ? (
                                             <tr>
-                                                <td colSpan={6} className="px-5 py-10 text-center text-slate-500 dark:text-slate-400">
+                                                <td colSpan={6} className="px-5 !py-10 text-center text-slate-500 dark:text-slate-400">
                                                     {t('noMatchingRecords')}
                                                 </td>
                                             </tr>

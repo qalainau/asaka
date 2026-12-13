@@ -59,9 +59,14 @@ export type PanelThemeMeta = {
     field_font_size_px?: number;
     label_font_size_px?: number;
     field_radius_px?: number;
+    table_cell_padding_x_px?: number;
+    table_cell_padding_y_px?: number;
+    table_font_size_px?: number;
+    table_header_font_size_px?: number;
+    table_radius_px?: number;
 };
 
-type ThemeTokens = {
+type FormThemeTokens = {
     fieldGap: number;
     fieldPaddingX: number;
     fieldPaddingY: number;
@@ -70,7 +75,19 @@ type ThemeTokens = {
     fieldRadius: number;
 };
 
-const DEFAULT_THEME_TOKENS: ThemeTokens = {
+type TableThemeTokens = {
+    tableCellPaddingX: number;
+    tableCellPaddingY: number;
+    tableFontSize: number;
+    tableHeaderFontSize: number;
+    tableRadius: number;
+};
+
+type ThemeTokens = FormThemeTokens & TableThemeTokens & {
+    tableLinked: boolean;
+};
+
+const DEFAULT_FORM_TOKENS: FormThemeTokens = {
     fieldGap: 16,
     fieldPaddingX: 12,
     fieldPaddingY: 8,
@@ -79,7 +96,17 @@ const DEFAULT_THEME_TOKENS: ThemeTokens = {
     fieldRadius: 8,
 };
 
-const THEME_PRESETS: Record<'compact' | 'default' | 'comfortable', ThemeTokens> = {
+function tableFromForm(f: FormThemeTokens): TableThemeTokens {
+    return {
+        tableCellPaddingX: f.fieldPaddingX,
+        tableCellPaddingY: f.fieldPaddingY,
+        tableFontSize: f.fieldFontSize,
+        tableHeaderFontSize: f.labelFontSize,
+        tableRadius: f.fieldRadius,
+    };
+}
+
+const THEME_PRESETS: Record<'compact' | 'default' | 'comfortable', FormThemeTokens> = {
     compact: {
         fieldGap: 10,
         fieldPaddingX: 10,
@@ -88,7 +115,7 @@ const THEME_PRESETS: Record<'compact' | 'default' | 'comfortable', ThemeTokens> 
         labelFontSize: 11,
         fieldRadius: 6,
     },
-    default: DEFAULT_THEME_TOKENS,
+    default: DEFAULT_FORM_TOKENS,
     comfortable: {
         fieldGap: 22,
         fieldPaddingX: 16,
@@ -99,7 +126,7 @@ const THEME_PRESETS: Record<'compact' | 'default' | 'comfortable', ThemeTokens> 
     },
 };
 
-const THEME_SLIDERS: { key: keyof ThemeTokens; labelKey: string; min: number; max: number }[] = [
+const FORM_THEME_SLIDERS: { key: keyof FormThemeTokens; labelKey: string; min: number; max: number }[] = [
     { key: 'fieldGap', labelKey: 'themeFieldGap', min: 4, max: 48 },
     { key: 'fieldPaddingX', labelKey: 'themeFieldPaddingX', min: 4, max: 24 },
     { key: 'fieldPaddingY', labelKey: 'themeFieldPaddingY', min: 2, max: 18 },
@@ -108,23 +135,47 @@ const THEME_SLIDERS: { key: keyof ThemeTokens; labelKey: string; min: number; ma
     { key: 'fieldRadius', labelKey: 'themeFieldRadius', min: 0, max: 20 },
 ];
 
+const TABLE_THEME_SLIDERS: { key: keyof TableThemeTokens; labelKey: string; min: number; max: number }[] = [
+    { key: 'tableCellPaddingX', labelKey: 'themeFieldPaddingX', min: 4, max: 24 },
+    { key: 'tableCellPaddingY', labelKey: 'themeFieldPaddingY', min: 2, max: 18 },
+    { key: 'tableFontSize', labelKey: 'themeFieldFontSize', min: 11, max: 20 },
+    { key: 'tableHeaderFontSize', labelKey: 'themeTableHeaderSize', min: 10, max: 16 },
+    { key: 'tableRadius', labelKey: 'themeFieldRadius', min: 0, max: 20 },
+];
+
 function clampNum(v: unknown, min: number, max: number, fallback: number): number {
     if (typeof v !== 'number' || !Number.isFinite(v)) return fallback;
     return Math.min(max, Math.max(min, Math.round(v)));
 }
 
 function resolvePanelThemeTokens(meta?: PanelThemeMeta): ThemeTokens {
+    const form: FormThemeTokens = {
+        fieldGap: clampNum(meta?.field_gap_px, 4, 48, DEFAULT_FORM_TOKENS.fieldGap),
+        fieldPaddingX: clampNum(meta?.field_padding_x_px, 4, 24, DEFAULT_FORM_TOKENS.fieldPaddingX),
+        fieldPaddingY: clampNum(meta?.field_padding_y_px, 2, 18, DEFAULT_FORM_TOKENS.fieldPaddingY),
+        fieldFontSize: clampNum(meta?.field_font_size_px, 11, 20, DEFAULT_FORM_TOKENS.fieldFontSize),
+        labelFontSize: clampNum(meta?.label_font_size_px, 10, 16, DEFAULT_FORM_TOKENS.labelFontSize),
+        fieldRadius: clampNum(meta?.field_radius_px, 0, 20, DEFAULT_FORM_TOKENS.fieldRadius),
+    };
+    const inherited = tableFromForm(form);
+    const hasTableOverride =
+        meta?.table_cell_padding_x_px !== undefined ||
+        meta?.table_cell_padding_y_px !== undefined ||
+        meta?.table_font_size_px !== undefined ||
+        meta?.table_header_font_size_px !== undefined ||
+        meta?.table_radius_px !== undefined;
     return {
-        fieldGap: clampNum(meta?.field_gap_px, 4, 48, DEFAULT_THEME_TOKENS.fieldGap),
-        fieldPaddingX: clampNum(meta?.field_padding_x_px, 4, 24, DEFAULT_THEME_TOKENS.fieldPaddingX),
-        fieldPaddingY: clampNum(meta?.field_padding_y_px, 2, 18, DEFAULT_THEME_TOKENS.fieldPaddingY),
-        fieldFontSize: clampNum(meta?.field_font_size_px, 11, 20, DEFAULT_THEME_TOKENS.fieldFontSize),
-        labelFontSize: clampNum(meta?.label_font_size_px, 10, 16, DEFAULT_THEME_TOKENS.labelFontSize),
-        fieldRadius: clampNum(meta?.field_radius_px, 0, 20, DEFAULT_THEME_TOKENS.fieldRadius),
+        ...form,
+        tableLinked: !hasTableOverride,
+        tableCellPaddingX: clampNum(meta?.table_cell_padding_x_px, 4, 24, inherited.tableCellPaddingX),
+        tableCellPaddingY: clampNum(meta?.table_cell_padding_y_px, 2, 18, inherited.tableCellPaddingY),
+        tableFontSize: clampNum(meta?.table_font_size_px, 11, 20, inherited.tableFontSize),
+        tableHeaderFontSize: clampNum(meta?.table_header_font_size_px, 10, 16, inherited.tableHeaderFontSize),
+        tableRadius: clampNum(meta?.table_radius_px, 0, 20, inherited.tableRadius),
     };
 }
 
-function tokensEqual(a: ThemeTokens, b: ThemeTokens): boolean {
+function formTokensEqual(a: FormThemeTokens, b: FormThemeTokens): boolean {
     return (
         a.fieldGap === b.fieldGap &&
         a.fieldPaddingX === b.fieldPaddingX &&
@@ -135,6 +186,29 @@ function tokensEqual(a: ThemeTokens, b: ThemeTokens): boolean {
     );
 }
 
+function tableTokensEqual(a: TableThemeTokens, b: TableThemeTokens): boolean {
+    return (
+        a.tableCellPaddingX === b.tableCellPaddingX &&
+        a.tableCellPaddingY === b.tableCellPaddingY &&
+        a.tableFontSize === b.tableFontSize &&
+        a.tableHeaderFontSize === b.tableHeaderFontSize &&
+        a.tableRadius === b.tableRadius
+    );
+}
+
+function effectiveTableTokens(tokens: ThemeTokens): TableThemeTokens {
+    if (tokens.tableLinked) {
+        return tableFromForm(tokens);
+    }
+    return {
+        tableCellPaddingX: tokens.tableCellPaddingX,
+        tableCellPaddingY: tokens.tableCellPaddingY,
+        tableFontSize: tokens.tableFontSize,
+        tableHeaderFontSize: tokens.tableHeaderFontSize,
+        tableRadius: tokens.tableRadius,
+    };
+}
+
 function applyThemeTokensToRoot(tokens: ThemeTokens): void {
     const root = document.documentElement.style;
     root.setProperty('--asaka-field-gap', `${tokens.fieldGap}px`);
@@ -143,6 +217,12 @@ function applyThemeTokensToRoot(tokens: ThemeTokens): void {
     root.setProperty('--asaka-field-font-size', `${tokens.fieldFontSize}px`);
     root.setProperty('--asaka-label-font-size', `${tokens.labelFontSize}px`);
     root.setProperty('--asaka-field-radius', `${tokens.fieldRadius}px`);
+    const tbl = effectiveTableTokens(tokens);
+    root.setProperty('--asaka-table-px', `${tbl.tableCellPaddingX}px`);
+    root.setProperty('--asaka-table-py', `${tbl.tableCellPaddingY}px`);
+    root.setProperty('--asaka-table-font-size', `${tbl.tableFontSize}px`);
+    root.setProperty('--asaka-table-header-font-size', `${tbl.tableHeaderFontSize}px`);
+    root.setProperty('--asaka-table-radius', `${tbl.tableRadius}px`);
 }
 
 export type PanelMeta = {
@@ -292,6 +372,7 @@ export default function AdminLayout({
     const [primaryColor, setPrimaryColor] = useState<string>(panel.primary_color || 'cyan');
     const [topNav, setTopNav] = useState<boolean>(Boolean(panel.top_navigation));
     const [themeTokens, setThemeTokens] = useState<ThemeTokens>(() => resolvePanelThemeTokens(panel.theme));
+    const [themeTab, setThemeTab] = useState<'form' | 'table'>('form');
     const [snippetCopied, setSnippetCopied] = useState(false);
     const [themeMenuOpen, setThemeMenuOpen] = useState(false);
     const themeMenuRef = useRef<HTMLDivElement>(null);
@@ -349,13 +430,50 @@ export default function AdminLayout({
         if (storedTokens) {
             try {
                 const parsed = JSON.parse(storedTokens) as Partial<ThemeTokens>;
-                resolvedTokens = {
+                const form: FormThemeTokens = {
                     fieldGap: clampNum(parsed.fieldGap, 4, 48, baseTokens.fieldGap),
                     fieldPaddingX: clampNum(parsed.fieldPaddingX, 4, 24, baseTokens.fieldPaddingX),
                     fieldPaddingY: clampNum(parsed.fieldPaddingY, 2, 18, baseTokens.fieldPaddingY),
                     fieldFontSize: clampNum(parsed.fieldFontSize, 11, 20, baseTokens.fieldFontSize),
                     labelFontSize: clampNum(parsed.labelFontSize, 10, 16, baseTokens.labelFontSize),
                     fieldRadius: clampNum(parsed.fieldRadius, 0, 20, baseTokens.fieldRadius),
+                };
+                const inherited = tableFromForm(form);
+                const linked =
+                    typeof parsed.tableLinked === 'boolean' ? parsed.tableLinked : baseTokens.tableLinked;
+                resolvedTokens = {
+                    ...form,
+                    tableLinked: linked,
+                    tableCellPaddingX: clampNum(
+                        parsed.tableCellPaddingX,
+                        4,
+                        24,
+                        linked ? inherited.tableCellPaddingX : baseTokens.tableCellPaddingX,
+                    ),
+                    tableCellPaddingY: clampNum(
+                        parsed.tableCellPaddingY,
+                        2,
+                        18,
+                        linked ? inherited.tableCellPaddingY : baseTokens.tableCellPaddingY,
+                    ),
+                    tableFontSize: clampNum(
+                        parsed.tableFontSize,
+                        11,
+                        20,
+                        linked ? inherited.tableFontSize : baseTokens.tableFontSize,
+                    ),
+                    tableHeaderFontSize: clampNum(
+                        parsed.tableHeaderFontSize,
+                        10,
+                        16,
+                        linked ? inherited.tableHeaderFontSize : baseTokens.tableHeaderFontSize,
+                    ),
+                    tableRadius: clampNum(
+                        parsed.tableRadius,
+                        0,
+                        20,
+                        linked ? inherited.tableRadius : baseTokens.tableRadius,
+                    ),
                 };
             } catch {
                 // Ignore malformed saved tokens
@@ -460,9 +578,49 @@ export default function AdminLayout({
         window.localStorage.setItem('asaka_top_nav', enabled ? 'true' : 'false');
     };
 
-    const updateThemeToken = (key: keyof ThemeTokens, value: number) => {
+    const updateFormToken = (key: keyof FormThemeTokens, value: number) => {
         setThemeTokens((prev) => {
-            const next = { ...prev, [key]: value };
+            const nextForm: FormThemeTokens = {
+                fieldGap: prev.fieldGap,
+                fieldPaddingX: prev.fieldPaddingX,
+                fieldPaddingY: prev.fieldPaddingY,
+                fieldFontSize: prev.fieldFontSize,
+                labelFontSize: prev.labelFontSize,
+                fieldRadius: prev.fieldRadius,
+                [key]: value,
+            };
+            const next: ThemeTokens = prev.tableLinked
+                ? { ...prev, ...nextForm, ...tableFromForm(nextForm) }
+                : { ...prev, ...nextForm };
+            applyThemeTokensToRoot(next);
+            window.localStorage.setItem('asaka_theme_tokens', JSON.stringify(next));
+            return next;
+        });
+    };
+
+    const updateTableToken = (key: keyof TableThemeTokens, value: number) => {
+        setThemeTokens((prev) => {
+            const baseTable = prev.tableLinked ? tableFromForm(prev) : effectiveTableTokens(prev);
+            const next: ThemeTokens = {
+                ...prev,
+                ...baseTable,
+                [key]: value,
+                tableLinked: false,
+            };
+            applyThemeTokensToRoot(next);
+            window.localStorage.setItem('asaka_theme_tokens', JSON.stringify(next));
+            return next;
+        });
+    };
+
+    const setTableLinked = (linked: boolean) => {
+        setThemeTokens((prev) => {
+            const synced = tableFromForm(prev);
+            const next: ThemeTokens = {
+                ...prev,
+                ...synced,
+                tableLinked: linked,
+            };
             applyThemeTokensToRoot(next);
             window.localStorage.setItem('asaka_theme_tokens', JSON.stringify(next));
             return next;
@@ -470,10 +628,20 @@ export default function AdminLayout({
     };
 
     const applyThemePreset = (preset: 'compact' | 'default' | 'comfortable') => {
-        const next = THEME_PRESETS[preset];
-        setThemeTokens(next);
-        applyThemeTokensToRoot(next);
-        window.localStorage.setItem('asaka_theme_tokens', JSON.stringify(next));
+        const p = THEME_PRESETS[preset];
+        setThemeTokens((prev) => {
+            let next: ThemeTokens;
+            if (prev.tableLinked) {
+                next = { ...p, ...tableFromForm(p), tableLinked: true };
+            } else if (themeTab === 'table') {
+                next = { ...prev, ...tableFromForm(p), tableLinked: false };
+            } else {
+                next = { ...prev, ...p, tableLinked: false };
+            }
+            applyThemeTokensToRoot(next);
+            window.localStorage.setItem('asaka_theme_tokens', JSON.stringify(next));
+            return next;
+        });
     };
 
     const resetThemePrefs = () => {
@@ -495,25 +663,43 @@ export default function AdminLayout({
         let s = `panel.WithPrimaryColor("${primaryColor}")`;
         if (topNav) s += '.WithTopNavigation(true)';
         if (dir === 'rtl') s += '.WithRTL(true)';
-        if (tokensEqual(themeTokens, THEME_PRESETS.compact)) {
+        const effTable = effectiveTableTokens(themeTokens);
+        const inheritedTable = tableFromForm(themeTokens);
+        const tableDiffers = !themeTokens.tableLinked && !tableTokensEqual(effTable, inheritedTable);
+        if (!tableDiffers && formTokensEqual(themeTokens, THEME_PRESETS.compact)) {
             s += '.WithTheme(asaka.ThemeCompact())';
-        } else if (tokensEqual(themeTokens, THEME_PRESETS.comfortable)) {
+        } else if (!tableDiffers && formTokensEqual(themeTokens, THEME_PRESETS.comfortable)) {
             s += '.WithTheme(asaka.ThemeComfortable())';
-        } else if (!tokensEqual(themeTokens, DEFAULT_THEME_TOKENS)) {
+        } else if (tableDiffers || !formTokensEqual(themeTokens, DEFAULT_FORM_TOKENS)) {
             const fields: string[] = [];
-            if (themeTokens.fieldGap !== DEFAULT_THEME_TOKENS.fieldGap) fields.push(`FieldGapPx: ${themeTokens.fieldGap}`);
-            if (themeTokens.fieldPaddingX !== DEFAULT_THEME_TOKENS.fieldPaddingX)
+            if (themeTokens.fieldGap !== DEFAULT_FORM_TOKENS.fieldGap) fields.push(`FieldGapPx: ${themeTokens.fieldGap}`);
+            if (themeTokens.fieldPaddingX !== DEFAULT_FORM_TOKENS.fieldPaddingX)
                 fields.push(`FieldPaddingXPx: ${themeTokens.fieldPaddingX}`);
-            if (themeTokens.fieldPaddingY !== DEFAULT_THEME_TOKENS.fieldPaddingY)
+            if (themeTokens.fieldPaddingY !== DEFAULT_FORM_TOKENS.fieldPaddingY)
                 fields.push(`FieldPaddingYPx: ${themeTokens.fieldPaddingY}`);
-            if (themeTokens.fieldFontSize !== DEFAULT_THEME_TOKENS.fieldFontSize)
+            if (themeTokens.fieldFontSize !== DEFAULT_FORM_TOKENS.fieldFontSize)
                 fields.push(`FieldFontSizePx: ${themeTokens.fieldFontSize}`);
-            if (themeTokens.labelFontSize !== DEFAULT_THEME_TOKENS.labelFontSize)
+            if (themeTokens.labelFontSize !== DEFAULT_FORM_TOKENS.labelFontSize)
                 fields.push(`LabelFontSizePx: ${themeTokens.labelFontSize}`);
             if (themeTokens.fieldRadius === 0) {
                 fields.push('FieldRadiusNone: true');
-            } else if (themeTokens.fieldRadius !== DEFAULT_THEME_TOKENS.fieldRadius) {
+            } else if (themeTokens.fieldRadius !== DEFAULT_FORM_TOKENS.fieldRadius) {
                 fields.push(`FieldRadiusPx: ${themeTokens.fieldRadius}`);
+            }
+            if (tableDiffers) {
+                if (effTable.tableCellPaddingX !== inheritedTable.tableCellPaddingX)
+                    fields.push(`TableCellPaddingXPx: ${effTable.tableCellPaddingX}`);
+                if (effTable.tableCellPaddingY !== inheritedTable.tableCellPaddingY)
+                    fields.push(`TableCellPaddingYPx: ${effTable.tableCellPaddingY}`);
+                if (effTable.tableFontSize !== inheritedTable.tableFontSize)
+                    fields.push(`TableFontSizePx: ${effTable.tableFontSize}`);
+                if (effTable.tableHeaderFontSize !== inheritedTable.tableHeaderFontSize)
+                    fields.push(`TableHeaderFontSizePx: ${effTable.tableHeaderFontSize}`);
+                if (effTable.tableRadius === 0 && inheritedTable.tableRadius !== 0) {
+                    fields.push('TableRadiusNone: true');
+                } else if (effTable.tableRadius !== inheritedTable.tableRadius) {
+                    fields.push(`TableRadiusPx: ${effTable.tableRadius}`);
+                }
             }
             if (fields.length > 0) {
                 s += `.WithTheme(asaka.ThemeConfig{${fields.join(', ')}})`;
@@ -1044,14 +1230,62 @@ export default function AdminLayout({
                                             </div>
 
                                             <div className="border-t border-slate-200 pt-3 dark:border-slate-800">
-                                                <div className="mb-1.5 flex items-center justify-between">
+                                                <div className="mb-2 flex items-center justify-between gap-2">
                                                     <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                                                        {t('formFieldsTheme')}
+                                                        {t('themeDensitySection')}
                                                     </span>
+                                                    <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-0.5 dark:border-slate-700 dark:bg-slate-800/80">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setThemeTab('form')}
+                                                            className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition ${
+                                                                themeTab === 'form'
+                                                                    ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                                                                    : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+                                                            }`}
+                                                        >
+                                                            {t('themeTabForm')}
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setThemeTab('table')}
+                                                            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold transition ${
+                                                                themeTab === 'table'
+                                                                    ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white'
+                                                                    : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+                                                            }`}
+                                                        >
+                                                            {t('themeTabTable')}
+                                                            {!themeTokens.tableLinked && (
+                                                                <span className="h-1.5 w-1.5 rounded-full bg-cyan-500" />
+                                                            )}
+                                                        </button>
+                                                    </div>
                                                 </div>
+
+                                                {themeTab === 'table' && (
+                                                    <label className="mb-2.5 flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800/60">
+                                                        <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                                                            {t('themeTableSyncWithForm')}
+                                                        </span>
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={themeTokens.tableLinked}
+                                                            onChange={(e) => setTableLinked(e.target.checked)}
+                                                            className="h-3.5 w-3.5 cursor-pointer rounded border-slate-300 text-cyan-600 accent-cyan-600 focus:ring-cyan-500 dark:border-slate-600"
+                                                        />
+                                                    </label>
+                                                )}
+
                                                 <div className="mb-2.5 grid grid-cols-3 gap-1">
                                                     {(['compact', 'default', 'comfortable'] as const).map((preset) => {
-                                                        const active = tokensEqual(themeTokens, THEME_PRESETS[preset]);
+                                                        const active =
+                                                            themeTab === 'table' && !themeTokens.tableLinked
+                                                                ? tableTokensEqual(
+                                                                      effectiveTableTokens(themeTokens),
+                                                                      tableFromForm(THEME_PRESETS[preset]),
+                                                                  )
+                                                                : formTokensEqual(themeTokens, THEME_PRESETS[preset]);
                                                         const labelKey =
                                                             preset === 'compact'
                                                                 ? 'themePresetCompact'
@@ -1074,29 +1308,59 @@ export default function AdminLayout({
                                                         );
                                                     })}
                                                 </div>
-                                                <div className="space-y-2">
-                                                    {THEME_SLIDERS.map((s) => (
-                                                        <label key={s.key} className="block">
-                                                            <div className="mb-0.5 flex items-center justify-between text-[11px]">
-                                                                <span className="font-medium text-slate-600 dark:text-slate-300">
-                                                                    {t(s.labelKey)}
-                                                                </span>
-                                                                <span className="font-mono text-[10px] font-semibold text-slate-500 tabular-nums dark:text-slate-400">
-                                                                    {themeTokens[s.key]}px
-                                                                </span>
-                                                            </div>
-                                                            <input
-                                                                type="range"
-                                                                min={s.min}
-                                                                max={s.max}
-                                                                step={1}
-                                                                value={themeTokens[s.key]}
-                                                                onChange={(e) => updateThemeToken(s.key, Number(e.target.value))}
-                                                                className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-cyan-600 dark:bg-slate-700"
-                                                            />
-                                                        </label>
-                                                    ))}
-                                                </div>
+
+                                                {themeTab === 'form' ? (
+                                                    <div className="space-y-2">
+                                                        {FORM_THEME_SLIDERS.map((s) => (
+                                                            <label key={s.key} className="block">
+                                                                <div className="mb-0.5 flex items-center justify-between text-[11px]">
+                                                                    <span className="font-medium text-slate-600 dark:text-slate-300">
+                                                                        {t(s.labelKey)}
+                                                                    </span>
+                                                                    <span className="font-mono text-[10px] font-semibold text-slate-500 tabular-nums dark:text-slate-400">
+                                                                        {themeTokens[s.key]}px
+                                                                    </span>
+                                                                </div>
+                                                                <input
+                                                                    type="range"
+                                                                    min={s.min}
+                                                                    max={s.max}
+                                                                    step={1}
+                                                                    value={themeTokens[s.key]}
+                                                                    onChange={(e) => updateFormToken(s.key, Number(e.target.value))}
+                                                                    className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-cyan-600 dark:bg-slate-700"
+                                                                />
+                                                            </label>
+                                                        ))}
+                                                    </div>
+                                                ) : (
+                                                    <div className="space-y-2">
+                                                        {(() => {
+                                                            const tbl = effectiveTableTokens(themeTokens);
+                                                            return TABLE_THEME_SLIDERS.map((s) => (
+                                                                <label key={s.key} className="block">
+                                                                    <div className="mb-0.5 flex items-center justify-between text-[11px]">
+                                                                        <span className="font-medium text-slate-600 dark:text-slate-300">
+                                                                            {t(s.labelKey)}
+                                                                        </span>
+                                                                        <span className="font-mono text-[10px] font-semibold text-slate-500 tabular-nums dark:text-slate-400">
+                                                                            {tbl[s.key]}px
+                                                                        </span>
+                                                                    </div>
+                                                                    <input
+                                                                        type="range"
+                                                                        min={s.min}
+                                                                        max={s.max}
+                                                                        step={1}
+                                                                        value={tbl[s.key]}
+                                                                        onChange={(e) => updateTableToken(s.key, Number(e.target.value))}
+                                                                        className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-cyan-600 dark:bg-slate-700"
+                                                                    />
+                                                                </label>
+                                                            ));
+                                                        })()}
+                                                    </div>
+                                                )}
                                             </div>
 
                                             <div className="relative rounded-lg bg-slate-950 px-2.5 py-2 pe-8 font-mono text-[10px] leading-relaxed break-all text-emerald-300">

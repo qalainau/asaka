@@ -1,8 +1,9 @@
 package asaka
 
-// ThemeConfig configures form-field spacing, padding, typography, and border
-// radius tokens emitted to the admin layout as CSS custom properties.
-// Zero values fall back to the panel defaults (use FieldRadiusNone for 0px radius).
+// ThemeConfig configures form-field and table spacing, padding, typography, and
+// border radius tokens emitted to the admin layout as CSS custom properties.
+// Zero values fall back to the panel defaults (use FieldRadiusNone / TableRadiusNone
+// for 0px radius). Omitted table fields inherit the corresponding form field tokens.
 type ThemeConfig struct {
 	FieldGapPx      int  `json:"field_gap_px,omitempty"`
 	FieldPaddingXPx int  `json:"field_padding_x_px,omitempty"`
@@ -11,6 +12,13 @@ type ThemeConfig struct {
 	LabelFontSizePx int  `json:"label_font_size_px,omitempty"`
 	FieldRadiusPx   int  `json:"field_radius_px,omitempty"`
 	FieldRadiusNone bool `json:"field_radius_none,omitempty"`
+
+	TableCellPaddingXPx   int  `json:"table_cell_padding_x_px,omitempty"`
+	TableCellPaddingYPx   int  `json:"table_cell_padding_y_px,omitempty"`
+	TableFontSizePx       int  `json:"table_font_size_px,omitempty"`
+	TableHeaderFontSizePx int  `json:"table_header_font_size_px,omitempty"`
+	TableRadiusPx         int  `json:"table_radius_px,omitempty"`
+	TableRadiusNone       bool `json:"table_radius_none,omitempty"`
 }
 
 // ThemeCompact returns a denser form-field theme preset.
@@ -80,6 +88,23 @@ func (c ThemeConfig) metaMap() map[string]any {
 		out["field_radius_px"] = 0
 	} else if c.FieldRadiusPx > 0 {
 		out["field_radius_px"] = clampThemeInt(c.FieldRadiusPx, 0, 20)
+	}
+	if c.TableCellPaddingXPx > 0 {
+		out["table_cell_padding_x_px"] = clampThemeInt(c.TableCellPaddingXPx, 4, 24)
+	}
+	if c.TableCellPaddingYPx > 0 {
+		out["table_cell_padding_y_px"] = clampThemeInt(c.TableCellPaddingYPx, 2, 18)
+	}
+	if c.TableFontSizePx > 0 {
+		out["table_font_size_px"] = clampThemeInt(c.TableFontSizePx, 11, 20)
+	}
+	if c.TableHeaderFontSizePx > 0 {
+		out["table_header_font_size_px"] = clampThemeInt(c.TableHeaderFontSizePx, 10, 16)
+	}
+	if c.TableRadiusNone {
+		out["table_radius_px"] = 0
+	} else if c.TableRadiusPx > 0 {
+		out["table_radius_px"] = clampThemeInt(c.TableRadiusPx, 0, 20)
 	}
 	return out
 }

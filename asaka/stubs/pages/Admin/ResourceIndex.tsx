@@ -2009,7 +2009,7 @@ export default function ResourceIndex({
                         )}
 
                         {/* Table Card */}
-                        <div className="rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                        <div className="rounded-[var(--asaka-table-radius,8px)] border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
                             {/* Toolbar */}
                             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
                                 <div className="flex flex-wrap items-center gap-2.5">
@@ -2418,9 +2418,9 @@ export default function ResourceIndex({
                                 )
                             ) : (
                             <div className="overflow-x-auto">
-                                <table className="w-full border-collapse text-start text-sm [&_th]:px-2 min-[1400px]:[&_th]:px-3">
+                                <table className="w-full border-collapse text-start text-[length:var(--asaka-table-font-size,14px)] [&_th]:px-[var(--asaka-table-px,12px)] [&_th]:py-[var(--asaka-table-py,8px)]">
                                     <thead>
-                                        <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase dark:border-slate-800 dark:bg-slate-800/50">
+                                        <tr className="border-b border-slate-200 bg-slate-50/80 text-[length:var(--asaka-table-header-font-size,12px)] font-semibold text-slate-500 dark:text-slate-400 uppercase dark:border-slate-800 dark:bg-slate-800/50">
                                             {canReorder && <th className="w-8 px-2 py-3" />}
                                             {hasCheckboxes && (
                                                 <th className="w-10 px-4 py-3">
@@ -2473,12 +2473,12 @@ export default function ResourceIndex({
                                             )}
                                         </tr>
                                     </thead>
-                                    <tbody className="[&_td]:px-2 min-[1400px]:[&_td]:px-3 [&_td]:py-2 [&_td]:whitespace-nowrap divide-y divide-slate-100 dark:divide-slate-800">
+                                    <tbody className="[&_td]:px-[var(--asaka-table-px,12px)] [&_td]:py-[var(--asaka-table-py,8px)] [&_td]:whitespace-nowrap divide-y divide-slate-100 dark:divide-slate-800">
                                         {rows.length === 0 ? (
                                             <tr>
                                                 <td
                                                     colSpan={totalColSpan}
-                                                    className="px-4 py-12 text-center text-slate-500 dark:text-slate-400"
+                                                    className="px-4 !py-12 text-center text-slate-500 dark:text-slate-400"
                                                 >
                                                     {t('noMatchingRecords')}
                                                 </td>
@@ -2974,7 +2974,7 @@ export default function ResourceIndex({
                                     </tbody>
                                     {hasSummaries && (
                                         <tfoot>
-                                            <tr className="border-t-2 border-slate-200 bg-slate-50/90 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200">
+                                            <tr className="border-t-2 border-slate-200 bg-slate-50/90 text-xs font-bold text-slate-700 [&_td]:px-[var(--asaka-table-px,12px)] [&_td]:py-[var(--asaka-table-py,8px)] dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200">
                                                 {canReorder && <td className="px-2 py-3" />}
                                                 {hasCheckboxes && <td className="px-4 py-3" />}
                                                 {visibleColumns.map((col, idx) => {

@@ -227,9 +227,9 @@ export default function SystemPage({
                 )}
 
                 {(system.kind === 'list' || system.rows.length > 0) && (
-                    <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-                        <table className="min-w-full text-sm">
-                            <thead className="bg-slate-50 text-start text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+                    <div className="overflow-x-auto rounded-[var(--asaka-table-radius,8px)] border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+                        <table className="min-w-full text-[length:var(--asaka-table-font-size,14px)] [&_th]:px-[var(--asaka-table-px,12px)] [&_th]:py-[var(--asaka-table-py,8px)] [&_td]:px-[var(--asaka-table-px,12px)] [&_td]:py-[var(--asaka-table-py,8px)]">
+                            <thead className="bg-slate-50 text-start text-[length:var(--asaka-table-header-font-size,12px)] uppercase tracking-wider text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
                                 <tr>
                                     {system.columns.map((c) => (
                                         <th key={c.key} className="px-4 py-2.5 text-start font-semibold">
@@ -242,7 +242,7 @@ export default function SystemPage({
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                                 {system.rows.length === 0 && (
                                     <tr>
-                                        <td colSpan={system.columns.length + 1} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
+                                        <td colSpan={system.columns.length + 1} className="px-4 !py-8 text-center text-slate-500 dark:text-slate-400">
                                             {t('sysEmpty')}
                                         </td>
                                     </tr>
