@@ -922,6 +922,7 @@ function SearchableSelect({
                                         <button
                                             type="button"
                                             data-asaka-option={opt.value}
+                                            data-asaka-search-option={opt.value}
                                             role="option"
                                             aria-selected={isSelected}
                                             onClick={() => {
@@ -1095,6 +1096,7 @@ function MultiSelectField({
                                         <button
                                             type="button"
                                             data-asaka-option={opt.value}
+                                            data-asaka-search-option={opt.value}
                                             onClick={() => toggleOption(opt.value)}
                                             className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-start text-xs transition ${
                                                 isSel
@@ -2998,7 +3000,7 @@ function FieldNodeView({
     }
 
     const baseSelectOptions =
-        field.type === 'belongs_to' ? (relationOptions[field.name] ?? []) : (field.options ?? []);
+        relationOptions[field.name] ?? field.options ?? [];
     const selectOptions =
         extraOptions.length > 0
             ? [
@@ -3170,7 +3172,7 @@ function FieldNodeView({
                         tLabel={tLabel}
                     />
                 ) : (
-                    <div className="rounded-lg border border-dashed border-amber-300 bg-amber-50/70 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                    <div data-asaka-custom-missing className="rounded-lg border border-dashed border-amber-300 bg-amber-50/70 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
                         {t('customFieldMissing', { name: field.custom_component || '(unset)' })}
                     </div>
                 )

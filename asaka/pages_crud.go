@@ -237,6 +237,7 @@ func (p *Panel) handleCreatePage(r *web.Request, res *Resource) *web.Response {
 
 	conn := db.From(r)
 	relationOptions := p.loadRelationOptions(r, conn, res)
+	resolveInitialOptions(r, res, initial, relationOptions)
 
 	props := p.sharedPageProps(r)
 	props["resource"] = res.toSchemaFor(r)
@@ -337,6 +338,7 @@ func (p *Panel) handleEditPage(r *web.Request, res *Resource) *web.Response {
 
 	conn := db.From(r)
 	relationOptions := p.loadRelationOptions(r, conn, res)
+	resolveInitialOptions(r, res, record, relationOptions)
 
 	props := p.sharedPageProps(r)
 	props["resource"] = res.toSchemaFor(r)
@@ -376,4 +378,24 @@ func extractFieldsIn(t translator, fields []Field, payload map[string]any) (map[
 		cleaned[f.Name] = val
 	}
 	return cleaned, errs
+}
+
+func resolveInitialOptions(r *web.Request, res *Resource, initial map[string]any, options map[string][]Option) {
+	state := map[string]any{}
+	for _, f := range res.EffectiveFields() {
+		if f.Default != nil {
+			state[f.Name] = f.Default
+		}
+	}
+	for name, value := range initial {
+		state[name] = value
+	}
+	for _, f := range res.EffectiveFields() {
+		if f.OptionsResolver == nil {
+			continue
+		}
+		if resolved, err := f.OptionsResolver(r, state); err == nil {
+			options[f.Name] = resolved
+		}
+	}
 }

@@ -2,6 +2,24 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.51.0] - 2026-12-13
+
+### Fixed
+- **Closed a server validation hole in repeater rows and builder blocks: a hand-made request could previously save any relation ID or any panel-uploaded file in child fields.** Child `belongs_to` fields now refuse unknown or out-of-scope IDs, and child `file_upload` fields enforce `Accept` and `MaxSizeKB` for panel upload URLs. Errors are keyed on the parent field with the row number, builder block label where applicable, and child label.
+- Resource create and edit pages now resolve `OptionsResolver` options on page load: field defaults are overlaid with replica values on create or the record after `BeforeFill` on edit. Successful results are sent in `relation_options`, which the schema renderer uses before field-defined options; resolver errors leave the existing options unchanged. Previously, resolver-only lists could stay empty until a live field changed.
+
+### Added
+- Resource create/edit contract checks for async `belongs_to` search (`search_endpoint`, `search_sample`) and initial `OptionsResolver` options (`options_from: "resolver"`), plus live `AfterStateUpdated` checks through `live_endpoint`. Live updates must name fields in the form; manifest generation never calls the hook.
+- Browser scenarios `<form>-<field>-search`, `<form>-<field>-live`, and `<form>-<field>-renders` for async search, live completion without errors, and custom rendering without the missing-component fallback. Resolver choose scenarios wait for the option/control. Added `data-asaka-search-option`, `data-asaka-custom-missing`, `data-asaka-live`, and `data-asaka-live-error`; no new step actions.
+- Nested upload metadata (`children`, `block_type`, `row_sample`, upload constraints and samples) and `ContractWrites()` child outside-`Accept` rejection and valid-row probes.
+- Demo (`demo.asakago.com`): Form Showcase examples for title-to-slug updates, async customer search, country-to-city options, and checklist evidence uploads; Actions page examples for Freeze / Unfreeze Deploys (`WithVisible`) and Deploy Now (`WithDisabled`).
+
+### Changed
+- Manifest version is now `"3"`; the checker accepts `"1"`, `"2"`, and `"3"`.
+- Replaced blanket gaps `belongs_to_async_search`, `options_resolver`, `after_state_updated`, and `custom` with `belongs_to_async_search_no_endpoint`, `options_resolver_empty_at_start`, `options_resolver_no_live_endpoint`, `after_state_updated_no_sample`, `after_state_updated_no_live_endpoint`, `custom_value_unknown`, and `nested_file_upload_browser`.
+- Custom values and interaction remain unchecked. Page/action forms have no live/search endpoint; nested child uploads have no browser scenario or oversize probe. Saving does not reject a value just because its resolver does not offer it.
+- Rebuilt embedded UI bundle (`asaka/ui/dist`) and updated the MCP server version to `0.51.0`.
+
 ## [v0.50.0] - 2026-12-13
 
 ### Breaking

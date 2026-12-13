@@ -37,7 +37,9 @@ Call `panel.WithCollaboration(asaka.CollaborationConfig{Presence: true, Comments
 
 ## Upload field validation (v0.45)
 
-Starting in v0.45.0, `file_upload` fields enforce `Accept` and `MaxSizeKB` at form save for panel upload URLs (`/uploads/asaka/<basename>`) only, closing the gap where a hand-made request could upload a panel-permitted file and persist its URL despite field-specific type or size restrictions. Non-panel URLs remain unchanged, and the upload endpoint keeps its existing panel-wide extension/content checks and 20 MB cap on the client-supplied size limit. `Accept` matches comma-separated extensions, exact MIME types, MIME wildcards, and `*/*` using the extension table without reading files, while `MaxSizeKB` reads storage `Size` metadata or local `stat` (allowing missing or unreadable files while surfacing bad disk configuration errors). Validation runs across resource create/update (including model-backed writes), inline edits, action forms, page submits and page actions, related record create/update, pivot attach, and create-option forms; nested repeater and builder child uploads remain unchecked, matching `belongs_to` validation coverage.
+Starting in v0.45.0, `file_upload` fields enforce `Accept` and `MaxSizeKB` at form save for panel upload URLs (`/uploads/asaka/<basename>`) only, closing the gap where a hand-made request could upload a panel-permitted file and persist its URL despite field-specific type or size restrictions. Non-panel URLs remain unchanged, and the upload endpoint keeps its existing panel-wide extension/content checks and 20 MB cap on the client-supplied size limit. `Accept` matches comma-separated extensions, exact MIME types, MIME wildcards, and `*/*` using the extension table without reading files, while `MaxSizeKB` reads storage `Size` metadata or local `stat` (allowing missing or unreadable files while surfacing bad disk configuration errors). Validation runs across resource create/update (including model-backed writes), inline edits, action forms, page submits and page actions, related record create/update, pivot attach, and create-option forms; nested repeater and builder child validation was added in v0.51.0.
+
+Starting in v0.51.0, `belongs_to` and `file_upload` child fields inside repeater rows and builder blocks are validated at save too. Unknown or out-of-scope relation IDs are refused, and panel upload URLs must satisfy the child field's `Accept` and `MaxSizeKB`. Previously, a hand-made request could save any relation ID or any panel-uploaded file in those children. Errors are keyed on the parent field and include the row number, builder block label where applicable, and child label.
 
 ## Keyboard and focus
 
@@ -1134,7 +1136,7 @@ panel.WithContract(asaka.ContractConfig{
 })
 ```
 
-`GET {prefix}/_contract/manifest.json` uses the panel guard. With `APP_ENV=production`, it is off unless `AllowInProduction` is set. The JSON version is `"2"`; the checker accepts `"1"` and `"2"`; routes include `field_validation` with `cases`, `form`, `asaka_form` and a `hash` of the schema. Create, edit and custom-page contracts describe declarative fields, constraints, `VisibleWhen`/`RequiredWhen`/`DisabledWhen`, tab and wizard reveal steps, wizard order, and action cancel/confirm states. Closures and the data behind option resolvers are not exported.
+`GET {prefix}/_contract/manifest.json` uses the panel guard. With `APP_ENV=production`, it is off unless `AllowInProduction` is set. The JSON version is `"3"`; the checker accepts `"1"`, `"2"` and `"3"`; routes include `field_validation` with `cases`, `form`, `asaka_form` and a `hash` of the schema. Create, edit and custom-page contracts describe declarative fields, constraints, `VisibleWhen`/`RequiredWhen`/`DisabledWhen`, tab and wizard reveal steps, wizard order, and action cancel/confirm states. Closures are not exported; resolver option values for the initial form state are exported.
 
 Use the one-line helper in a Laravel for Go feature test (`client := tests.New(t)`), or `asakatest.New` for a standalone panel:
 
@@ -1183,6 +1185,28 @@ What `CheckContract` checks, for the role it runs as:
 With no write options the check saves nothing. Edit, view, row and bulk action, and history checks need a record the role can read, so seed one in the test. When a probe cannot be kept invalid (no other required field to leave empty), or an action has no sample record, it is logged as a coverage gap and not sent. The manifest includes field samples and initial state, handler action names, scopes, endpoints and whether they are offered, and the saved views endpoint for resources the identity may view. Not covered: custom business rules or external side effects being correct, skipped actions, and, in the browser scenarios, the fields listed under `asaka_form.unsupported`.
 
 
+### Reactive fields and nested uploads (v0.51)
+
+Manifest version `3` adds form `live_endpoint` and the field metadata below. These scenarios use existing step actions; no new step action is required.
+
+- **Async relation search:** On resource create/edit forms, `belongs_to` async search publishes `search_endpoint` and `search_sample` (`query`, `value`, `label`). The Go checker requests that query and requires the sample ID in the returned options. `ContractWrites()` includes the sampled relation in valid creates and the nonexistent-ID probe. `<form>-<field>-search` opens the control, searches, waits for the sample, selects it, and checks the value.
+- **Resolver options:** Fields publish `options_from: "resolver"` and option values resolved for the form's initial state. The Go checker posts that state to `live_endpoint` and compares the returned option values and order. The ordinary choose scenario waits for the option/control before choosing. Resource create and edit pages now resolve `OptionsResolver` options on page load: field defaults are overlaid with replica values on create or the record after `BeforeFill` on edit. Successful results are sent in `relation_options`, which the schema renderer uses before field-defined options; resolver errors leave the existing options unchanged. Previously, resolver-only lists could stay empty until a live field changed.
+- **Live hooks:** Fields with `AfterStateUpdated` publish `live_update`. The checker posts the field sample to `live_endpoint` and requires an `updates` object whose keys all name fields in the form. `<form>-<field>-live` waits for `data-asaka-live` to reach at least 1 and checks that `data-asaka-live-error` is absent. Building the manifest never calls `AfterStateUpdated`; running the checker does call it through the live endpoint.
+- **Custom rendering:** `<form>-<field>-renders` checks that the custom field wrapper is visible, has nonempty text, and no `data-asaka-custom-missing` fallback exists. Custom field values and interaction remain unchecked (`custom_value_unknown`).
+- **Nested uploads:** Repeater/builder fields publish `children` for child uploads, including `block_type` for builder children, `row_sample`, `accept`, `max_size_kb`, `upload_endpoint`, `upload_file`, and `upload_reject_file`. After a successful sample create, `ContractWrites()` probes an outside-`Accept` child upload (must return 422) and a valid row. Nested child uploads have no browser scenario and no oversize probe.
+
+| Gap | Meaning |
+| --- | --- |
+| `belongs_to_async_search_no_endpoint` | Async search has no endpoint on a page or action form. |
+| `options_resolver_empty_at_start` | The initial resolver result is empty or the resolver returned an error. |
+| `options_resolver_no_live_endpoint` | A page or action form has no live endpoint for resolver checks. |
+| `after_state_updated_no_sample` | No sample is available to exercise the hook. |
+| `after_state_updated_no_live_endpoint` | A page or action form has no live endpoint for the hook. |
+| `custom_value_unknown` | Rendering is checked, but custom values and interaction are not. |
+| `nested_file_upload_browser` | Child upload save probes exist, but no browser scenario exists. |
+
+These replace the blanket gaps `belongs_to_async_search`, `options_resolver`, `after_state_updated`, and `custom`. Page and action forms publish no live/search endpoint and log the corresponding gaps. Saving a form does not refuse a value merely because its resolver does not offer it.
+
 ### Header actions (v0.44)
 
 Resource header actions evaluate `Visible` and `Disabled` callbacks with a `nil` record.
@@ -1196,8 +1220,8 @@ Resource header actions evaluate `Visible` and `Disabled` callbacks with a `nil`
 
 - `belongs_to` fields sample one record ID permitted by the active tenant and scope.
 - `ContractWrites` submits nonexistent ID `2147483000` and expects HTTP `422`.
-- Browser scenarios select from preloaded non-async relation options.
-- Recorded gaps: `belongs_to_no_record` (no accessible record available to sample) and `belongs_to_async_search` (async search relations are not selected).
+- Browser scenarios select from preloaded relation options or exercise async search on resource create/edit forms.
+- Recorded relation gaps: `belongs_to_no_record` (no accessible record available to sample) and `belongs_to_async_search_no_endpoint` (page/action forms have no search endpoint).
 
 - **Manifest fields:** `upload_endpoint`, `accept`, `max_size_kb`, `upload_file` (`{name, mime, base64}`), and `upload_gap`.
 - **`ContractWrites` flow:** Before allowed `create` requests, `ContractWrites` sends a multipart `POST` with a tiny PNG, TXT, CSV, or PDF file matching `Accept` for each editable, available upload field, then uses the returned URL/path as the sample value (or as an array when multiple uploads are enabled).
@@ -1207,8 +1231,8 @@ At form save (v0.46+), Asaka enforces each `file_upload` field's `Accept` and `M
 
 - **`Accept` matching:** Evaluates comma-separated extensions, exact MIME types, MIME wildcards, and `*/*` against the extension table with no file reads.
 - **`MaxSizeKB` checking:** Uses storage `Size` metadata or local `stat`. Missing or unreadable files are allowed, while bad disk configuration errors surface.
-- **Coverage:** Applies to resource create and update (including model-backed writes), inline edits, action forms, page submits and page actions, related record create and update, pivot attach, and create-option forms. Nested repeater and builder child uploads are not checked, matching `belongs_to` validation coverage.
-- **Contract probes (v0.46+):** After a valid upload and create, `ContractWrites` probes save-time `file_upload` enforcement using outside-`Accept` samples (built-in `png`, `txt`, `csv`, and `pdf`) and oversized files of `MaxSizeKB + 1` KB when `0 < limit <= 1024`, sending a larger size allowance on the upload request so form-save rejection is exercised. Manifest version stays `2` and adds `upload_reject_file` and `upload_oversize_file` (`name`, `mime`, `base64`). Upload gap reporting adds `upload_accept_no_outside_sample`, `upload_max_size_no_sample`, and `upload_max_size_too_large_to_probe`, and removes `upload_accept_not_enforced` and `upload_max_size_not_enforced`.
+- **Coverage:** Applies to resource create and update (including model-backed writes), inline edits, action forms, page submits and page actions, related record create and update, pivot attach, and create-option forms. Nested repeater and builder child uploads are checked from v0.51.0, along with child `belongs_to` fields. Errors are keyed on the parent field with the row number, builder block label where applicable, and child label.
+- **Contract probes (v0.46+):** After a valid upload and create, `ContractWrites` probes save-time `file_upload` enforcement using outside-`Accept` samples (built-in `png`, `txt`, `csv`, and `pdf`) and oversized files of `MaxSizeKB + 1` KB when `0 < limit <= 1024`, sending a larger size allowance on the upload request so form-save rejection is exercised. Manifest version `3` also includes `upload_reject_file` and `upload_oversize_file` (`name`, `mime`, `base64`). Upload gap reporting adds `upload_accept_no_outside_sample`, `upload_max_size_no_sample`, and `upload_max_size_too_large_to_probe`, and removes `upload_accept_not_enforced` and `upload_max_size_not_enforced`.
 - **Other upload gaps:** `uploads_disabled`, `upload_endpoint_unavailable`, and `file_upload_no_sample`.
 
 ```go
@@ -1349,9 +1373,9 @@ test('form contract', async ({ page }) => {
 
 `page.request` shares the page's cookies, so sign in (or switch role) on the page first and the manifest is that role's.
 
-Fields and layouts not covered are listed in `asaka_form.unsupported`, with reasons. Several cases remain uncovered or stay reported as gaps. Static selects with no options remain `empty_options` coverage gaps. Row bounds that prevent safe add and remove stay `row_bounds` gaps, and builders without blocks or multi-selects with fewer than two options also remain gaps. Editors only have dedicated edit scenarios, while wizard-return and action-cancel continue using native editable fields. Coverage still excludes `options_resolver` fields, custom fields, `AfterStateUpdated`, collapsed sections and unavailable conditions, callback business logic, and external effects. Relation and upload gaps are described above. Except for the definition errors above, these are logged as coverage gaps. The checks do not cover unsupported behaviour. Use declarative condition operators (`==`, `!=`, `in`, `not_in`, `truthy`, `falsy`, `>`, `<`, `>=`, `<=`); an unknown operator such as `=` is treated as always true and reported as `unknown_condition_op`. The server enforces `RequiredWhen`, and a field hidden by `VisibleWhen` is not required.
+Fields and layouts not covered are listed in `asaka_form.unsupported`, with reasons. Several cases remain uncovered or stay reported as gaps. Static selects with no options remain `empty_options` coverage gaps. Row bounds that prevent safe add and remove stay `row_bounds` gaps, and builders without blocks or multi-selects with fewer than two options also remain gaps. Editors only have dedicated edit scenarios, while wizard-return and action-cancel continue using native editable fields. Coverage still excludes custom field values and interaction, collapsed sections and unavailable conditions, callback business logic, and external effects. Page and action forms have no live/search endpoint; nested child uploads have no browser scenario or oversize probe. A save does not refuse values that a resolver does not offer. Relation and upload gaps are described above. Except for the definition errors above, these are logged as coverage gaps. The checks do not cover unsupported behaviour. Use declarative condition operators (`==`, `!=`, `in`, `not_in`, `truthy`, `falsy`, `>`, `<`, `>=`, `<=`); an unknown operator such as `=` is treated as always true and reported as `unknown_condition_op`. The server enforces `RequiredWhen`, and a field hidden by `VisibleWhen` is not required.
 
-These scenarios rely on stable `data-asaka-*` attributes. Select controls expose `data-asaka-trigger`, `data-asaka-search`, `data-asaka-option="<value>"`, and `data-asaka-remove-value="<value>"`, while the field wrapper exposes `data-asaka-value` as a single string or a JSON string array. Collection controls expose `data-asaka-add-row`, `data-asaka-row`, and `data-asaka-remove-row`, and editors and file inputs expose `data-asaka-editor` and `data-asaka-file-input`.
+These scenarios rely on stable `data-asaka-*` attributes. Select controls expose `data-asaka-trigger`, `data-asaka-search`, `data-asaka-option="<value>"`, `data-asaka-search-option="<value>"` for async results, and `data-asaka-remove-value="<value>"`, while the field wrapper exposes `data-asaka-value` as a single string or a JSON string array. Collection controls expose `data-asaka-add-row`, `data-asaka-row`, and `data-asaka-remove-row`, and editors and file inputs expose `data-asaka-editor` and `data-asaka-file-input`.
 
 Stable hooks for other tests are `data-asaka-form`, `data-asaka-field="<name>"`, `data-asaka-error="<name>"`, `data-asaka-wizard`, `data-asaka-step`, `data-asaka-tab` and input `name`. Projects with copied pages need `asaka install --force` to get the current hooks.
 

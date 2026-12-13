@@ -313,7 +313,7 @@ func (p *Panel) handleContractManifest(r *web.Request) *web.Response {
 	}
 
 	m := contractManifest{
-		Version:      "2",
+		Version:      "3",
 		Framework:    "asaka",
 		Panel:        p.Title,
 		Prefix:       p.Prefix,

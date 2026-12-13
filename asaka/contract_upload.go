@@ -70,3 +70,28 @@ func contractUploadOversizeFile(f Field) *contractFile {
 	file.Base64 = base64.StdEncoding.EncodeToString(data)
 	return file
 }
+
+func contractChildUploads(parent Field, requests []contractFormRequest) []contractContractField {
+	var children []contractContractField
+	add := func(fields []Field, block string) {
+		row := map[string]any{}
+		for _, f := range fields {
+			row[f.Name] = contractSampleValue(f)
+		}
+		for _, f := range fields {
+			if f.Type != "file_upload" || f.SkipSave || f.NotEditable {
+				continue
+			}
+			child := contractContractField{Name: f.Name, Type: f.Type, BlockType: block, RowSample: row, Accept: f.Accept, MaxSizeKB: f.MaxSizeKB, Multiple: f.Multiple, UploadFile: contractUploadFile(f), UploadRejectFile: contractUploadRejectFile(f)}
+			if len(requests) > 0 && !requests[0].panel.uploadsExempt {
+				child.UploadEndpoint = requests[0].panel.Prefix + "/upload"
+			}
+			children = append(children, child)
+		}
+	}
+	add(parent.SubFields, "")
+	for _, block := range parent.Blocks {
+		add(block.Fields, block.Type)
+	}
+	return children
+}

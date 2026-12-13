@@ -76,6 +76,12 @@ func TestContractRelationSamplesAndUploadMetadata(t *testing.T) {
 				if role == "viewer" && (fields[0].Sample != "2" || fields[1].Sample != "2") {
 					t.Fatalf("scoped relation samples: %+v", fields)
 				}
+				if fields[1].SearchEndpoint != "/admin/parents/_api/options/remote_id" {
+					t.Fatal(fields[1])
+				}
+				if role == "viewer" && (fields[1].SearchSample == nil || fields[1].SearchSample.Query != "B a" || fields[1].SearchSample.Value != "2") {
+					t.Fatal(fields[1])
+				}
 				if role == "none" && (fields[0].Sample != nil || fields[1].Sample != nil) {
 					t.Fatalf("unavailable relation samples: %+v", fields)
 				}
@@ -83,7 +89,7 @@ func TestContractRelationSamplesAndUploadMetadata(t *testing.T) {
 				for _, gap := range route.AsakaForm.Unsupported {
 					reasons[gap.Reason] = true
 				}
-				if !reasons["belongs_to_async_search"] || reasons["belongs_to"] || (role == "none" && !reasons["belongs_to_no_record"]) {
+				if reasons["belongs_to_async_search"] || reasons["belongs_to"] || (role == "none" && !reasons["belongs_to_no_record"]) {
 					t.Fatal(reasons)
 				}
 				file := fields[2]
@@ -103,8 +109,8 @@ func TestContractRelationSamplesAndUploadMetadata(t *testing.T) {
 					t.Fatal(route.Steps)
 				}
 			}
-			if strings.Contains(route.Name, "choose-remote_id") {
-				t.Fatal("async search scenario emitted")
+			if route.Name == "parents-create-remote_id-search" && role != "viewer" {
+				t.Fatal("search scenario without a record")
 			}
 		}
 		if !found || choose != (role == "viewer") || !upload {

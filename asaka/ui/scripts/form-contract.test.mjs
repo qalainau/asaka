@@ -184,6 +184,7 @@ test('interactive fields expose stable hooks without changing their values', () 
         });
         assert.equal(nodes(tree, 'button').filter((n) => n.props['data-asaka-trigger'] !== undefined).length, 1);
         assert.equal(nodes(tree, 'input').filter((n) => n.props['data-asaka-search'] !== undefined).length, 1);
+        assert.deepEqual(nodes(tree, 'button').filter((n) => n.props['data-asaka-search-option'] !== undefined).map((n) => n.props['data-asaka-search-option']), ['one', 'two']);
         assert.deepEqual(
             nodes(tree, 'button')
                 .filter((n) => n.props['data-asaka-option'] !== undefined)
@@ -319,4 +320,30 @@ test('every header action button receives the server disabled state', () => {
     assert.match(index.slice(start, index.indexOf('</button>', start)), /disabled=\{act.disabled\}/);
     assert.match(index, /disabled: act.disabled/);
     assert.match(index, /disabled=\{item.disabled\}/);
+});
+
+
+test('missing custom components and live round trips expose their contract state', () => {
+    assert.match(source, /data-asaka-custom-missing/);
+    for (const name of ['ResourceCreate', 'ResourceEdit']) {
+        const page = readFileSync(new URL(`../../stubs/pages/Admin/${name}.tsx`, import.meta.url), 'utf8');
+        assert.match(page, /data-asaka-live=\{liveResponses\}/);
+        assert.match(page, /data-asaka-live-error=\{liveError/);
+        assert.match(page, /setLiveResponses\(\(n\) => n \+ 1\)/);
+        assert.match(page, /if \(!res.ok\) throw new Error/);
+        assert.match(page, /catch \{\s*setLiveError\(true\)/);
+    }
+});
+
+
+test('resolver options reach native selects, including an empty resolver result', () => {
+    for (const options of [[{ value: 'tokyo', label: 'Tokyo' }], []]) {
+        const tree = fieldView({
+            ...props,
+            field: { name: 'city', label: 'City', type: 'select', options: [{ value: 'stale', label: 'Stale' }] },
+            relationOptions: { city: options },
+            formValues: { city: 'tokyo' },
+        });
+        assert.deepEqual(nodes(tree, 'option').map((option) => option.props.value), options.map((option) => option.value));
+    }
 });

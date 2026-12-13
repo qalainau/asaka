@@ -31,7 +31,9 @@ func contractTestSchema() []SchemaNode {
 	lo, hi := int64(2), int64(20)
 	number.Min = &lo
 	number.Max = &hi
-	resolver := Field{Name: "remote", Label: "Remote", Type: "select", OptionsResolver: func(context.Context, map[string]any) ([]Option, error) { panic("options must not resolve") }}
+	resolver := Field{Name: "remote", Label: "Remote", Type: "select", OptionsResolver: func(context.Context, map[string]any) ([]Option, error) {
+		return []Option{{Value: "ready", Label: "Ready"}}, nil
+	}}
 	return Schema(status.Node(), text.Node(), number.Node(), locked.Node(), hidden.Node(), custom.Node(), resolver.Node(),
 		TextInput("conditional", "Conditional").Node().RequiredWhen("status", "==", "done"),
 		Tabs(Tab("Details", TextInput("intro", "Intro").Node()), Tab("Extra", TextInput("dependent", "Dependent").Node().VisibleWhen("status", "==", "done"))),
@@ -64,7 +66,7 @@ func TestContractFormContractsAndPermissions(t *testing.T) {
 	if strings.Contains(body, "private_marker") {
 		t.Fatal("hidden field name leaked")
 	}
-	if len(m.Routes) != 4 || m.Version != "2" {
+	if len(m.Routes) != 4 || m.Version != "3" {
 		t.Fatalf("legacy routes changed: %+v", m)
 	}
 	for _, index := range []int{2, 3} {
@@ -111,7 +113,7 @@ func TestContractFormContractsAndPermissions(t *testing.T) {
 		for _, u := range r.AsakaForm.Unsupported {
 			reasons[u.Reason] = true
 		}
-		if !reasons["options_resolver"] || !reasons["collapsed_section"] {
+		if reasons["options_resolver"] || (r.Kind == "page" && !reasons["options_resolver_no_live_endpoint"]) || !reasons["collapsed_section"] {
 			t.Fatalf("unsupported: %+v", reasons)
 		}
 	}
@@ -593,14 +595,15 @@ func TestContractInteractiveFieldGapsAndBounds(t *testing.T) {
 	for _, gap := range route.AsakaForm.Unsupported {
 		gaps[gap.Field] = gap.Reason
 	}
-	for field, reason := range map[string]string{"file": "upload_endpoint_unavailable", "relation": "belongs_to_no_record", "custom": "custom", "remote": "options_resolver", "callback": "after_state_updated", "empty": "empty_options", "one": "multiple_select_needs_two_options", "no_blocks": "builder_without_blocks", "full": "row_bounds", "below_min": "row_bounds", "collapsed": "collapsed_section", "unavailable": "condition_unavailable"} {
+	for field, reason := range map[string]string{"file": "upload_endpoint_unavailable", "relation": "belongs_to_no_record", "custom": "custom_value_unknown", "remote": "options_resolver_no_live_endpoint", "callback": "after_state_updated_no_live_endpoint", "empty": "empty_options", "one": "multiple_select_needs_two_options", "no_blocks": "builder_without_blocks", "full": "row_bounds", "below_min": "row_bounds", "collapsed": "collapsed_section", "unavailable": "condition_unavailable"} {
 		if gaps[field] != reason {
 			t.Errorf("%s: got gap %q, want %q", field, gaps[field], reason)
 		}
 	}
 	seen := false
 	for _, scenario := range route.formScenarios() {
-		if strings.HasSuffix(scenario.Name, "permission-fields") {
+		// Without a live endpoint the callback cannot run, so typing into its field is an ordinary edit.
+		if strings.HasSuffix(scenario.Name, "permission-fields") || strings.HasSuffix(scenario.Name, "custom-renders") || scenario.Name == "records-create-edit-callback" {
 			continue
 		}
 		if scenario.Name != "records-create-rows-safe" {

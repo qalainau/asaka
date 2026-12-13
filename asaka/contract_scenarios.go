@@ -99,7 +99,11 @@ func (route contractRoute) formScenarios() []contractRoute {
 			}
 			choiceState[f.Name] = []string{v}
 		}
-		steps = append(steps, contractStep{Action: "click", Selector: wrapper + " [data-asaka-trigger]"}, contractStep{Action: "click", Selector: wrapper + " " + contractAttr("data-asaka-option", v)})
+		steps = append(steps, contractStep{Action: "click", Selector: wrapper + " [data-asaka-trigger]"})
+		if f.OptionsFrom == "resolver" {
+			steps = append(steps, contractStep{Action: "wait_visible", Selector: wrapper + " " + contractAttr("data-asaka-option", v)})
+		}
+		steps = append(steps, contractStep{Action: "click", Selector: wrapper + " " + contractAttr("data-asaka-option", v)})
 		if f.Multiple {
 			steps = append(steps, contractStep{Action: "click", Selector: wrapper + " [data-asaka-trigger]"})
 		}
@@ -164,6 +168,36 @@ func (route contractRoute) formScenarios() []contractRoute {
 			prepareField = append(prepareField, set(driver, value)...)
 			state[driver.Name] = value
 		}
+		wrapper := contractAttr("data-asaka-form", scope) + " " + contractAttr("data-asaka-field", f.Name)
+		emitField := func(kind string, steps []contractStep) {
+			emit(kind, f.Name, steps)
+			out[len(out)-1].Name = route.Name + "-" + f.Name + "-" + kind
+		}
+		if f.Type == "custom" && canReveal {
+			steps := append(append([]contractStep{}, prepareField...), f.Reveal...)
+			steps = append(steps, contractStep{Action: "wait_visible", Selector: wrapper}, contractStep{Action: "assert_eval", Value: "document.querySelector(" + contractJS(wrapper) + ")?.textContent.trim().length>0 && !document.querySelector('[data-asaka-custom-missing]')"})
+			emitField("renders", steps)
+		}
+		if f.SearchSample != nil && canReveal && !f.NotEditable && !f.field.Disabled && !f.field.ReadOnly && f.DisabledWhen == nil {
+			option := wrapper + " " + contractAttr("data-asaka-search-option", f.SearchSample.Value)
+			steps := append(append([]contractStep{}, prepareField...), f.Reveal...)
+			steps = append(steps, contractStep{Action: "click", Selector: wrapper + " [data-asaka-trigger]"}, contractStep{Action: "fill", Selector: wrapper + " [data-asaka-search]", Value: f.SearchSample.Query}, contractStep{Action: "wait_visible", Selector: option}, contractStep{Action: "click", Selector: option}, contractStep{Action: "assert_eval", Value: "document.querySelector(" + contractJS(wrapper) + ")?.getAttribute('data-asaka-value')===" + contractJS(f.SearchSample.Value)})
+			emitField("search", steps)
+		}
+		if f.LiveUpdate && route.AsakaForm.LiveEndpoint != "" && f.Sample != nil && canReveal && !f.NotEditable && !f.field.Disabled && !f.field.ReadOnly && f.DisabledWhen == nil && (contractNative(f.field) || contractChoice(f.field) || contractEditor(f.field)) {
+			steps := append(append([]contractStep{}, prepareField...), f.Reveal...)
+			if (contractNative(f.field) || contractEditor(f.field)) && f.Type != "select" && f.Type != "belongs_to" {
+				clear := ""
+				if fmt.Sprint(f.Sample) == "" {
+					clear = "x"
+				}
+				steps = append(steps, contractStep{Action: "fill", Selector: f.Selector, Value: clear})
+			}
+			steps = append(steps, set(&f, fmt.Sprint(f.Sample))...)
+			form := contractJS(contractAttr("data-asaka-form", scope))
+			steps = append(steps, contractStep{Action: "wait_fn", Value: "Number(document.querySelector(" + form + ")?.getAttribute('data-asaka-live'))>=1"}, contractStep{Action: "assert_eval", Value: "!document.querySelector(" + form + ")?.hasAttribute('data-asaka-live-error')"})
+			emitField("live", steps)
+		}
 		if !f.field.Disabled && !f.field.ReadOnly && !f.NotEditable && f.DisabledWhen == nil && contractBrowserGap(f.field, route.AsakaForm.initial[f.Name]) == "" && canReveal && contractConditionsMatch(f.VisibleWhen, state) {
 			steps := append(prepareField, f.Reveal...)
 			wrapper := contractAttr("data-asaka-form", scope) + " " + contractAttr("data-asaka-field", f.Name)
@@ -180,6 +214,16 @@ func (route contractRoute) formScenarios() []contractRoute {
 				emit("upload", f.Name, steps)
 			case contractChoice(f.field):
 				value := f.Options[0]
+				if f.OptionsFrom == "resolver" {
+					selector := wrapper + " " + contractAttr("data-asaka-option", value)
+					if contractNative(f.field) {
+						selector = f.Selector + " option[value=" + contractJS(value) + "]"
+					}
+					if !contractNative(f.field) {
+						selector = wrapper + " [data-asaka-trigger]"
+					}
+					steps = append(steps, contractStep{Action: "wait_fn", Value: "document.querySelector(" + contractJS(selector) + ")!==null"})
+				}
 				steps = append(steps, set(&f, value)...)
 				selected := "document.querySelector(" + contractJS(wrapper) + ")?.getAttribute('data-asaka-value')"
 				if f.Multiple {

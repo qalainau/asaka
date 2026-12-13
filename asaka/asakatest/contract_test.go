@@ -842,3 +842,106 @@ func TestCheckContractUploadProbesOnPanel(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckContractReactiveAndNestedResponses(t *testing.T) {
+	for _, broken := range []string{"", "search", "options", "updates", "nested"} {
+		t.Run("broken_"+broken, func(t *testing.T) {
+			report := &contractReport{}
+			file := func(ext string) map[string]any {
+				return map[string]any{"name": "contract." + ext, "mime": "text/plain", "base64": "RXhhbXBsZQo="}
+			}
+			fields := []any{
+				map[string]any{"name": "owner", "type": "belongs_to", "sample": "7", "editable": true, "search_endpoint": "/admin/records/_api/options/owner", "search_sample": map[string]any{"query": "All", "value": "7", "label": "Allowed"}},
+				map[string]any{"name": "city", "type": "select", "sample": "tokyo", "options": []string{"tokyo"}, "options_from": "resolver"},
+				map[string]any{"name": "title", "type": "text", "sample": "Example", "live_update": true},
+				map[string]any{"name": "slug", "type": "text", "sample": "example"},
+				map[string]any{"name": "items", "type": "repeater", "children": []any{map[string]any{"name": "file", "type": "file_upload", "accept": "image/png", "upload_endpoint": "/admin/upload", "upload_file": file("png"), "upload_reject_file": file("txt"), "row_sample": map[string]any{"title": "Valid row"}}}},
+			}
+			searches, liveCalls, nestedValid := 0, 0, 0
+			serve := func(req *http.Request) *httptest.ResponseRecorder {
+				if req.Header.Get("X-Role") != "clerk" {
+					t.Error("missing role session")
+				}
+				rec := httptest.NewRecorder()
+				switch {
+				case strings.HasSuffix(req.URL.Path, "manifest.json"):
+					_ = json.NewEncoder(rec).Encode(map[string]any{"version": "3", "routes": []any{map[string]any{"name": "records-create", "kind": "resource_create", "path": "/admin/records/create", "asaka_form": map[string]any{"live_endpoint": "/admin/records/live", "fields": fields, "initial": map[string]any{}}}}})
+				case strings.Contains(req.URL.Path, "/_api/options/"):
+					searches++
+					if req.URL.Query().Get("q") != "All" {
+						t.Fatal(req.URL)
+					}
+					value := "7"
+					if broken == "search" {
+						value = "8"
+					}
+					_ = json.NewEncoder(rec).Encode(map[string]any{"options": []any{map[string]any{"value": value, "label": "Allowed"}}})
+				case strings.HasSuffix(req.URL.Path, "/live"):
+					liveCalls++
+					var body struct {
+						Changed string `json:"changed_field"`
+						State   map[string]any
+					}
+					if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+						t.Fatal(err)
+					}
+					value := "tokyo"
+					if broken == "options" {
+						value = "osaka"
+					}
+					updates := map[string]any{}
+					if body.Changed != "" {
+						updates["slug"] = "example"
+						if broken == "updates" {
+							updates["missing"] = "lost"
+						}
+					}
+					_ = json.NewEncoder(rec).Encode(map[string]any{"updates": updates, "options": map[string]any{"city": []any{map[string]any{"value": value}}}})
+				case req.URL.Path == "/admin/upload":
+					uploaded, header, err := req.FormFile("file")
+					if err != nil {
+						t.Fatal(err)
+					}
+					_ = uploaded.Close()
+					_ = json.NewEncoder(rec).Encode(map[string]any{"url": "/uploads/asaka/probe_" + header.Filename})
+				case req.Method == "POST":
+					var body map[string]any
+					if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+						t.Fatal(err)
+					}
+					if body["owner"] == float64(2147483000) {
+						rec.WriteHeader(422)
+						return rec
+					}
+					if rows, ok := body["items"].([]any); ok && len(rows) > 0 {
+						row := rows[0].(map[string]any)
+						if strings.HasSuffix(fmt.Sprint(row["file"]), ".txt") && broken != "nested" {
+							rec.WriteHeader(422)
+							return rec
+						}
+						if strings.HasSuffix(fmt.Sprint(row["file"]), ".png") {
+							nestedValid++
+						}
+					}
+					rec.WriteHeader(201)
+				default:
+					_ = json.NewEncoder(rec).Encode(map[string]any{"props": map[string]any{}})
+				}
+				return rec
+			}
+			p := asaka.New("Test", "/admin").WithoutAuth()
+			asakatest.CheckContract(report, p, serve, asakatest.ContractWrites(), asakatest.ContractAs("clerk", func(req *http.Request) { req.Header.Set("X-Role", "clerk") }))
+			if searches != 1 || liveCalls != 2 || nestedValid != 1 {
+				t.Fatalf("search=%d live=%d nested=%d", searches, liveCalls, nestedValid)
+			}
+			want := map[string]string{"search": "search endpoint did not return sample", "options": "live options differ", "updates": "sets a field the form does not have", "nested": "nested upload accept expected 422"}[broken]
+			errors := strings.Join(report.errors, "\n")
+			if broken == "" && len(report.errors) > 0 {
+				t.Fatal(errors)
+			}
+			if broken != "" && !strings.Contains(errors, want) {
+				t.Fatalf("want %q: %s", want, errors)
+			}
+		})
+	}
+}

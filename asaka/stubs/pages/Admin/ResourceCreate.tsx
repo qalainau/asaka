@@ -62,6 +62,8 @@ export default function ResourceCreate({
     const [initial] = useState(() => JSON.stringify(formData));
     const dirty = useMemo(() => JSON.stringify(formData) !== initial, [formData, initial]);
     const leave = useUnsavedChanges(dirty, t('unsavedConfirm'));
+    const [liveResponses, setLiveResponses] = useState(0);
+    const [liveError, setLiveError] = useState(false);
     const [dynamicOptions, setDynamicOptions] = useState<Record<string, SchemaOption[]>>(relation_options);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
@@ -82,8 +84,11 @@ export default function ResourceCreate({
                     headers: asakaHeaders(true),
                     body: JSON.stringify({ changed_field: name, state: nextState }),
                 });
+                if (!res.ok) throw new Error('Live update failed');
                 if (res.ok) {
                     const data = await res.json();
+                    setLiveResponses((n) => n + 1);
+                    setLiveError(false);
                     if (data.updates && Object.keys(data.updates).length > 0) {
                         setFormData((prev) => ({ ...prev, ...data.updates }));
                     }
@@ -92,7 +97,7 @@ export default function ResourceCreate({
                     }
                 }
             } catch {
-                // ignore live update hiccups
+                setLiveError(true);
             }
         }
     };
@@ -169,7 +174,7 @@ export default function ResourceCreate({
                     </div>
                 )}
 
-                <form data-asaka-form="record" onSubmit={handleSubmit} className="space-y-5">
+                <form data-asaka-form="record" data-asaka-live={liveResponses} data-asaka-live-error={liveError ? 'true' : undefined} onSubmit={handleSubmit} className="space-y-5">
                     <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
                         {errors._form && (
                             <div

@@ -197,6 +197,34 @@ func approveOrderAction() asaka.Action {
 
 ---
 
+### Contract checks and nested validation (v0.51)
+
+Manifest version `"3"` (checker accepts `"1"`, `"2"`, `"3"`) adds form `live_endpoint`, field `search_endpoint`, `search_sample` (`query`, `value`, `label`), `options_from: "resolver"`, `live_update`, and child upload `children` metadata.
+
+- **Async relation search:** On resource create/edit forms, `belongs_to` async search publishes `search_endpoint` and `search_sample` (`query`, `value`, `label`). The Go checker requests that query and requires the sample ID in the returned options. `ContractWrites()` includes the sampled relation in valid creates and the nonexistent-ID probe. `<form>-<field>-search` opens the control, searches, waits for the sample, selects it, and checks the value.
+- **Resolver options:** Fields publish `options_from: "resolver"` and option values resolved for the form's initial state. The Go checker posts that state to `live_endpoint` and compares the returned option values and order. The ordinary choose scenario waits for the option/control before choosing. Resource create and edit pages now resolve `OptionsResolver` options on page load: field defaults are overlaid with replica values on create or the record after `BeforeFill` on edit. Successful results are sent in `relation_options`, which the schema renderer uses before field-defined options; resolver errors leave the existing options unchanged. Previously, resolver-only lists could stay empty until a live field changed.
+- **Live hooks:** Fields with `AfterStateUpdated` publish `live_update`. The checker posts the field sample to `live_endpoint` and requires an `updates` object whose keys all name fields in the form. `<form>-<field>-live` waits for `data-asaka-live` to reach at least 1 and checks that `data-asaka-live-error` is absent. Building the manifest never calls `AfterStateUpdated`; running the checker does call it through the live endpoint.
+- **Custom rendering:** `<form>-<field>-renders` checks that the custom field wrapper is visible, has nonempty text, and no `data-asaka-custom-missing` fallback exists. Custom field values and interaction remain unchecked (`custom_value_unknown`).
+- **Nested uploads:** Repeater/builder fields publish `children` for child uploads, including `block_type` for builder children, `row_sample`, `accept`, `max_size_kb`, `upload_endpoint`, `upload_file`, and `upload_reject_file`. After a successful sample create, `ContractWrites()` probes an outside-`Accept` child upload (must return 422) and a valid row. Nested child uploads have no browser scenario and no oversize probe.
+
+Starting in v0.51.0, `belongs_to` and `file_upload` child fields inside repeater rows and builder blocks are validated at save too. Unknown or out-of-scope relation IDs are refused, and panel upload URLs must satisfy the child field's `Accept` and `MaxSizeKB`. Previously, a hand-made request could save any relation ID or any panel-uploaded file in those children. Errors are keyed on the parent field and include the row number, builder block label where applicable, and child label.
+
+| Gap | Meaning |
+| --- | --- |
+| `belongs_to_async_search_no_endpoint` | Async search has no endpoint on a page or action form. |
+| `options_resolver_empty_at_start` | The initial resolver result is empty or the resolver returned an error. |
+| `options_resolver_no_live_endpoint` | A page or action form has no live endpoint for resolver checks. |
+| `after_state_updated_no_sample` | No sample is available to exercise the hook. |
+| `after_state_updated_no_live_endpoint` | A page or action form has no live endpoint for the hook. |
+| `custom_value_unknown` | Rendering is checked, but custom values and interaction are not. |
+| `nested_file_upload_browser` | Child upload save probes exist, but no browser scenario exists. |
+
+These replace the blanket gaps `belongs_to_async_search`, `options_resolver`, `after_state_updated`, and `custom`. Page and action forms publish no live/search endpoint and log the corresponding gaps. Saving a form does not refuse a value merely because its resolver does not offer it.
+
+Stable hooks added: `data-asaka-search-option`, `data-asaka-custom-missing`, `data-asaka-live`, `data-asaka-live-error`. No new step actions.
+
+---
+
 ## 6. Common AI Pitfalls to Avoid
 
 1. **DB defaults on Go Models**: `Model[T]()` writes zero values for non-form fields on create unless tagged `db:"col_name,default"`. Always add `,default` to DB-defaulted columns on your model struct.

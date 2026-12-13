@@ -652,6 +652,20 @@ func (p *Panel) belongsToErrors(ctx context.Context, conn *db.DB, fields []Field
 	var errs map[string]string
 	for i, col := range cols {
 		for _, f := range fields {
+			if quoteIdent(f.Name) == col && !f.SkipSave && (f.Type == "repeater" || f.Type == "builder") {
+				nested, err := nestedFieldErrors(p.tr(ctx), f, vals[i], func(children []Field, row map[string]any) (map[string]string, error) {
+					return p.belongsToFieldErrors(ctx, children, row)
+				})
+				if err != nil {
+					return nil, err
+				}
+				if nested != "" {
+					if errs == nil {
+						errs = map[string]string{}
+					}
+					errs[f.Name] = nested
+				}
+			}
 			if f.RelationTable == "" || fmt.Sprintf(`"%s"`, f.Name) != col || vals[i] == nil || strings.TrimSpace(fmt.Sprint(vals[i])) == "" {
 				continue
 			}
@@ -735,6 +749,17 @@ func (p *Panel) uploadFieldErrors(r *web.Request, fields []Field, cleaned map[st
 	errs := map[string]string{}
 	for _, f := range fields {
 		value, present := cleaned[f.Name]
+		if present && !f.SkipSave && (f.Type == "repeater" || f.Type == "builder") {
+			message, err := nestedFieldErrors(p.tr(r), f, value, func(children []Field, row map[string]any) (map[string]string, error) {
+				return p.uploadFieldErrors(r, children, row)
+			})
+			if err != nil {
+				return nil, err
+			}
+			if message != "" {
+				errs[f.Name] = message
+			}
+		}
 		if !present || f.SkipSave || f.Type != "file_upload" {
 			continue
 		}
@@ -941,4 +966,42 @@ func queryRowsAsMaps(ctx context.Context, conn *db.DB, query string, args ...any
 		out = append(out, m)
 	}
 	return out, sqlRows.Err()
+}
+
+func nestedFieldErrors(t translator, f Field, value any, check func([]Field, map[string]any) (map[string]string, error)) (string, error) {
+	data, err := json.Marshal(value)
+	if text, ok := value.(string); ok {
+		data = []byte(text)
+	}
+	var rows []map[string]any
+	if err != nil || json.Unmarshal(data, &rows) != nil {
+		return "", nil
+	}
+	for i, row := range rows {
+		children := f.SubFields
+		blockLabel := ""
+		if f.Type == "builder" {
+			children = nil
+			for _, block := range f.Blocks {
+				if block.Type == row["type"] {
+					children, blockLabel = block.Fields, block.Label
+					break
+				}
+			}
+			row, _ = row["data"].(map[string]any)
+		}
+		errs, err := check(children, row)
+		if err != nil {
+			return "", err
+		}
+		for _, child := range children {
+			if message := errs[child.Name]; message != "" {
+				if f.Type == "builder" {
+					return t.T("valBlockError", "label", t.L(f.Label), "n", i+1, "block", blockLabel, "error", message), nil
+				}
+				return t.T("valItemError", "label", t.L(f.Label), "n", i+1, "error", message), nil
+			}
+		}
+	}
+	return "", nil
 }

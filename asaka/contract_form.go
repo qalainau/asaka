@@ -58,14 +58,15 @@ type contractFormAction struct {
 	Handler     string `json:"handler"`
 }
 type contractAsakaForm struct {
-	Initial     map[string]any `json:"initial"`
-	initial     map[string]any
-	Contract    string                   `json:"contract"`
-	Fields      []contractContractField  `json:"fields,omitempty"`
-	Wizards     []contractLayout         `json:"wizards,omitempty"`
-	Tabs        []contractLayout         `json:"tabs,omitempty"`
-	Actions     []contractActionContract `json:"actions,omitempty"`
-	Unsupported []contractUnsupported    `json:"unsupported,omitempty"`
+	LiveEndpoint string         `json:"live_endpoint,omitempty"`
+	Initial      map[string]any `json:"initial"`
+	initial      map[string]any
+	Contract     string                   `json:"contract"`
+	Fields       []contractContractField  `json:"fields,omitempty"`
+	Wizards      []contractLayout         `json:"wizards,omitempty"`
+	Tabs         []contractLayout         `json:"tabs,omitempty"`
+	Actions      []contractActionContract `json:"actions,omitempty"`
+	Unsupported  []contractUnsupported    `json:"unsupported,omitempty"`
 }
 type contractFormRequest struct {
 	panel    *Panel
@@ -73,7 +74,21 @@ type contractFormRequest struct {
 	resource *Resource
 }
 
+type contractSearchSample struct {
+	Query string `json:"query"`
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+
 type contractContractField struct {
+	SearchEndpoint string                  `json:"search_endpoint,omitempty"`
+	SearchSample   *contractSearchSample   `json:"search_sample,omitempty"`
+	OptionsFrom    string                  `json:"options_from,omitempty"`
+	LiveUpdate     bool                    `json:"live_update,omitempty"`
+	Children       []contractContractField `json:"children,omitempty"`
+	BlockType      string                  `json:"block_type,omitempty"`
+	RowSample      map[string]any          `json:"row_sample,omitempty"`
+
 	UploadEndpoint     string         `json:"upload_endpoint,omitempty"`
 	Accept             string         `json:"accept,omitempty"`
 	MaxSizeKB          int            `json:"max_size_kb,omitempty"`
@@ -166,7 +181,7 @@ func contractNative(f Field) bool {
 	return false
 }
 func contractChoice(f Field) bool {
-	return (f.Type == "select" || (f.Type == "belongs_to" && !f.AsyncSearch)) && f.OptionsResolver == nil && len(f.Options) > 0
+	return (f.Type == "select" || (f.Type == "belongs_to" && !f.AsyncSearch)) && len(f.Options) > 0
 }
 
 func contractEditor(f Field) bool {
@@ -213,23 +228,16 @@ func contractRowCount(f Field, initial any) int {
 func contractBrowserGap(f Field, initial any) string {
 	switch {
 	case f.Type == "custom":
-		return "custom"
+		return "custom_value_unknown"
 	case f.Type == "file_upload":
 		if contractUploadFile(f) == nil {
 			return "file_upload_no_sample"
 		}
 	case f.Type == "belongs_to":
-		if f.AsyncSearch {
-			return "belongs_to_async_search"
-		}
 		if len(f.Options) == 0 {
 			return "belongs_to_no_record"
 		}
-	case f.OptionsResolver != nil:
-		return "options_resolver"
-	case f.AfterStateUpdated != nil:
-		return "after_state_updated"
-	case f.Type == "select" && len(f.Options) == 0:
+	case f.Type == "select" && f.OptionsResolver == nil && len(f.Options) == 0:
 		return "empty_options"
 	case f.Type == "select" && f.Multiple && len(f.Options) < 2:
 		return "multiple_select_needs_two_options"
@@ -411,6 +419,13 @@ func (route *contractRoute) addForm(t translator, nodes []SchemaNode, fields []F
 		}
 	}
 	contract := &contractAsakaForm{Contract: "asaka-form/1", initial: initial, Initial: exported}
+	resourceForm := len(requests) > 0 && requests[0].resource != nil && (route.Kind == "resource_create" || route.Kind == "resource_edit")
+	base := ""
+	if resourceForm {
+		base = requests[0].panel.Prefix + "/" + requests[0].resource.Slug
+		contract.LiveEndpoint = base + "/live"
+	}
+
 	form := &contractForm{}
 	unsupported := func(field, reason string) {
 		contract.Unsupported = append(contract.Unsupported, contractUnsupported{field, reason})
@@ -469,11 +484,28 @@ func (route *contractRoute) addForm(t translator, nodes []SchemaNode, fields []F
 				f := *n.Field
 				if f.Type == "belongs_to" {
 					f.Options = nil
-					if len(requests) > 0 && f.RelationTable != "" && f.RelationLabelCol != "" {
+					if len(requests) > 0 && f.RelationTable != "" && f.RelationLabelCol != "" && f.OptionsResolver == nil {
 						q := requests[0]
 						if conn := db.From(q.request); conn != nil && conn.Pool() != nil {
-							f.Options = q.panel.relationFieldOptions(q.request, conn, q.resource, f, 1)
+							if f.AsyncSearch && resourceForm {
+								f.Options, _ = q.panel.fieldOptions(q.request, q.resource, f, "", 1)
+							} else if !f.AsyncSearch {
+								f.Options = q.panel.relationFieldOptions(q.request, conn, q.resource, f, 1)
+							}
 						}
+					}
+				}
+				resolverEmpty := false
+				if f.OptionsResolver != nil && resourceForm {
+					state := map[string]any{}
+					for name, value := range exported {
+						state[name] = value
+					}
+					var err error
+					f.Options, err = f.OptionsResolver(requests[0].request, state)
+					resolverEmpty = err != nil || len(f.Options) == 0
+					if resolverEmpty {
+						f.Options = nil
 					}
 				}
 				if f.Type == "hidden" {
@@ -498,9 +530,31 @@ func (route *contractRoute) addForm(t translator, nodes []SchemaNode, fields []F
 				req := safeCondition(n.RequiredCond, f.Name)
 				dis := safeCondition(n.DisabledCond, f.Name)
 				cf := contractContractField{Sample: contractSampleValue(f), Name: f.Name, Label: f.Label, Type: f.Type, Selector: sel, Required: f.Required, VisibleWhen: cs, RequiredWhen: req, DisabledWhen: dis, Min: f.Min, Max: f.Max, Step: f.Step, Multiple: f.Multiple, Editable: contractEditable(f, n.DisabledCond), NotEditable: f.NotEditable, field: f, visible: shown, blocked: block != ""}
-				if f.OptionsResolver == nil {
-					for _, o := range f.Options {
-						cf.Options = append(cf.Options, o.Value)
+				for _, o := range f.Options {
+					cf.Options = append(cf.Options, o.Value)
+				}
+				if f.OptionsResolver != nil && resourceForm {
+					cf.OptionsFrom = "resolver"
+				}
+				if f.Type == "belongs_to" && f.AsyncSearch && resourceForm {
+					cf.SearchEndpoint = base + "/_api/options/" + f.Name
+					if len(f.Options) > 0 {
+						o := f.Options[0]
+						query := []rune(o.Label)
+						if len(query) > 3 {
+							query = query[:3]
+						}
+						cf.SearchSample = &contractSearchSample{string(query), o.Value, o.Label}
+					}
+				}
+				cf.LiveUpdate = f.AfterStateUpdated != nil
+				if f.Type == "custom" || f.Type == "file_upload" || contractRows(f) || resolverEmpty {
+					cf.Sample = nil
+				}
+				if f.Type == "repeater" || f.Type == "builder" {
+					cf.Children = contractChildUploads(f, requests)
+					if len(cf.Children) > 0 {
+						unsupported(f.Name, "nested_file_upload_browser")
 					}
 				}
 				if (f.Type == "belongs_to" || f.Type == "file_upload") && !f.Disabled && !f.ReadOnly && !f.NotEditable {
@@ -534,14 +588,28 @@ func (route *contractRoute) addForm(t translator, nodes []SchemaNode, fields []F
 				route.FieldValidation = append(route.FieldValidation, contractFieldChecks(t, f, shown, sel, n.DisabledCond))
 				contract.Fields = append(contract.Fields, cf)
 				reason := contractBrowserGap(f, initial[f.Name])
+				if f.Type == "belongs_to" && f.AsyncSearch && !resourceForm {
+					reason = ""
+				}
 				if reason != "" {
 					unsupported(f.Name, reason)
 				}
-				if f.OptionsResolver != nil && reason != "options_resolver" {
-					unsupported(f.Name, "options_resolver")
+				if f.Type == "belongs_to" && f.AsyncSearch && !resourceForm {
+					unsupported(f.Name, "belongs_to_async_search_no_endpoint")
 				}
-				if f.AfterStateUpdated != nil && reason != "after_state_updated" {
-					unsupported(f.Name, "after_state_updated")
+				if f.OptionsResolver != nil {
+					if !resourceForm {
+						unsupported(f.Name, "options_resolver_no_live_endpoint")
+					} else if resolverEmpty {
+						unsupported(f.Name, "options_resolver_empty_at_start")
+					}
+				}
+				if f.AfterStateUpdated != nil {
+					if !resourceForm {
+						unsupported(f.Name, "after_state_updated_no_live_endpoint")
+					} else if cf.Sample == nil {
+						unsupported(f.Name, "after_state_updated_no_sample")
+					}
 				}
 				continue
 			}

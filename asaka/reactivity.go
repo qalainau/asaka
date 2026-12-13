@@ -85,16 +85,26 @@ func (p *Panel) handleFieldOptions(r *web.Request, res *Resource) *web.Response 
 		return web.Abort(http.StatusNotFound)
 	}
 
+	opts, err := p.fieldOptions(r, res, *target, q, 50)
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(map[string]any{"options": opts})
+}
+
+func (p *Panel) fieldOptions(r *web.Request, res *Resource, field Field, q string, limit int) ([]Option, error) {
+	target := &field
+	q = strings.TrimSpace(q)
 	if target.OptionsResolver != nil {
 		opts, err := target.OptionsResolver(r, map[string]any{"q": q})
 		if err != nil {
-			return web.Fail(err)
+			return nil, err
 		}
-		return web.JSON(map[string]any{"options": opts})
+		return opts, nil
 	}
 
 	if target.RelationTable == "" || target.RelationLabelCol == "" {
-		return web.JSON(map[string]any{"options": target.Options})
+		return target.Options, nil
 	}
 
 	conn := db.From(r)
@@ -110,13 +120,13 @@ func (p *Panel) handleFieldOptions(r *web.Request, res *Resource) *web.Response 
 	whereParts, args, _ = p.appendOptionScope(r, target.RelationTable, "", whereParts, args, argIdx)
 
 	sqlStr := fmt.Sprintf(
-		`SELECT "id", "%s" FROM "%s" WHERE %s ORDER BY "%s" ASC, "id" LIMIT 50`,
-		target.RelationLabelCol, target.RelationTable, strings.Join(whereParts, " AND "), target.RelationLabelCol,
+		`SELECT "id", "%s" FROM "%s" WHERE %s ORDER BY "%s" ASC, "id" LIMIT %d`,
+		target.RelationLabelCol, target.RelationTable, strings.Join(whereParts, " AND "), target.RelationLabelCol, limit,
 	)
 	sqlStr, args = p.Dialect.RewriteSQLWithArgs(sqlStr, args...)
 	rows, err := conn.QueryContext(r, sqlStr, args...)
 	if err != nil {
-		return web.Fail(err)
+		return nil, err
 	}
 	defer rows.Close()
 
@@ -128,7 +138,7 @@ func (p *Panel) handleFieldOptions(r *web.Request, res *Resource) *web.Response 
 			opts = append(opts, Option{Value: fmt.Sprintf("%d", id), Label: label})
 		}
 	}
-	return web.JSON(map[string]any{"options": opts})
+	return opts, rows.Err()
 }
 
 // createOptionAllowed is whether the screen that asks for a new option may

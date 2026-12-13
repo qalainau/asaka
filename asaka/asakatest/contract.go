@@ -63,9 +63,10 @@ func ContractSavedViews(other func(*http.Request)) ContractOption {
 }
 
 type contractForm struct {
-	Fields      []contractField
-	Initial     map[string]any
-	Unsupported []struct{ Field, Reason string }
+	LiveEndpoint string `json:"live_endpoint"`
+	Fields       []contractField
+	Initial      map[string]any
+	Unsupported  []struct{ Field, Reason string }
 }
 type contractAction struct {
 	Name, Scope, Endpoint string
@@ -74,6 +75,14 @@ type contractAction struct {
 }
 
 type contractField struct {
+	SearchEndpoint string                                `json:"search_endpoint"`
+	SearchSample   *struct{ Query, Value, Label string } `json:"search_sample"`
+	OptionsFrom    string                                `json:"options_from"`
+	LiveUpdate     bool                                  `json:"live_update"`
+	Children       []contractField
+	BlockType      string         `json:"block_type"`
+	RowSample      map[string]any `json:"row_sample"`
+
 	UploadEndpoint               string `json:"upload_endpoint"`
 	Accept                       string
 	MaxSizeKB                    int                 `json:"max_size_kb"`
@@ -155,8 +164,8 @@ func CheckContract(t ContractTB, panel *asaka.Panel, serve func(*http.Request) *
 		Version string
 		Routes  []contractRoute
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &manifest); err != nil || (manifest.Version != "1" && manifest.Version != "2") {
-		t.Fatalf("contract %s manifest: invalid version 1 or 2 JSON: %v", o.role, err)
+	if err := json.Unmarshal(rec.Body.Bytes(), &manifest); err != nil || (manifest.Version != "1" && manifest.Version != "2" && manifest.Version != "3") {
+		t.Fatalf("contract %s manifest: invalid version 1, 2 or 3 JSON: %v", o.role, err)
 		return
 	}
 	run := func(name string, check func(ContractTB)) {
@@ -190,7 +199,10 @@ func CheckContract(t ContractTB, panel *asaka.Panel, serve func(*http.Request) *
 			}
 		})
 		if route.Kind == "resource_create" || ((route.Kind == "resource_edit" || route.Kind == "page") && route.Form != nil) {
-			run(route.Name+"/server", func(t ContractTB) { contractInvalidRequests(t, o.role, route, request) })
+			run(route.Name+"/server", func(t ContractTB) {
+				contractInvalidRequests(t, o.role, route, request)
+				contractReactiveRequests(t, o.role, route, request)
+			})
 		}
 		if route.Kind == "resource_create" && route.Form != nil && route.ExpectStatus == 0 && o.writes {
 			run(route.Name+"/create", func(t ContractTB) {
