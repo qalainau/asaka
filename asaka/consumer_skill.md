@@ -231,5 +231,17 @@ Stable hooks added: `data-asaka-search-option`, `data-asaka-custom-missing`, `da
 2. **Never use `"="` in conditions**: Use `asaka.OpEq` (`"=="`). `asaka.Package` rejects invalid condition operators at startup.
 3. **Date columns across DBs**: Use Laravel for Go's `date.Date` (not `time.Time`) for pure `DATE` columns so SQLite/MySQL/PostgreSQL comparisons match.
 4. **HeaderAction nil record**: `HeaderActions` invoke `Visible` and `Disabled` with `rec == nil`. Guard against `nil` if sharing callbacks with `RowActions`.
-5. **Diagnostics**: Run `go run . asaka:doctor` (or `asaka:doctor --json`) to check live DB schema parity on PostgreSQL, MySQL, or SQLite.
+5. **Diagnostics**: Run `go run . asaka:doctor` (or `asaka:doctor --json`) to check live DB schema parity on PostgreSQL, MySQL, or SQLite alongside declarative `BusinessRule` checks.
 6. **Inertia props**: Always use `snake_case` for all Inertia page prop keys (top-level and nested).
+
+---
+
+## 7. Reactive Expressions, Typed Forms, Approvals, Dry-run & Governance (v0.53.0–v0.55.0)
+
+- **Shared `Expression` AST**: Use `asaka.ExprState`, `ExprValue`, `ExprEq`, `ExprIn`, `ExprGt`, `ExprLt`, `ExprFilled`, `ExprNot`, `ExprAll`, `ExprAny`, `ExprIf`, `ExprSwitch` with `.HiddenWhen(expr)`, `.DisabledWhenExpr(expr)`, `.RequiredWhenExpr(expr)`, `.LabelWhenExpr(expr)`. Evaluated identically in browser and server; circular protection rules or hidden controllers return `422` (`code: "lock_resolution"`).
+- **Typed `FillUsing` / `SubmitUsing`**: Use `asaka.FillUsing[T]` / `asaka.SubmitUsing[T]` (and `PageFillUsing`, `PageSubmitUsing`, `ActionFillUsing`, `ActionSubmitUsing`) for struct-bound custom pages and action modals. Empty string `""` normalizes to `null` (`nil` pointer for `*string`, `*int64`, etc.).
+- **Repeater stable keys & operations**: Configure `MakeAddable`, `MakeDeletable`, `MakeDuplicable`, `MakeReorderable`, `WithMinItems`, `WithMaxItems`; subfield validation errors are keyed as `<field>.<item_key>.<subfield>`.
+- **Multi-stage `ApprovalFlow`**: Set `Resource.Approval` with conditional `ApprovalStep` (`When` / `WhenFunc`), `Approvers`, `Delegates`, and callbacks (`OnApproved`, `OnRejected`, `OnCancelled`). Exposed uniformly via `ApprovalPanel.tsx`, `GET/POST {prefix}/{slug}/{id}/approval/{op}`, and MCP `{slug}_approval_status` / `{slug}_approval_action`.
+- **Transactional Dry-run**: Pass `dry_run=true` to Actions, Bulk Actions, CSV Import, or MCP write tools to run inside a rolled-back transaction and receive a structured `DryRunReport`.
+- **Safe AI Saved Views**: `POST {prefix}/{slug}/views/ai` converts EN/JA natural language into allowlist-sanitized `StructuredViewQuery` JSON (zero raw SQL).
+- **Channel Audit Trace & Business Doctor**: Record history automatically tracks `channel` (`ui`, `api`, `mcp`, `csv_import`, `job`, `approval`), `source_detail`, `request_id`, and actor (`GET /{slug}/{id}/history?channel=mcp`). Declare `Resource.BusinessRules` or `panel.WithBusinessRules(...)` for tenant-scoped anomaly detection via `GET/POST {prefix}/business-doctor`, `panel.RunBusinessDoctor(ctx)`, and `asaka:doctor`.

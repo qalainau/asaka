@@ -1434,3 +1434,43 @@ Asaka is designed so coding agents (Claude Code, Codex, Antigravity, Cursor) can
 5. **3-DB `asaka:doctor [--json]` & one-line `asakatest.VerifyApp`**:
    - `go run . asaka:doctor` (and `asaka:doctor --json`) validates live database schemas on PostgreSQL, MySQL, and SQLite alongside `ValidateModels()`.
    - `asakatest.VerifyApp(t, admin.Panel, client, asakatest.ContractWrites())` runs `Doctor` + `CheckContract` against a standard Laravel for Go `tests.New(t)` client in one line.
+
+---
+
+## Reactive `Expression` AST & Typed Form Binding (v0.53.0+)
+
+See the full guide: [docs/reactive-forms-and-contracts.md](docs/reactive-forms-and-contracts.md).
+
+- **Shared Server/Browser `Expression` AST**: Declare dynamic `hidden_when`, `disabled_expr`, `required_expr`, and `label_expr` rules using 12 JSON AST operators (`state`, `value`, `eq`, `in`, `gt`, `lt`, `filled`, `not`, `all`, `any`, `if`, `switch`). The browser evaluates them immediately with zero round-trips, and the server re-evaluates the exact same AST on submit—ignoring tampered values for hidden or disabled fields.
+- **Typed `FillUsing` / `SubmitUsing` + `null` convention**: Bind custom pages (`asaka.FillUsing[T]`, `asaka.SubmitUsing[T]`, `asaka.PageFillUsing`, `asaka.PageSubmitUsing`) and action modals (`asaka.ActionFillUsing`, `asaka.ActionSubmitUsing`) directly to Go structs. Empty string inputs (`""`) normalize to `null` and map to `nil` pointers (`*string`, `*int64`, `*bool`), while invalid non-empty values return HTTP `422`.
+- **Protocol Safety Valves**:
+  - **`lock-resolution`**: Circular protection dependencies (`circular_dependency`) and rules referencing hidden controllers (`hidden_controller`) are rejected with HTTP `422` (`"code": "lock_resolution"`). On the browser, user edits stay intact when a controller locks and later unlocks a field.
+  - **`saved_without_reload: true`**: When a Custom Page or Section Save writes successfully but reloading the latest state fails, the server returns `200 {"saved": true, "saved_without_reload": true, ...}` and the UI blocks duplicate submissions with a reload banner.
+- **TypeScript Contract -> JSON Schema Conformance Suite**: `contract/types.ts` compiles to `contract/contract.schema.json` (`npm run contract:schema`), validated alongside shared JSON conformance fixtures under `contract/conformance/` by both Go (`go test ./asaka -run TestConformance`) and Node (`npm --prefix asaka/ui test`).
+
+---
+
+## Stable-Key Repeaters, `HiddenSchemaComponent` & A11y (v0.54.0+)
+
+See [docs/reactive-forms-and-contracts.md](docs/reactive-forms-and-contracts.md) for details.
+
+- **Repeater stable item keys & granular operations**: Repeater rows use stable `_key` identifiers instead of array indexes, emit keyed validation errors (`<field>.<item_key>.<subfield>`) that never drift across mutations, and support server-validated `add`, `add` with `after`, `delete`, `duplicate`, and `reorder` operations (`MakeAddable`, `MakeDeletable`, `MakeDuplicable`, `MakeReorderable`, `WithMinItems`, `WithMaxItems`).
+- **`HiddenSchemaComponent` placeholders & partial `nodes` re-render**: Hidden components emit zero-leakage `{"type", "key", "hidden": true, "props": {}}` placeholders, and `POST {prefix}/{slug}/live` returns a `nodes` patch map so the browser replaces only changed nodes without re-rendering untouched subtrees.
+- **A11y & UX refinements**: Automatic focus on the first invalid field after HTTP `422` (including keyed repeater subfields), pluralized screen-reader live announcements (`zero`/`one`/`other`) for select search counts, and `:label`-templated `aria-label` attributes on search, clear, and remove controls.
+
+---
+
+## Enterprise Operations: Approvals, Dry-run, Safe AI Views, Channel Audit & Business Doctor (v0.55.0+)
+
+See the full guide with Go examples: [docs/enterprise-operations.md](docs/enterprise-operations.md).
+
+1. **Multi-Stage Approval Flow (`Resource.Approval`)**:
+   - Declarative conditional steps (`ApprovalStep.When` / `WhenFunc`), `submit` / `approve` / `reject` / `send_back` / `cancel` transitions, optional required rejection reasons, and delegated approval (`Delegates` -> records `delegated: true` and `on_behalf_of` in the audit trail).
+   - Unified across the bundled UI (`ApprovalPanel.tsx`), HTTP API (`GET/POST {prefix}/{slug}/{id}/approval/{op}`), and MCP tools (`{slug}_approval_status`, `{slug}_approval_action`).
+2. **Transactional Dry-run (`dry_run=true`)**:
+   - Supported across Header/Row/Bulk Actions, CSV Import, and MCP write tools. Executes full validation, authorization, hooks, and SQL inside a database transaction that always rolls back, returning a structured `DryRunReport` (`target_count`, `will_create`, `will_update`, `will_delete`, `refused_count`, `error_count`, `diffs`, `errors`). `ActionModal.tsx` includes a **Preview (Dry-run)** button before execution.
+3. **Natural Language -> Safe Saved View JSON (`POST {prefix}/{slug}/views/ai`)**:
+   - Translates EN/JA natural language prompts into typed filter/sort/group/tab/summary queries without ever generating raw SQL. Every field, option value, and sort column is allowlist-validated against the current user's `VisibleFor` permissions; built directly into `SavedViewsMenu.tsx`.
+4. **Channel-Aware Audit Trace & Declarative Business Doctor**:
+   - Automatically records `channel` (`ui` | `api` | `mcp` | `csv_import` | `job` | `approval`), `source_detail`, `request_id`, `actor_id`, and `actor_name` in `activity_logs`, with `?channel=` filtering and channel filter pills in `RecordHistory.tsx`.
+   - Register declarative `BusinessRule` checks on Resources (`Resource.BusinessRules`) or Panels (`panel.WithBusinessRules(...)`) to detect domain anomalies (with automatic tenant & soft-delete scoping) via `GET/POST {prefix}/business-doctor`, scheduled `panel.RunBusinessDoctor(ctx)`, notifications, and `asaka:doctor`.
