@@ -39,6 +39,18 @@ func (p *Panel) Doctor(ctx context.Context) ([]DoctorIssue, error) {
 			issues = append(issues, iss)
 		}
 	}
+	if bizResults, err := p.RunBusinessDoctor(qctx); err == nil {
+		for _, br := range bizResults {
+			if br.Count > 0 {
+				issues = append(issues, DoctorIssue{
+					Severity: br.Severity,
+					Resource: br.Resource,
+					Location: "business_rule:" + br.Key,
+					Message:  fmt.Sprintf("%s: %d anomalous record(s) detected", br.Label, br.Count),
+				})
+			}
+		}
+	}
 	return issues, nil
 }
 

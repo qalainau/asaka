@@ -1122,4 +1122,8 @@ type Resource struct {
 	DisablePresence   bool
 	DisableComments   bool
 	DisableLiveFields bool
+	// Approval defines a declarative multi-stage approval flow for this Resource.
+	Approval *ApprovalFlow
+	// BusinessRules defines declarative business-anomaly checks for this Resource.
+	BusinessRules []BusinessRule
 }

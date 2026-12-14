@@ -25,6 +25,7 @@ type ResourceSchema struct {
 	PaginationMode    string         `json:"pagination_mode,omitempty"`
 	PageMode          string         `json:"page_mode,omitempty"`
 	HasViewPage       bool           `json:"has_view_page,omitempty"`
+	HasApproval       bool           `json:"has_approval,omitempty"`
 	SoftDeletes       bool           `json:"soft_deletes,omitempty"`
 	ReorderColumn     string         `json:"reorder_column,omitempty"`
 	TableLayout       string         `json:"table_layout,omitempty"`

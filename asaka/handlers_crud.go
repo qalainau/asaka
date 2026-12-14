@@ -627,8 +627,28 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 		formData = cleaned
 	}
 
+	dryRun := body.DryRun || isDryRunQuery(r)
 	if !isHeader {
+		if dryRun {
+			opKind := "bulk_action"
+			if isAPI(r) {
+				opKind = "action"
+			}
+			report, resp := p.dryRunBulkAction(r, res, action, entries, formData, opKind)
+			if resp != nil {
+				return resp
+			}
+			return web.JSON(report)
+		}
 		return p.runBulkAction(r, res, action, entries, body, formData)
+	}
+
+	if dryRun {
+		report, resp := p.dryRunHeaderAction(r, res, action, formData, "action")
+		if resp != nil {
+			return resp
+		}
+		return web.JSON(report)
 	}
 
 	var msg string

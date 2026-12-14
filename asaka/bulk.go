@@ -117,6 +117,7 @@ type bulkBody struct {
 	Data     map[string]any    `json:"data"`
 	// RequestID is made by the screen for each request and echoed in the result, so "continue" resends only the request that the result belongs to.
 	RequestID string `json:"request_id"`
+	DryRun    bool   `json:"dry_run,omitempty"`
 	Selection *struct {
 		Mode   string            `json:"mode"`
 		IDs    []json.RawMessage `json:"ids"`

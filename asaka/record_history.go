@@ -33,13 +33,18 @@ type historyChange struct {
 	Restorable bool   `json:"restorable"`
 }
 type historyEntry struct {
-	ID         int64           `json:"id"`
-	Action     string          `json:"action"`
-	Summary    string          `json:"summary"`
-	CreatedAt  string          `json:"created_at"`
-	Changes    []historyChange `json:"changes"`
-	Restorable bool            `json:"restorable"`
-	Reason     string          `json:"reason"`
+	ID           int64           `json:"id"`
+	Action       string          `json:"action"`
+	Summary      string          `json:"summary"`
+	CreatedAt    string          `json:"created_at"`
+	Channel      string          `json:"channel"`
+	SourceDetail string          `json:"source_detail,omitempty"`
+	RequestID    string          `json:"request_id,omitempty"`
+	ActorID      string          `json:"actor_id,omitempty"`
+	ActorName    string          `json:"actor_name,omitempty"`
+	Changes      []historyChange `json:"changes"`
+	Restorable   bool            `json:"restorable"`
+	Reason       string          `json:"reason"`
 }
 type historySkipped struct {
 	Column string `json:"column"`
@@ -97,6 +102,12 @@ func historyFieldReason(f Field) string {
 func historyUpdated(action string) bool { return action == "updated" || action == "inline_updated" }
 
 func (p *Panel) readHistory(r *web.Request, res *Resource, key any, page int, entry int64) ([]historyEntry, error) {
+	channelFilter := ""
+	if r != nil && r.URL != nil {
+		if ch := strings.TrimSpace(r.URL.Query().Get("channel")); validAuditChannel(ch) {
+			channelFilter = ch
+		}
+	}
 	out := []historyEntry{}
 	where := `"resource_slug"=$1 AND "record_id"=$2`
 	args := []any{res.Slug, sqlKey(key)}
@@ -105,7 +116,7 @@ func (p *Panel) readHistory(r *web.Request, res *Resource, key any, page int, en
 		args = append(args, entry)
 	}
 	q := `SELECT "id", "action", "summary", "created_at", "changes" FROM "activity_logs" WHERE ` + where + ` ORDER BY "created_at" DESC, "id" DESC`
-	if entry == 0 {
+	if entry == 0 && channelFilter == "" {
 		q += fmt.Sprintf(" LIMIT 21 OFFSET %d", (page-1)*20)
 	}
 	q, args = p.Dialect.RewriteSQLWithArgs(q, args...)
@@ -130,21 +141,40 @@ func (p *Panel) readHistory(r *web.Request, res *Resource, key any, page int, en
 		}
 		e.CreatedAt = historyTime(stamp)
 		e.Changes = []historyChange{}
-		var changes map[string]struct {
-			Old any `json:"old"`
-			New any `json:"new"`
+		meta := AuditMeta{Channel: AuditChannelUI}
+		if raw.Valid {
+			meta = extractAuditMetaFromChanges(raw.String)
 		}
+		e.Channel = meta.Channel
+		e.SourceDetail = meta.SourceDetail
+		e.RequestID = meta.RequestID
+		e.ActorID = meta.ActorID
+		e.ActorName = meta.ActorName
+		if channelFilter != "" && e.Channel != channelFilter {
+			continue
+		}
+		var changes map[string]json.RawMessage
 		// Corrupt or legacy changes are never restorable.
 		if raw.Valid {
-			decoder := json.NewDecoder(strings.NewReader(raw.String))
-			decoder.UseNumber()
-			if decoder.Decode(&changes) != nil {
+			if json.Unmarshal([]byte(raw.String), &changes) != nil {
 				changes = nil
 			}
 		}
-		for col, c := range changes {
+		for col, rawChange := range changes {
+			if col == "_meta" {
+				continue
+			}
 			f, ok := fields[col]
 			if !ok {
+				continue
+			}
+			var c struct {
+				Old any `json:"old"`
+				New any `json:"new"`
+			}
+			dec := json.NewDecoder(strings.NewReader(string(rawChange)))
+			dec.UseNumber()
+			if dec.Decode(&c) != nil {
 				continue
 			}
 			can := historyFieldReason(f) == "" && col != tenantCol && col != "id"

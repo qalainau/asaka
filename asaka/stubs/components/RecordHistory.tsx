@@ -6,7 +6,30 @@ import { useI18n } from '@/lib/i18n';
 import { useDialogFocus } from '@/lib/useDialogFocus';
 
 type Change = { column: string; label: string; old: unknown; new: unknown; restorable: boolean };
-type Entry = { id: number; action: string; summary: string; created_at: string; changes: Change[]; restorable: boolean; reason: string };
+type Entry = {
+    id: number;
+    action: string;
+    summary: string;
+    created_at: string;
+    channel?: string;
+    source_detail?: string;
+    request_id?: string;
+    actor_id?: string;
+    actor_name?: string;
+    changes: Change[];
+    restorable: boolean;
+    reason: string;
+};
+
+const CHANNELS = [
+    { key: '', label: 'All' },
+    { key: 'ui', label: 'UI' },
+    { key: 'api', label: 'API' },
+    { key: 'mcp', label: 'MCP' },
+    { key: 'csv_import', label: 'CSV' },
+    { key: 'job', label: 'Job' },
+    { key: 'approval', label: 'Approval' },
+];
 type Conflict = { column: string; label: string; current: unknown; will_restore: unknown };
 
 export function historyValue(value: unknown): string {
@@ -19,6 +42,7 @@ export default function RecordHistory({ endpoint, version }: { endpoint: string;
     const { t, tLabel } = useI18n();
     const fmt = useFormat();
     const [entries, setEntries] = useState<Entry[]>([]);
+    const [channel, setChannel] = useState('');
     const nextPage = useRef(2);
     const [more, setMore] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -38,13 +62,14 @@ export default function RecordHistory({ endpoint, version }: { endpoint: string;
         setBusy(true);
         setSelected(null);
         setConflicts([]);
-        fetch(`${endpoint}?page=1`, { headers: asakaHeaders(), signal: controller.signal })
+        const qs = channel ? `?page=1&channel=${encodeURIComponent(channel)}` : '?page=1';
+        fetch(`${endpoint}${qs}`, { headers: asakaHeaders(), signal: controller.signal })
             .then(async (res) => { if (!res.ok) throw new Error(); return res.json(); })
             .then((body) => { setEntries(body.data); setMore(body.has_more); })
             .catch(() => { if (!controller.signal.aborted) setError(t('historyFailed')); })
             .finally(() => { if (!controller.signal.aborted) setBusy(false); });
         return () => controller.abort();
-    }, [endpoint, version, t]);
+    }, [endpoint, version, channel, t]);
 
     const loadMore = async () => {
         if (lock.current) return;
@@ -88,12 +113,39 @@ export default function RecordHistory({ endpoint, version }: { endpoint: string;
     return (
         <details id="history" className="rounded-xl border border-slate-200 bg-white p-5 text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100" open={typeof window !== 'undefined' && window.location.hash === '#history'}>
             <summary className="cursor-pointer font-semibold focus-visible:ring-2 focus-visible:ring-cyan-500">{t('history')}</summary>
+            <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Channel filter">
+                {CHANNELS.map((ch) => (
+                    <button
+                        key={ch.key || 'all'}
+                        type="button"
+                        aria-pressed={channel === ch.key}
+                        onClick={() => setChannel(ch.key)}
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition ${
+                            channel === ch.key
+                                ? 'bg-cyan-700 text-white'
+                                : 'border border-slate-300 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+                        }`}
+                    >
+                        {ch.label}
+                    </button>
+                ))}
+            </div>
             {error && <p role="alert" className="mt-3 text-rose-700 dark:text-rose-400">{error}</p>}
             <div aria-busy={busy} className="mt-4 space-y-4">
                 {!busy && entries.length === 0 && <p>{t('historyEmpty')}</p>}
                 {entries.map((entry) => (
                     <article key={entry.id} className="space-y-2 border-b border-slate-200 pb-4 dark:border-slate-700">
-                        <p><time dateTime={entry.created_at}>{fmt.dateTime(entry.created_at)}</time> · {entry.summary}</p>
+                        <p className="flex flex-wrap items-center gap-2">
+                            <time dateTime={entry.created_at}>{fmt.dateTime(entry.created_at)}</time>
+                            {entry.channel && (
+                                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                                    {entry.channel}
+                                </span>
+                            )}
+                            {entry.actor_name && <span className="text-xs text-slate-500 dark:text-slate-400">by {entry.actor_name}</span>}
+                            {entry.source_detail && <span className="text-xs text-slate-500 dark:text-slate-400">({entry.source_detail})</span>}
+                            <span>· {entry.summary}</span>
+                        </p>
                         <ul className="space-y-1 text-sm">
                             {entry.changes.map((c) => <li key={c.column}>{tLabel(c.label)}: <bdi>{historyValue(c.old)}</bdi> → <bdi>{historyValue(c.new)}</bdi></li>)}
                         </ul>

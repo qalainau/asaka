@@ -93,6 +93,7 @@ type Panel struct {
 	systemPages        *SystemPages
 	bundledUI          *bundledUI
 	Contract           *ContractConfig
+	BusinessRules      []BusinessRule
 	strictModelColumns bool
 
 	broadcastNotifications bool
@@ -651,6 +652,7 @@ func (p *Panel) mount(route *routing.Router) {
 		}
 		base := fmt.Sprintf("%s/%s", p.Prefix, res.Slug)
 		route.Get(base, p.withGuard(forRes(p.handleIndex)))
+		route.Post(base+"/views/ai", p.withGuard(forRes(p.handleAISavedView)))
 		if p.savedViews.Enabled {
 			route.Get(base+"/views", p.withGuard(forRes(p.handleSavedViews)))
 			route.Post(base+"/views", p.withGuard(forRes(p.handleSavedViews)))
@@ -673,6 +675,10 @@ func (p *Panel) mount(route *routing.Router) {
 		route.Delete(base+"/_api/force-delete/{id}", p.withGuard(forRes(p.handleForceDelete)))
 		route.Post(base, p.withGuard(forRes(p.handleStore)))
 		route.Get(base+"/{id}", p.withGuard(forRes(p.handleViewPage)))
+		if res.Approval != nil {
+			route.Get(base+"/{id}/approval", p.withGuard(forRes(p.handleApprovalShow)))
+			route.Post(base+"/{id}/approval/{op}", p.withGuard(forRes(p.handleApprovalAction)))
+		}
 		route.Get(base+"/{id}/history", p.withGuard(forHistory(p.handleRecordHistory)))
 		route.Post(base+"/{id}/history/{entry}/restore", p.withGuard(forHistory(p.handleHistoryRestore)))
 		route.Get(base+"/{id}/pdf", p.withGuard(forRes(p.handleRecordPDF)))
@@ -688,6 +694,8 @@ func (p *Panel) mount(route *routing.Router) {
 		route.Delete(base+"/{id}/related/{relSlug}/{childId}", p.withGuard(forRes(p.handleRelatedDestroy)))
 		route.Delete(base+"/{id}", p.withGuard(forRes(p.handleDestroy)))
 	}
+	route.Get(p.Prefix+"/business-doctor", p.withGuard(p.handleBusinessDoctor))
+	route.Post(p.Prefix+"/business-doctor/run", p.withGuard(p.handleBusinessDoctor))
 }
 
 // PanelMeta returns the Inertia `panel` prop that AdminLayout expects, for

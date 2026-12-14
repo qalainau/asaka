@@ -87,6 +87,7 @@ func (res *Resource) toSchema() ResourceSchema {
 		PaginationMode:    string(res.PaginationMode.Normalized()),
 		PageMode:          pageMode,
 		HasViewPage:       res.HasViewPage,
+		HasApproval:       res.Approval != nil,
 		SoftDeletes:       res.SoftDeletes,
 		ReorderColumn:     res.ReorderColumn,
 		TableLayout:       tableLayout,

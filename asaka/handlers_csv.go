@@ -22,15 +22,25 @@ func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
 	}
 
 	var reader io.Reader
+	dryRun := isDryRunQuery(r)
+	filename := "upload.csv"
 	const maxSyncCSVBytes = 10 << 20 // 10 MiB ceiling for synchronous CSV import
 	ct := strings.ToLower(r.Header.Get("Content-Type"))
 	if strings.Contains(ct, "application/json") {
 		var body struct {
-			CSV string `json:"csv"`
+			CSV      string `json:"csv"`
+			DryRun   bool   `json:"dry_run"`
+			Filename string `json:"filename"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, maxSyncCSVBytes)).Decode(&body); err != nil {
 			r.Session().Flash("flash", p.tr(r).T("importFailedJSON"))
 			return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
+		}
+		if body.DryRun {
+			dryRun = true
+		}
+		if strings.TrimSpace(body.Filename) != "" {
+			filename = strings.TrimSpace(body.Filename)
 		}
 		reader = strings.NewReader(body.CSV)
 	} else {
@@ -38,7 +48,10 @@ func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
 			r.Session().Flash("flash", p.tr(r).T("importFailedFile"))
 			return web.Redirect(fmt.Sprintf("%s/%s", p.Prefix, res.Slug))
 		}
-		file, _, err := r.FormFile("file")
+		if v := strings.ToLower(strings.TrimSpace(r.FormValue("dry_run"))); v == "true" || v == "1" {
+			dryRun = true
+		}
+		file, header, err := r.FormFile("file")
 		if err != nil {
 			if csvText := r.FormValue("csv"); strings.TrimSpace(csvText) != "" {
 				reader = io.LimitReader(strings.NewReader(csvText), maxSyncCSVBytes)
@@ -48,9 +61,21 @@ func (p *Panel) handleImportCSV(r *web.Request, res *Resource) *web.Response {
 			}
 		} else {
 			defer file.Close()
+			if header != nil && header.Filename != "" {
+				filename = header.Filename
+			}
 			reader = io.LimitReader(file, maxSyncCSVBytes)
 		}
 	}
+
+	if dryRun {
+		report, err := p.dryRunImportCSV(r, res, reader)
+		if err != nil {
+			return web.JSON(map[string]any{"errors": map[string]string{"_form": err.Error()}}).WithStatus(http.StatusUnprocessableEntity)
+		}
+		return web.JSON(report)
+	}
+	_ = filename
 
 	const maxImportRows = 200
 	parsedRows, parseSkipped, err := parseCSVRows(res, reader, maxImportRows)
@@ -377,10 +402,11 @@ func (p *Panel) recordActivityKey(ctx context.Context, resourceSlug string, key 
 	}
 	var q string
 	var args []any
-	if len(changes) > 0 && p.activityHasChanges(ctx) {
+	if p.activityHasChanges(ctx) {
+		meta := p.resolveAuditMeta(ctx)
 		q, args = p.Dialect.RewriteSQLWithArgs(
 			`INSERT INTO "activity_logs" ("resource_slug", "record_id", "action", "summary", "changes", "created_at") VALUES ($1, $2, $3, $4, $5, $6)`,
-			resourceSlug, recVal, action, summary, changesJSON(changes), time.Now(),
+			resourceSlug, recVal, action, summary, changesWithMetaJSON(changes, meta), time.Now(),
 		)
 	} else {
 		q, args = p.Dialect.RewriteSQLWithArgs(

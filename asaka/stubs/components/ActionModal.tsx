@@ -72,6 +72,17 @@ export default function ActionModal({
     const [formData, setFormData] = useState<Record<string, unknown>>({});
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [submitting, setSubmitting] = useState(false);
+    const [dryRunning, setDryRunning] = useState(false);
+    const [dryRunReport, setDryRunReport] = useState<{
+        target_count: number;
+        will_create: number;
+        will_update: number;
+        will_delete: number;
+        refused_count: number;
+        error_count: number;
+        message?: string;
+        errors?: { id?: string; status: string; message: string }[];
+    } | null>(null);
     const [savedWithoutReload, setSavedWithoutReload] = useState<string | null>(null);
 
     useEffect(() => {
@@ -85,6 +96,7 @@ export default function ActionModal({
         }
         setFormData(init);
         setErrors({});
+        setDryRunReport(null);
         setSavedWithoutReload(null);
     }, [action]);
 
@@ -96,6 +108,39 @@ export default function ActionModal({
     const description = rawDescription ? tLabel(rawDescription) : rawDescription;
     const submitLabel = tLabel(action.modal_submit_label || action.label);
     const btnCls = TONE_BTN[action.tone || 'default'] ?? TONE_BTN.default;
+
+    const handleDryRun = async () => {
+        if (dryRunning || submitting) return;
+        setDryRunning(true);
+        setErrors({});
+        setDryRunReport(null);
+        try {
+            const payload: Record<string, unknown> = selection
+                ? { ...selection, data: formData, dry_run: true }
+                : { ids, data: formData, dry_run: true };
+            const res = await fetch(endpoint, {
+                method: 'POST',
+                headers: asakaHeaders(true),
+                body: JSON.stringify(payload),
+            });
+            const body = await res.json().catch(() => ({}));
+            if (res.status === 422 || res.status === 409) {
+                const errs: Record<string, string> = body.errors ?? {};
+                setErrors(errs);
+                scheduleFocusFirstError(errs, dialogRef.current);
+                return;
+            }
+            if (!res.ok) {
+                setErrors({ _form: t('bulkRequestFailedStatus', { status: res.status }) });
+                return;
+            }
+            setDryRunReport(body);
+        } catch {
+            setErrors({ _form: t('bulkRequestFailed') });
+        } finally {
+            setDryRunning(false);
+        }
+    };
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -185,6 +230,26 @@ export default function ActionModal({
                         </button>
                     </div>
                 )}
+                {dryRunReport && (
+                    <div
+                        role="status"
+                        data-asaka-dry-run-report
+                        className="mb-4 space-y-1 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2.5 text-xs text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200"
+                    >
+                        <div className="font-semibold">Dry-run Preview (rolled back, zero side effects)</div>
+                        <div>
+                            Targets: {dryRunReport.target_count} · Update: {dryRunReport.will_update} · Refused: {dryRunReport.refused_count} · Errors: {dryRunReport.error_count}
+                        </div>
+                        {dryRunReport.message && <div>{dryRunReport.message}</div>}
+                        {dryRunReport.errors && dryRunReport.errors.length > 0 && (
+                            <ul className="list-disc ps-4 text-rose-700 dark:text-rose-300">
+                                {dryRunReport.errors.slice(0, 5).map((e, i) => (
+                                    <li key={i}>{e.id ? `#${e.id}: ` : ''}{e.message}</li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
+                )}
                 {errors._form && (
                     <div className="mb-4 rounded-lg border border-rose-500/30 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
                         {errors._form}
@@ -214,6 +279,16 @@ export default function ActionModal({
                     className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
                     {t('cancel')}
+                </button>
+                <button
+                    type="button"
+                    data-asaka-action-dry-run
+                    disabled={dryRunning || submitting || Boolean(savedWithoutReload)}
+                    onClick={() => void handleDryRun()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400 bg-white px-3.5 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-50 disabled:opacity-50 dark:border-sky-700 dark:bg-slate-800 dark:text-sky-300"
+                >
+                    {dryRunning && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    Preview (Dry-run)
                 </button>
                 <button
                     data-asaka-action-submit

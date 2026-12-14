@@ -44,6 +44,9 @@ export default function SavedViewsMenu({ baseUrl, views, active, query, hiddenCo
     const [busy, setBusy] = useState(false);
     const locked = useRef(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
+    const [aiPrompt, setAiPrompt] = useState('');
+    const [aiBusy, setAiBusy] = useState(false);
+    const [aiResult, setAiResult] = useState<{ url: string; suggested_name: string; query_params: Record<string, string> } | null>(null);
     const wrapper = useRef<HTMLDivElement>(null);
     const trigger = useRef<HTMLButtonElement>(null);
     const popover = usePopoverFocus(open, () => setOpen(false));
@@ -54,7 +57,30 @@ export default function SavedViewsMenu({ baseUrl, views, active, query, hiddenCo
             if (!wrapper.current?.contains(event.target as Node)) setOpen(false);
         };
         document.addEventListener('mousedown', close);
-        return () => document.removeEventListener('mousedown', close);
+        const runAiView = async (event: React.FormEvent) => {
+        event.preventDefault();
+        if (!aiPrompt.trim() || aiBusy) return;
+        setAiBusy(true);
+        setErrors({});
+        try {
+            const res = await fetch(`${baseUrl}/views/ai`, {
+                method: 'POST',
+                headers: asakaHeaders(true),
+                body: JSON.stringify({ prompt: aiPrompt.trim() }),
+            });
+            const body = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setErrors(body.errors ?? { request: t('savedViewError') });
+                return;
+            }
+            setAiResult(body);
+        } catch {
+            setErrors({ request: t('savedViewError') });
+        } finally {
+            setAiBusy(false);
+        }
+    };
+    return () => document.removeEventListener('mousedown', close);
     }, [open]);
     const begin = (next: 'save' | 'rename' | 'delete') => {
         if (locked.current) return;
@@ -105,11 +131,62 @@ export default function SavedViewsMenu({ baseUrl, views, active, query, hiddenCo
             setBusy(false);
         }
     };
+    const runAiView = async (event: React.FormEvent) => {
+        event.preventDefault();
+        if (!aiPrompt.trim() || aiBusy) return;
+        setAiBusy(true);
+        setErrors({});
+        try {
+            const res = await fetch(`${baseUrl}/views/ai`, {
+                method: 'POST',
+                headers: asakaHeaders(true),
+                body: JSON.stringify({ prompt: aiPrompt.trim() }),
+            });
+            const body = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setErrors(body.errors ?? { request: t('savedViewError') });
+                return;
+            }
+            setAiResult(body);
+        } catch {
+            setErrors({ request: t('savedViewError') });
+        } finally {
+            setAiBusy(false);
+        }
+    };
     return (
         <div ref={wrapper} className="relative">
             <button ref={trigger} type="button" className={buttonClass} aria-expanded={open} onClick={() => setOpen(!open)}>{t('savedViews')}</button>
             {open && (
-                <div ref={popover} role="group" aria-label={t('savedViews')} className="absolute start-0 z-30 mt-1.5 max-h-96 w-64 overflow-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                <div ref={popover} role="group" aria-label={t('savedViews')} className="absolute start-0 z-30 mt-1.5 max-h-96 w-72 overflow-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                    <form onSubmit={runAiView} className="mb-2 border-b border-slate-100 pb-2 dark:border-slate-800">
+                        <label className="block px-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                            AI Filter View
+                            <div className="mt-1 flex gap-1">
+                                <input
+                                    type="text"
+                                    value={aiPrompt}
+                                    onChange={(e) => setAiPrompt(e.target.value)}
+                                    placeholder="e.g. unpaid orders sorted by amount..."
+                                    className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                                />
+                                <button type="submit" disabled={aiBusy} className={buttonClass}>
+                                    {aiBusy ? '...' : 'Go'}
+                                </button>
+                            </div>
+                        </label>
+                        {aiResult && (
+                            <div className="mt-1.5 flex items-center justify-between gap-1 rounded-md bg-cyan-50 px-2 py-1 text-[11px] text-cyan-900 dark:bg-cyan-950/40 dark:text-cyan-200">
+                                <button
+                                    type="button"
+                                    className="truncate font-semibold underline"
+                                    onClick={() => { setOpen(false); router.get(aiResult.url); }}
+                                >
+                                    Apply: {aiResult.suggested_name}
+                                </button>
+                            </div>
+                        )}
+                    </form>
                     {[true, false].filter((mine) => views.some((v) => v.mine === mine)).map((mine) => (
                         <div key={String(mine)}>
                             <div className="px-2 py-1 text-xs font-semibold text-slate-500 dark:text-slate-400">{t(mine ? 'myViews' : 'sharedViews')}</div>

@@ -2,6 +2,16 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.55.0] - 2026-12-14
+
+### Added
+- **Multi-stage Approval Flow (`ApprovalFlow`)**: Declarative multi-stage approvals on Resources with conditional step branching (`Expression` / `WhenFunc`), `submit` / `approve` / `reject` / `send_back` / `cancel` transitions, required rejection reasons, and delegated approval (`delegated`, `on_behalf_of`) audited consistently across UI (`ApprovalPanel.tsx`), HTTP API (`/{slug}/{id}/approval/{op}`), and MCP tools (`{slug}_approval_status`, `{slug}_approval_action`).
+- **Transactional Dry-run (`dry_run=true`)**: Shared dry-run support across Header/Row/Bulk Actions, CSV Import, and MCP write tools. Runs real validation, authorization, hooks, and SQL inside a database transaction that always rolls back, returning a structured `DryRunReport` (`target_count`, `will_create`, `will_update`, `will_delete`, `refused_count`, `error_count`, `diffs`, `errors`) with a built-in "Preview (Dry-run)" flow in `ActionModal.tsx`.
+- **Natural Language -> Safe Saved View JSON (`POST /{slug}/views/ai`)**: Generates structured, allowlist-sanitized filter/sort/group/tab/summary queries from natural language prompts (EN/JA, with LLM or deterministic fallback) without ever producing raw SQL; rejects unauthorized or `VisibleFor`-hidden columns and integrates with `SavedViewsMenu.tsx` for immediate apply & save.
+- **Channel-Aware Audit Trace & Declarative Business Doctor**:
+  - Automatically records ingress provenance (`channel`: `ui` | `api` | `mcp` | `csv_import` | `job` | `approval`, `source_detail`, `request_id`, `actor_id`, `actor_name`) in `activity_logs` and adds `?channel=` filtering + channel filter pills in `RecordHistory.tsx`.
+  - Adds declarative `BusinessRule` checks on Resources and Panels (`Panel.RunBusinessDoctor`, `GET/POST {prefix}/business-doctor`, optional notifications, and `asaka:doctor` CLI integration) with automatic tenant scoping, soft-delete filtering, and direct record links.
+
 ## [v0.54.0] - 2026-12-14
 
 ### Added

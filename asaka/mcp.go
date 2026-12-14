@@ -206,7 +206,7 @@ func (m *mcpRequest) server() *mcp.Server {
 	if name == "" {
 		name = m.p.Title
 	}
-	server := mcp.NewServer(&mcp.Implementation{Name: name, Version: "0.54.0"}, &mcp.ServerOptions{Instructions: cfg.Instructions})
+	server := mcp.NewServer(&mcp.Implementation{Name: name, Version: "0.55.0"}, &mcp.ServerOptions{Instructions: cfg.Instructions})
 	var discovery struct {
 		Resources []struct {
 			Name   string `json:"name"`
@@ -243,6 +243,9 @@ func (m *mcpRequest) server() *mcp.Server {
 				panic(fmt.Sprintf("asaka: MCP action %s schema: %v", action.Name, err))
 			}
 			m.add(server, res, ad.Name, action, schema, false)
+		}
+		if res != nil && res.Approval != nil {
+			m.addApprovalTools(server, res)
 		}
 	}
 	m.addActionRunTools(server)
@@ -339,7 +342,7 @@ func mcpActionSchema(action *Action, fields []mcpFormField, header bool) (map[st
 			definitions = defs
 		}
 	}
-	input := map[string]any{"data": dataSchema, "confirmation": scalarSchema("string")}
+	input := map[string]any{"data": dataSchema, "confirmation": scalarSchema("string"), "dry_run": scalarSchema("boolean")}
 	req := []string{}
 	if len(required) > 0 {
 		req = append(req, "data")
@@ -478,7 +481,7 @@ func (m *mcpRequest) add(s *mcp.Server, res *Resource, operation string, action 
 			if header && (!out.Policy.AllowsUpdate(r) || !out.Policy.AllowsView(r) || (action.Visible != nil && !action.Visible(nil)) || (action.Disabled != nil && action.Disabled(nil))) {
 				return mcpFailure("Forbidden"), nil
 			}
-			if action.RequiresConfirmation {
+			if action.RequiresConfirmation && !body.DryRun {
 				result, err := m.confirm(r, out, action, body, args, header)
 				if err != nil {
 					return mcpFailure(err.Error()), nil
@@ -487,6 +490,10 @@ func (m *mcpRequest) add(s *mcp.Server, res *Resource, operation string, action 
 					return result, nil
 				}
 			}
+			r = r.WithContext(WithAuditMeta(r, AuditMeta{
+				Channel:      AuditChannelMCP,
+				SourceDetail: res.Slug + "_" + action.Name,
+			}))
 			r.Body = io.NopCloser(bytes.NewReader(b))
 			r.SetPathValue("action", action.Name)
 			response = m.p.handleAction(r, out)

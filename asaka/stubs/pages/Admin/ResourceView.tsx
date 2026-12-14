@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import ActionModal, { type ActionDef } from '@/components/ActionModal';
 import AdminLayout, { type NavItemDef, type PanelMeta } from '@/components/AdminLayout';
+import ApprovalPanel from '@/components/ApprovalPanel';
 import { CommentsPanel, newCollabClientId, PresenceBar, usePresenceWatcher } from '@/components/Collaboration';
 import InfolistRenderer, { type InfolistNode } from '@/components/InfolistRenderer';
 import { type AsakaNotification, RECORD_SAVED_EVENT, type RecordSaved } from '@/components/NotificationCenter';
@@ -26,6 +27,7 @@ type ResourceSchemaProp = {
     disable_presence?: boolean;
     disable_comments?: boolean;
     disable_live_fields?: boolean;
+    has_approval?: boolean;
 };
 
 export default function ResourceView({
@@ -230,6 +232,10 @@ export default function ResourceView({
                             relation={relations[activeRelIdx] ?? relations[0]}
                         />
                     </div>
+                )}
+
+                {resource.has_approval && (
+                    <ApprovalPanel endpoint={`${panel.prefix}/${resource.slug}/${encodeURIComponent(id)}/approval`} />
                 )}
 
                 {record_history && record_version && <RecordHistory key={`${resource.slug}/${id}`} endpoint={`${panel.prefix}/${resource.slug}/${encodeURIComponent(id)}/history`} version={record_version} />}
