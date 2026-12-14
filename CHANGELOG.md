@@ -2,6 +2,12 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.55.1] - 2026-12-14
+
+### Documentation
+- Added comprehensive guides `docs/reactive-forms-and-contracts.md` and `docs/enterprise-operations.md` covering v0.53.0–v0.55.0 features (`Expression` AST, typed `FillUsing`/`SubmitUsing` + `null` convention, `lock-resolution`, `saved_without_reload`, stable-key Repeaters, `HiddenSchemaComponent` + `nodes`, A11y, `ApprovalFlow`, transactional `dry_run=true`, safe AI Saved Views, Channel Audit Trace, and declarative Business Doctor).
+- Updated `README.md` and the embedded Agent Skill (`asaka.ConsumerSkill()`) so Go module consumers receive the latest documentation and agent guidance.
+
 ## [v0.55.0] - 2026-12-14
 
 ### Added
