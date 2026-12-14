@@ -51,6 +51,10 @@ func ActionInput[T any](a Action, run func(context.Context, []int64, T) (string,
 type actionInputError struct{ error }
 
 func actionInputResponse(err error) *web.Response {
+	var valErr *FieldValidationError
+	if errors.As(err, &valErr) {
+		return web.JSON(map[string]any{"errors": valErr.Errors}).WithStatus(422)
+	}
 	var inputErr *actionInputError
 	if !errors.As(err, &inputErr) {
 		return nil

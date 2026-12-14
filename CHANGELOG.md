@@ -2,6 +2,16 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.53.0] - 2026-12-14
+
+### Added
+- **Shared Server/Browser `Expression` AST**: Added a JSON AST (`asaka.Expression` and `asaka/stubs/lib/expression.ts`) with 12 operators (`state`, `value`, `eq`, `in`, `gt`, `lt`, `filled`, `not`, `all`, `any`, `if`, `switch`) for zero-roundtrip client-side reactivity (`hidden_when`, `disabled_expr`, `required_expr`, `label_expr`) with matching server-side re-evaluation that ignores tampered inputs for hidden or disabled fields.
+- **Typed `FillUsing` / `SubmitUsing` with `null` convention**: Added generic `FillUsing[T]`, `SubmitUsing[T]`, `PageFillUsing[T]`, `PageSubmitUsing[T]`, `ActionFillUsing[T]`, and `ActionSubmitUsing[T]` helpers for binding custom pages and action modals directly to Go structs; empty string inputs (`""`) normalize to `null` and map to `nil` pointers (`*string`, `*int64`, etc.).
+- **TypeScript Contract -> JSON Schema & Conformance Suite**: Added `contract/types.ts`, `npm run contract:schema` (`contract/generate-schema.mjs` -> `contract/contract.schema.json`), language-agnostic JSON fixtures under `contract/conformance/`, and Go + Node conformance test suites (`asaka/conformance_test.go`, `asaka/ui/scripts/expression-conformance.test.mjs`).
+- **Protocol Safety Valves (`saved_without_reload` & `lock-resolution`)**:
+  - Custom page and section saves return `200 {"saved": true, "saved_without_reload": true, ...}` when a write succeeds but post-save state reload fails; the bundled UI blocks double submission and prompts the user to reload.
+  - `ResolveSchemaLocks` rejects circular protection dependencies (`circular_dependency`) and rules referencing hidden controllers (`hidden_controller`) with `422 {"code": "lock_resolution", ...}`, while browser forms preserve user edits across lock/unlock cycles.
+
 ## [v0.52.1] - 2026-12-13
 
 ### Fixed

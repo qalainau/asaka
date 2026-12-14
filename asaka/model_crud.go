@@ -267,6 +267,13 @@ func (p *Panel) handleStoreModel(r *web.Request, res *Resource) *web.Response {
 	if resp := refuseNotEditableCreate(p.tr(r), res, payload); resp != nil {
 		return resp
 	}
+	if len(res.FormSchema) > 0 && schemaHasReactiveRules(res.FormSchema) {
+		resolved, lockErr := ResolveSchemaLocks(res.FormSchema, payload, nil, res.hiddenFields, "create")
+		if lockErr != nil {
+			return lockErr.Response()
+		}
+		payload = resolved.SanitizedPayload
+	}
 	if res.Hooks.BeforeCreate != nil {
 		payload, err = res.Hooks.BeforeCreate(r, payload)
 		if err != nil {
@@ -395,6 +402,17 @@ func (p *Panel) updateModelPayload(r *web.Request, res *Resource, key any, paylo
 	}
 	if resp := p.refuseNotEditable(r, res, key, payload); resp != nil {
 		return resp
+	}
+	if restore == nil && len(full.FormSchema) > 0 && schemaHasReactiveRules(full.FormSchema) {
+		existing, fetchErr := p.fetchRecordByID(r, full, key, full.SoftDeletes)
+		if fetchErr != nil {
+			return web.Fail(fetchErr)
+		}
+		resolved, lockErr := ResolveSchemaLocks(full.FormSchema, payload, existing, full.hiddenFields, "edit")
+		if lockErr != nil {
+			return lockErr.Response()
+		}
+		payload = resolved.SanitizedPayload
 	}
 	tc := p.tenantCondOf(r, res)
 	if resp := p.precheckVersion(r, full, key, meta); resp != nil {

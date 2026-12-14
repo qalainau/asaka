@@ -332,6 +332,8 @@ type Action struct {
 	OpenInNewTab         bool                                                                        `json:"open_in_new_tab,omitempty"`
 	Run                  func(ctx context.Context, ids []int64) (string, error)                      `json:"-"`
 	RunWithForm          func(ctx context.Context, ids []int64, data map[string]any) (string, error) `json:"-"`
+	FillForm             func(ctx context.Context, record map[string]any) (map[string]any, error)    `json:"-"`
+	InitialData          map[string]any                                                              `json:"initial_data,omitempty"`
 	// Visible hides an action when false; header actions receive nil since v0.44.
 	Visible func(record map[string]any) bool `json:"-"`
 	// Disabled disables the button and refuses execution when true; header actions receive nil since v0.44.
@@ -383,6 +385,10 @@ func (a Action) WithRun(fn func(context.Context, []int64) (string, error)) Actio
 }
 func (a Action) WithRunForm(fn func(context.Context, []int64, map[string]any) (string, error)) Action {
 	a.RunWithForm = fn
+	return a
+}
+func (a Action) WithFillForm(fn func(context.Context, map[string]any) (map[string]any, error)) Action {
+	a.FillForm = fn
 	return a
 }
 
@@ -592,6 +598,11 @@ type Field struct {
 	// NotEditable is set by the panel, on the copy of the Field that it sends,
 	// when EditableFor refuses the request: the form shows the value read-only.
 	NotEditable bool `json:"not_editable,omitempty"`
+	// Reactive Expression AST rules (also promoted to SchemaNode by FieldNode).
+	HiddenWhenExpr *Expression `json:"hidden_when,omitempty"`
+	RequiredExpr   *Expression `json:"required_expr,omitempty"`
+	DisabledExpr   *Expression `json:"disabled_expr,omitempty"`
+	LabelExpr      *Expression `json:"label_expr,omitempty"`
 }
 
 func TextInput(name, label string) Field {
@@ -922,7 +933,11 @@ func (f Field) EditableFor(allow func(*web.Request) bool) Field {
 	f.EditableIf = allow
 	return f
 }
-func (f Field) MakeDehydrated(save bool) Field { f.SkipSave = !save; return f }
+func (f Field) MakeDehydrated(save bool) Field          { f.SkipSave = !save; return f }
+func (f Field) HiddenWhen(expr *Expression) Field       { f.HiddenWhenExpr = expr; return f }
+func (f Field) RequiredWhenExpr(expr *Expression) Field { f.RequiredExpr = expr; return f }
+func (f Field) DisabledWhenExpr(expr *Expression) Field { f.DisabledExpr = expr; return f }
+func (f Field) LabelWhenExpr(expr *Expression) Field    { f.LabelExpr = expr; return f }
 func (f Field) MakeHiddenOn(op string) Field   { f.HiddenOn = op; return f }
 func (f Field) MakeLive(debounceMs ...int) Field {
 	f.Live = true

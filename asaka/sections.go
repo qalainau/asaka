@@ -2,6 +2,7 @@ package asaka
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"unicode"
@@ -142,7 +143,15 @@ func (res *Resource) sectionResource(t translator, key string, payload map[strin
 func (p *Panel) sectionSaved(r *web.Request, full, section *Resource, key any) *web.Response {
 	record, err := p.fetchRecordByID(r, full, key, full.SoftDeletes)
 	if err != nil {
-		return web.Fail(err)
+		slog.WarnContext(r, "asaka: section saved but record reload failed", "resource", full.Slug, "error", err)
+		return web.JSON(map[string]any{
+			"saved":                true,
+			"saved_without_reload": true,
+			"message":              p.tr(r).record("flashUpdated", full.SingularLabel, key),
+			"version":              "",
+			"values":               map[string]any{},
+			"record":               nil,
+		})
 	}
 	if record == nil {
 		// The row is there, in the tenant, but not in the user's Scope: it was saved and left it.
@@ -151,7 +160,15 @@ func (p *Panel) sectionSaved(r *web.Request, full, section *Resource, key any) *
 		tc.scope = nil
 		row, err := p.readRecordRow(r, tc, full, key, false)
 		if err != nil {
-			return web.Fail(err)
+			slog.WarnContext(r, "asaka: section saved but scope recheck failed", "resource", full.Slug, "error", err)
+			return web.JSON(map[string]any{
+				"saved":                true,
+				"saved_without_reload": true,
+				"message":              p.tr(r).record("flashUpdated", full.SingularLabel, key),
+				"version":              "",
+				"values":               map[string]any{},
+				"record":               nil,
+			})
 		}
 		if row == nil {
 			return web.Abort(http.StatusNotFound)
@@ -163,7 +180,15 @@ func (p *Panel) sectionSaved(r *web.Request, full, section *Resource, key any) *
 	}
 	version, err := p.recordVersion(r, full, key)
 	if err != nil {
-		return web.Fail(err)
+		slog.WarnContext(r, "asaka: section saved but version reload failed", "resource", full.Slug, "error", err)
+		return web.JSON(map[string]any{
+			"saved":                true,
+			"saved_without_reload": true,
+			"message":              p.tr(r).record("flashUpdated", full.SingularLabel, key),
+			"version":              "",
+			"values":               map[string]any{},
+			"record":               nil,
+		})
 	}
 	full.stripPolicyColumns(record)
 	if full.Hooks.BeforeFill != nil {

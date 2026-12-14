@@ -2,7 +2,9 @@ package asaka
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -76,6 +78,16 @@ func (p *Panel) handleCustomPage(r *web.Request, page *Page) *web.Response {
 		submitLabel = "Save changes"
 	}
 
+	headerActions := make([]Action, len(page.HeaderActions))
+	copy(headerActions, page.HeaderActions)
+	for i := range headerActions {
+		if headerActions[i].FillForm != nil {
+			if initData, err := headerActions[i].FillForm(r, nil); err == nil && initData != nil {
+				headerActions[i].InitialData = initData
+			}
+		}
+	}
+
 	props := p.sharedPageProps(r)
 	props["page"] = map[string]any{
 		"slug":                page.Slug,
@@ -87,7 +99,7 @@ func (p *Panel) handleCustomPage(r *web.Request, page *Page) *web.Response {
 		"submit_label":        submitLabel,
 		"form_schema":         page.FormSchema,
 		"infolist_schema":     page.InfolistSchema,
-		"header_actions":      page.HeaderActions,
+		"header_actions":      headerActions,
 		"has_submit":          page.OnSubmit != nil,
 		"disable_presence":    page.DisablePresence,
 		"disable_comments":    page.DisableComments,
@@ -99,6 +111,9 @@ func (p *Panel) handleCustomPage(r *web.Request, page *Page) *web.Response {
 }
 
 func (p *Panel) handleCustomPageSubmit(r *web.Request, page *Page) *web.Response {
+	var originalFields []Field
+	collectSchemaFields(page.FormSchema, &originalFields)
+	policyRules := collectRules(r, nil, originalFields, page.InfolistSchema)
 	page = page.forRequest(r)
 	if page.CanAccess != nil && !page.CanAccess(r) {
 		return web.Abort(http.StatusForbidden)
@@ -114,24 +129,56 @@ func (p *Panel) handleCustomPageSubmit(r *web.Request, page *Page) *web.Response
 	clientID := sanitizeClientID(stringValue(payload["_client"]))
 	delete(payload, "_client")
 
-	var formFields []Field
-	formFields = schemaValidationFields(page.FormSchema, payload)
-	if errs := notEditableChangesOf(formFields, payload, nil); len(errs) > 0 {
-		stored := map[string]any{}
-		if page.LoadState != nil {
-			loaded, loadErr := page.LoadState(r)
-			if loadErr != nil {
-				return web.Fail(loadErr)
-			}
-			stored = loaded
+	var stored map[string]any
+	var storedLoaded bool
+	loadStored := func() (map[string]any, error) {
+		if storedLoaded {
+			return stored, nil
 		}
-		if errs = notEditableChangesOf(formFields, payload, stored); len(errs) > 0 {
+		storedLoaded = true
+		if page.LoadState == nil {
+			stored = map[string]any{}
+			return stored, nil
+		}
+		loaded, loadErr := page.LoadState(r)
+		if loadErr != nil {
+			return nil, loadErr
+		}
+		if loaded == nil {
+			loaded = map[string]any{}
+		}
+		stored = loaded
+		return stored, nil
+	}
+
+	var formFields []Field
+	if schemaHasReactiveRules(page.FormSchema) {
+		base, loadErr := loadStored()
+		if loadErr != nil {
+			return web.Fail(loadErr)
+		}
+		resolved, lockErr := ResolveSchemaLocks(page.FormSchema, payload, base, policyRules.hidden, "")
+		if lockErr != nil {
+			return lockErr.Response()
+		}
+		formFields = resolved.Fields
+		payload = resolved.SanitizedPayload
+	} else {
+		formFields = schemaValidationFields(page.FormSchema, payload)
+	}
+
+	if errs := notEditableChangesOf(formFields, payload, nil); len(errs) > 0 {
+		base, loadErr := loadStored()
+		if loadErr != nil {
+			return web.Fail(loadErr)
+		}
+		if errs = notEditableChangesOf(formFields, payload, base); len(errs) > 0 {
 			return notEditableResponse(p.tr(r), errs)
 		}
 	}
 	editable := formFields[:0:0]
 	for _, f := range formFields {
-		if !f.NotEditable {
+		if !f.NotEditable && !f.Disabled && !f.ReadOnly {
 			editable = append(editable, f)
 		}
 	}
@@ -152,11 +199,26 @@ func (p *Panel) handleCustomPageSubmit(r *web.Request, page *Page) *web.Response
 
 	msg, err := page.OnSubmit(r, cleaned)
 	if err != nil {
+		var valErr *FieldValidationError
+		if errors.As(err, &valErr) {
+			return web.JSON(map[string]any{"errors": valErr.Errors}).WithStatus(http.StatusUnprocessableEntity)
+		}
 		return web.Fail(err)
 	}
 	p.syncCollabAfterPageSave(r, page, cleaned, clientID)
 	if strings.TrimSpace(msg) == "" {
 		msg = p.tr(r).T("flashSaved", "title", p.tr(r).L(page.Title))
+	}
+
+	if page.LoadState != nil {
+		if _, reloadErr := page.LoadState(r); reloadErr != nil {
+			slog.WarnContext(r, "asaka: custom page saved but state reload failed", "page", page.Slug, "error", reloadErr)
+			return web.JSON(map[string]any{
+				"saved":                true,
+				"saved_without_reload": true,
+				"message":              msg,
+			})
+		}
 	}
 
 	Notify(msg).Success().Send(r)
@@ -192,8 +254,29 @@ func (p *Panel) handleCustomPageAction(r *web.Request, page *Page) *web.Response
 	}
 	if len(action.Form) > 0 {
 		var formFields []Field
-		formFields = schemaValidationFields(action.Form, formData)
-		cleaned, errs := extractFieldsIn(p.tr(r), formFields, formData)
+		if schemaHasReactiveRules(action.Form) {
+			var baseline map[string]any
+			if action.FillForm != nil {
+				if loaded, loadErr := action.FillForm(r, nil); loadErr == nil {
+					baseline = loaded
+				}
+			}
+			resolved, lockErr := ResolveSchemaLocks(action.Form, formData, baseline, nil, "")
+			if lockErr != nil {
+				return lockErr.Response()
+			}
+			formFields = resolved.Fields
+			formData = resolved.SanitizedPayload
+		} else {
+			formFields = schemaValidationFields(action.Form, formData)
+		}
+		editable := formFields[:0:0]
+		for _, f := range formFields {
+			if !f.NotEditable && !f.Disabled && !f.ReadOnly {
+				editable = append(editable, f)
+			}
+		}
+		cleaned, errs := extractFieldsIn(p.tr(r), editable, formData)
 		if len(errs) > 0 {
 			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
 		}
@@ -222,6 +305,10 @@ func (p *Panel) handleCustomPageAction(r *web.Request, page *Page) *web.Response
 		return web.Abort(http.StatusNotFound)
 	}
 	if err != nil {
+		var valErr *FieldValidationError
+		if errors.As(err, &valErr) {
+			return web.JSON(map[string]any{"errors": valErr.Errors}).WithStatus(http.StatusUnprocessableEntity)
+		}
 		return web.Fail(err)
 	}
 	if strings.TrimSpace(msg) == "" {

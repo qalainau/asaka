@@ -1,0 +1,95 @@
+{
+  "suite": "lock_resolution",
+  "cases": [
+    {
+      "name": "circular_dependency_rejected_422",
+      "schema": [
+        {
+          "kind": "field",
+          "field": { "name": "a", "label": "A", "type": "text", "required": false },
+          "disabled_expr": {
+            "op": "eq",
+            "left": { "op": "state", "path": "b" },
+            "right": { "op": "value", "value": "lock" }
+          }
+        },
+        {
+          "kind": "field",
+          "field": { "name": "b", "label": "B", "type": "text", "required": false },
+          "disabled_expr": {
+            "op": "eq",
+            "left": { "op": "state", "path": "a" },
+            "right": { "op": "value", "value": "lock" }
+          }
+        }
+      ],
+      "submitted": { "a": "lock", "b": "open" },
+      "expected_status": 422,
+      "expected_reason": "circular_dependency"
+    },
+    {
+      "name": "hidden_controller_rejected_422",
+      "schema": [
+        {
+          "kind": "field",
+          "field": { "name": "mode", "label": "Mode", "type": "text", "required": false },
+          "hidden_when": { "op": "value", "value": true }
+        },
+        {
+          "kind": "field",
+          "field": { "name": "secret_note", "label": "Secret Note", "type": "text", "required": false },
+          "disabled_expr": {
+            "op": "eq",
+            "left": { "op": "state", "path": "mode" },
+            "right": { "op": "value", "value": "locked" }
+          }
+        }
+      ],
+      "submitted": { "secret_note": "tampered" },
+      "expected_status": 422,
+      "expected_reason": "hidden_controller"
+    },
+    {
+      "name": "tampered_disabled_field_is_ignored",
+      "schema": [
+        {
+          "kind": "field",
+          "field": { "name": "status", "label": "Status", "type": "text", "required": true }
+        },
+        {
+          "kind": "field",
+          "field": { "name": "discount", "label": "Discount", "type": "text", "required": false },
+          "disabled_expr": {
+            "op": "eq",
+            "left": { "op": "state", "path": "status" },
+            "right": { "op": "value", "value": "locked" }
+          }
+        }
+      ],
+      "submitted": { "status": "locked", "discount": "99" },
+      "expected_status": 302,
+      "expected_sanitized": { "status": "locked" }
+    },
+    {
+      "name": "unlocked_field_preserves_edit",
+      "schema": [
+        {
+          "kind": "field",
+          "field": { "name": "status", "label": "Status", "type": "text", "required": true }
+        },
+        {
+          "kind": "field",
+          "field": { "name": "discount", "label": "Discount", "type": "text", "required": false },
+          "disabled_expr": {
+            "op": "eq",
+            "left": { "op": "state", "path": "status" },
+            "right": { "op": "value", "value": "locked" }
+          }
+        }
+      ],
+      "submitted": { "status": "open", "discount": "15" },
+      "expected_status": 302,
+      "expected_sanitized": { "status": "open", "discount": "15" }
+    }
+  ]
+}

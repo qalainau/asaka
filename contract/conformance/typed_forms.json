@@ -1,0 +1,48 @@
+{
+  "suite": "typed_forms",
+  "cases": [
+    {
+      "name": "empty_string_normalizes_to_null_pointer",
+      "submitted": {
+        "site_name": "Asaka Docs",
+        "support_email": "",
+        "max_seats": "",
+        "maintenance_mode": false
+      },
+      "expected_status": 302,
+      "expected_bound": {
+        "site_name": "Asaka Docs",
+        "support_email": null,
+        "max_seats": null,
+        "maintenance_mode": false
+      }
+    },
+    {
+      "name": "non_empty_optional_fields_bind_to_pointers",
+      "submitted": {
+        "site_name": "Asaka Docs",
+        "support_email": "help@asaka.dev",
+        "max_seats": "25",
+        "maintenance_mode": true
+      },
+      "expected_status": 302,
+      "expected_bound": {
+        "site_name": "Asaka Docs",
+        "support_email": "help@asaka.dev",
+        "max_seats": 25,
+        "maintenance_mode": true
+      }
+    },
+    {
+      "name": "invalid_typed_integer_returns_422",
+      "submitted": {
+        "site_name": "Asaka Docs",
+        "support_email": "help@asaka.dev",
+        "max_seats": "not-a-number",
+        "maintenance_mode": false
+      },
+      "expected_status": 422,
+      "expected_error_fields": ["max_seats"]
+    }
+  ]
+}

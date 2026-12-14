@@ -36,6 +36,7 @@ import { CollabContext, FieldCollaborationBadges } from '@/components/Collaborat
 
 import { useDialogFocus, usePopoverFocus } from '@/lib/useDialogFocus';
 import { asakaHeaders } from '@/lib/csrf';
+import { evaluateExpressionBool, evaluateExpressionString, type Expression } from '@/lib/expression';
 import { useFormat } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 
@@ -132,6 +133,10 @@ export type SchemaField = {
     add_label?: string;
     compact?: boolean;
     column_width?: string;
+    hidden_when?: Expression;
+    required_expr?: Expression;
+    disabled_expr?: Expression;
+    label_expr?: Expression;
 };
 
 export type SchemaNode = {
@@ -150,6 +155,10 @@ export type SchemaNode = {
     visible_when?: SchemaCondition;
     required_when?: SchemaCondition;
     disabled_when?: SchemaCondition;
+    hidden_when?: Expression;
+    required_expr?: Expression;
+    disabled_expr?: Expression;
+    label_expr?: Expression;
     // A section with a save button saves its own fields on the edit page; key names it to the server.
     key?: string;
     save_button?: boolean;
@@ -253,6 +262,13 @@ export function evaluateCondition(
         default:
             return true;
     }
+}
+
+export function isNodeVisible(node: SchemaNode, values: Record<string, unknown>): boolean {
+    if (!evaluateCondition(node.visible_when, values)) return false;
+    if (node.hidden_when && evaluateExpressionBool(node.hidden_when, values)) return false;
+    if (node.field?.hidden_when && evaluateExpressionBool(node.field.hidden_when, values)) return false;
+    return true;
 }
 
 // withoutReadOnly is the values of a form without the fields that the user may
@@ -2919,7 +2935,7 @@ function TabsNodeView({
     fieldAddon,
 }: Omit<InternalRendererProps, 'nodes'> & { node: SchemaNode }) {
     const visibleTabs = (node.children ?? []).filter(
-        (child) => child.kind === 'tab' && evaluateCondition(child.visible_when, formValues),
+        (child) => child.kind === 'tab' && isNodeVisible(child, formValues),
     );
     const [activeIdx, setActiveIdx] = useState(0);
 
@@ -3340,7 +3356,7 @@ function WizardNodeView({
     resourceSlug,
     fieldAddon,
 }: Omit<InternalRendererProps, 'nodes'> & { node: SchemaNode }) {
-    const steps = (node.children ?? []).filter((s) => evaluateCondition(s.visible_when, formValues));
+    const steps = (node.children ?? []).filter((s) => isNodeVisible(s, formValues));
     const [activeStep, setActiveStep] = useState(0);
     if (steps.length === 0) return null;
     const current = steps[Math.min(activeStep, steps.length - 1)];
@@ -3437,7 +3453,7 @@ function CollapsibleSectionNodeView({
 }: Omit<InternalRendererProps, 'nodes'> & { node: SchemaNode }) {
     const [collapsed, setCollapsed] = useState(Boolean(node.collapsed));
     const sectionSave = useContext(SectionSaveContext);
-    const children = (node.children ?? []).filter((child) => evaluateCondition(child.visible_when, formValues));
+    const children = (node.children ?? []).filter((child) => isNodeVisible(child, formValues));
     if (children.length === 1 && children[0].kind === 'assistant') {
         return (
             <AssistantSectionContext.Provider value={null}>
@@ -3530,7 +3546,7 @@ function SchemaNodeView({
     resourceSlug,
     fieldAddon,
 }: Omit<InternalRendererProps, 'nodes'> & { node: SchemaNode }) {
-    if (!evaluateCondition(node.visible_when, formValues)) {
+    if (!isNodeVisible(node, formValues)) {
         return null;
     }
 
@@ -3704,11 +3720,28 @@ function SchemaNodeView({
                 </div>
             );
 
-        case 'field':
+        case 'field': {
             if (!node.field) return null;
+            const dynamicRequired =
+                node.field.required ||
+                Boolean(node.required_when && evaluateCondition(node.required_when, formValues)) ||
+                Boolean(node.required_expr && evaluateExpressionBool(node.required_expr, formValues)) ||
+                Boolean(node.field.required_expr && evaluateExpressionBool(node.field.required_expr, formValues));
+            const dynamicDisabled =
+                Boolean(node.field.disabled) ||
+                Boolean(node.disabled_when && evaluateCondition(node.disabled_when, formValues)) ||
+                Boolean(node.disabled_expr && evaluateExpressionBool(node.disabled_expr, formValues)) ||
+                Boolean(node.field.disabled_expr && evaluateExpressionBool(node.field.disabled_expr, formValues));
+            const labelExpr = node.label_expr ?? node.field.label_expr;
+            const dynamicLabel = labelExpr ? evaluateExpressionString(labelExpr, formValues) || node.field.label : node.field.label;
             return (
                 <FieldNodeView
-                    field={{ ...node.field, required: node.field.required || Boolean(node.required_when && evaluateCondition(node.required_when, formValues)), disabled: node.field.disabled || Boolean(node.disabled_when && evaluateCondition(node.disabled_when, formValues)) }}
+                    field={{
+                        ...node.field,
+                        label: dynamicLabel,
+                        required: dynamicRequired,
+                        disabled: dynamicDisabled,
+                    }}
                     formValues={formValues}
                     formErrors={formErrors}
                     relationOptions={relationOptions}
@@ -3720,6 +3753,7 @@ function SchemaNodeView({
                     fieldAddon={fieldAddon}
                 />
             );
+        }
 
         default:
             return null;

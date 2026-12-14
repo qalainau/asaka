@@ -34,6 +34,13 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 	if resp := refuseNotEditableCreate(p.tr(r), res, payload); resp != nil {
 		return resp
 	}
+	if len(res.FormSchema) > 0 && schemaHasReactiveRules(res.FormSchema) {
+		resolved, lockErr := ResolveSchemaLocks(res.FormSchema, payload, nil, res.hiddenFields, "create")
+		if lockErr != nil {
+			return lockErr.Response()
+		}
+		payload = resolved.SanitizedPayload
+	}
 
 	if res.Hooks.BeforeCreate != nil {
 		payload, err = res.Hooks.BeforeCreate(r, payload)
@@ -153,6 +160,17 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 	}
 	if resp := p.refuseNotEditable(r, res, id, payload); resp != nil {
 		return resp
+	}
+	if len(full.FormSchema) > 0 && schemaHasReactiveRules(full.FormSchema) {
+		existing, fetchErr := p.fetchRecordByID(r, full, id, full.SoftDeletes)
+		if fetchErr != nil {
+			return web.Fail(fetchErr)
+		}
+		resolved, lockErr := ResolveSchemaLocks(full.FormSchema, payload, existing, full.hiddenFields, "edit")
+		if lockErr != nil {
+			return lockErr.Response()
+		}
+		payload = resolved.SanitizedPayload
 	}
 	tc := p.tenantCondOf(r, res)
 	if resp := p.precheckVersion(r, full, id, meta); resp != nil {
@@ -569,8 +587,30 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 	}
 	if len(action.Form) > 0 {
 		shownAction := requestFormActions(r, []Action{*action})[0]
-		formFields := schemaValidationFields(shownAction.Form, formData)
-		cleaned, errs := extractFieldsIn(p.tr(r), formFields, formData)
+		var formFields []Field
+		if schemaHasReactiveRules(shownAction.Form) {
+			var baseline map[string]any
+			if action.FillForm != nil {
+				if loaded, loadErr := action.FillForm(r, nil); loadErr == nil {
+					baseline = loaded
+				}
+			}
+			resolved, lockErr := ResolveSchemaLocks(shownAction.Form, formData, baseline, nil, "")
+			if lockErr != nil {
+				return lockErr.Response()
+			}
+			formFields = resolved.Fields
+			formData = resolved.SanitizedPayload
+		} else {
+			formFields = schemaValidationFields(shownAction.Form, formData)
+		}
+		editable := formFields[:0:0]
+		for _, f := range formFields {
+			if !f.NotEditable && !f.Disabled && !f.ReadOnly {
+				editable = append(editable, f)
+			}
+		}
+		cleaned, errs := extractFieldsIn(p.tr(r), editable, formData)
 		if len(errs) > 0 {
 			return web.JSON(map[string]any{"errors": errs}).WithStatus(http.StatusUnprocessableEntity)
 		}

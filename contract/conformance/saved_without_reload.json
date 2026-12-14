@@ -1,0 +1,14 @@
+{
+  "suite": "saved_without_reload",
+  "cases": [
+    {
+      "name": "custom_page_write_succeeds_reload_fails",
+      "submitted": { "site_name": "Updated Title" },
+      "expected_status": 200,
+      "expected_body": {
+        "saved": true,
+        "saved_without_reload": true
+      }
+    }
+  ]
+}

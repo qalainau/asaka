@@ -15,7 +15,10 @@ const h = (type, props, ...children) => ({
 function extract(start, end) {
     return code.slice(code.indexOf(start), code.indexOf(end, code.indexOf(start)));
 }
-const conditions = extract('function evaluateCondition(', 'function withoutReadOnly(').replace(/export\s*$/, '');
+const { evaluateExpressionBool, evaluateExpressionString } = await import(
+    new URL('../../stubs/lib/expression.ts', import.meta.url)
+);
+const conditions = extract('function evaluateCondition(', 'function withoutReadOnly(').replace(/\bexport\s+/g, '');
 const styleSource = code.includes('FIELD_INPUT_CLASS')
     ? extract('const FIELD_INPUT_CLASS', 'function gridColsClass(')
     : '';
@@ -28,10 +31,13 @@ const fieldView = new Function('element', 'useId', 'useState', `${styleSource}; 
     () => 'control',
     useState,
 );
-const schemaView = new Function('element', 'FieldNodeView', `${conditions}; ${schemaSource}; return SchemaNodeView;`)(
-    h,
-    fieldView,
-);
+const schemaView = new Function(
+    'element',
+    'FieldNodeView',
+    'evaluateExpressionBool',
+    'evaluateExpressionString',
+    `${conditions}; ${schemaSource}; return SchemaNodeView;`,
+)(h, fieldView, evaluateExpressionBool, evaluateExpressionString);
 function nodes(tree, type) {
     if (!tree || typeof tree !== 'object') return [];
     return [...(tree.type === type ? [tree] : []), ...tree.children.flatMap((child) => nodes(child, type))];
@@ -346,4 +352,44 @@ test('resolver options reach native selects, including an empty resolver result'
         });
         assert.deepEqual(nodes(tree, 'option').map((option) => option.props.value), options.map((option) => option.value));
     }
+});
+
+test('Expression AST rules evaluate hidden_when, disabled_expr, required_expr, label_expr and preserve edits across lock/unlock', () => {
+    const node = {
+        kind: 'field',
+        field: { name: 'discount', label: 'Discount', type: 'text', required: false },
+        hidden_when: { op: 'eq', left: { op: 'state', path: 'mode' }, right: { op: 'value', value: 'hidden' } },
+        disabled_expr: { op: 'eq', left: { op: 'state', path: 'mode' }, right: { op: 'value', value: 'locked' } },
+        required_expr: { op: 'eq', left: { op: 'state', path: 'mode' }, right: { op: 'value', value: 'required' } },
+        label_expr: {
+            op: 'if',
+            condition: { op: 'eq', left: { op: 'state', path: 'mode' }, right: { op: 'value', value: 'required' } },
+            then: { op: 'value', value: 'Mandatory Discount' },
+            otherwise: { op: 'value', value: 'Discount' },
+        },
+    };
+
+    // 1. Unlocked with user edit in formValues
+    const state = { mode: 'open', discount: '25' };
+    const openEl = schemaView({ ...props, formValues: state, node });
+    assert.equal(openEl.props.field.disabled, false);
+    assert.equal(openEl.props.field.required, false);
+    assert.equal(openEl.props.field.label, 'Discount');
+    assert.equal(nodes(fieldView(openEl.props), 'input')[0].props.value, '25');
+
+    // 2. Controller locks the field; browser state keeps the edit intact
+    const lockedEl = schemaView({ ...props, formValues: { ...state, mode: 'locked' }, node });
+    assert.equal(lockedEl.props.field.disabled, true);
+    assert.equal(nodes(fieldView(lockedEl.props), 'fieldset')[0].props.disabled, true);
+
+    // 3. Controller hides the field
+    const hiddenEl = schemaView({ ...props, formValues: { ...state, mode: 'hidden' }, node });
+    assert.equal(hiddenEl, null);
+
+    // 4. Controller returns to required/unlocked; user's edit ('25') is still preserved
+    const unlockedEl = schemaView({ ...props, formValues: { ...state, mode: 'required' }, node });
+    assert.equal(unlockedEl.props.field.disabled, false);
+    assert.equal(unlockedEl.props.field.required, true);
+    assert.equal(unlockedEl.props.field.label, 'Mandatory Discount');
+    assert.equal(nodes(fieldView(unlockedEl.props), 'input')[0].props.value, '25');
 });

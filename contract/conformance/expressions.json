@@ -1,0 +1,216 @@
+{
+  "suite": "expressions",
+  "cases": [
+    {
+      "name": "state_top_level",
+      "expr": { "op": "state", "path": "status" },
+      "state": { "status": "published" },
+      "expected": "published"
+    },
+    {
+      "name": "state_nested_path",
+      "expr": { "op": "state", "path": "shipping.country" },
+      "state": { "shipping": { "country": "JP" } },
+      "expected": "JP"
+    },
+    {
+      "name": "state_missing_returns_null",
+      "expr": { "op": "state", "path": "missing.path" },
+      "state": { "status": "draft" },
+      "expected": null
+    },
+    {
+      "name": "value_literal_null",
+      "expr": { "op": "value", "value": null },
+      "state": {},
+      "expected": null
+    },
+    {
+      "name": "eq_strings_match",
+      "expr": {
+        "op": "eq",
+        "left": { "op": "state", "path": "role" },
+        "right": { "op": "value", "value": "admin" }
+      },
+      "state": { "role": "admin" },
+      "expected": true
+    },
+    {
+      "name": "eq_numeric_string_and_number",
+      "expr": {
+        "op": "eq",
+        "left": { "op": "state", "path": "quantity" },
+        "right": { "op": "value", "value": 5 }
+      },
+      "state": { "quantity": "5" },
+      "expected": true
+    },
+    {
+      "name": "in_matches_value",
+      "expr": {
+        "op": "in",
+        "value": { "op": "state", "path": "status" },
+        "values": [
+          { "op": "value", "value": "approved" },
+          { "op": "value", "value": "published" }
+        ]
+      },
+      "state": { "status": "published" },
+      "expected": true
+    },
+    {
+      "name": "in_does_not_match",
+      "expr": {
+        "op": "in",
+        "value": { "op": "state", "path": "status" },
+        "values": [
+          { "op": "value", "value": "approved" },
+          { "op": "value", "value": "published" }
+        ]
+      },
+      "state": { "status": "draft" },
+      "expected": false
+    },
+    {
+      "name": "gt_numeric_strings",
+      "expr": {
+        "op": "gt",
+        "left": { "op": "state", "path": "amount" },
+        "right": { "op": "value", "value": "99.5" }
+      },
+      "state": { "amount": "120.25" },
+      "expected": true
+    },
+    {
+      "name": "gt_non_numeric_is_false",
+      "expr": {
+        "op": "gt",
+        "left": { "op": "state", "path": "amount" },
+        "right": { "op": "value", "value": 10 }
+      },
+      "state": { "amount": "abc" },
+      "expected": false
+    },
+    {
+      "name": "lt_numbers_and_strings",
+      "expr": {
+        "op": "lt",
+        "left": { "op": "state", "path": "discount" },
+        "right": { "op": "value", "value": 50 }
+      },
+      "state": { "discount": "25" },
+      "expected": true
+    },
+    {
+      "name": "filled_non_empty_string",
+      "expr": { "op": "filled", "value": { "op": "state", "path": "note" } },
+      "state": { "note": "hello" },
+      "expected": true
+    },
+    {
+      "name": "filled_blank_string_is_false",
+      "expr": { "op": "filled", "value": { "op": "state", "path": "note" } },
+      "state": { "note": "   " },
+      "expected": false
+    },
+    {
+      "name": "filled_null_is_false",
+      "expr": { "op": "filled", "value": { "op": "state", "path": "note" } },
+      "state": { "note": null },
+      "expected": false
+    },
+    {
+      "name": "filled_zero_and_false_are_true",
+      "expr": {
+        "op": "all",
+        "conditions": [
+          { "op": "filled", "value": { "op": "state", "path": "count" } },
+          { "op": "filled", "value": { "op": "state", "path": "flag" } }
+        ]
+      },
+      "state": { "count": 0, "flag": false },
+      "expected": true
+    },
+    {
+      "name": "not_operator",
+      "expr": {
+        "op": "not",
+        "value": {
+          "op": "eq",
+          "left": { "op": "state", "path": "locked" },
+          "right": { "op": "value", "value": true }
+        }
+      },
+      "state": { "locked": false },
+      "expected": true
+    },
+    {
+      "name": "all_and_any_combined",
+      "expr": {
+        "op": "all",
+        "conditions": [
+          { "op": "filled", "value": { "op": "state", "path": "email" } },
+          {
+            "op": "any",
+            "conditions": [
+              {
+                "op": "eq",
+                "left": { "op": "state", "path": "tier" },
+                "right": { "op": "value", "value": "pro" }
+              },
+              {
+                "op": "gt",
+                "left": { "op": "state", "path": "seats" },
+                "right": { "op": "value", "value": 10 }
+              }
+            ]
+          }
+        ]
+      },
+      "state": { "email": "a@example.com", "tier": "free", "seats": 15 },
+      "expected": true
+    },
+    {
+      "name": "if_branch_then_and_otherwise",
+      "expr": {
+        "op": "if",
+        "condition": {
+          "op": "eq",
+          "left": { "op": "state", "path": "type" },
+          "right": { "op": "value", "value": "company" }
+        },
+        "then": { "op": "value", "value": "Company Name" },
+        "otherwise": { "op": "value", "value": "Full Name" }
+      },
+      "state": { "type": "individual" },
+      "expected": "Full Name"
+    },
+    {
+      "name": "switch_matches_case",
+      "expr": {
+        "op": "switch",
+        "value": { "op": "state", "path": "plan" },
+        "cases": [
+          { "match": { "op": "value", "value": "starter" }, "then": { "op": "value", "value": "Starter Plan" } },
+          { "match": { "op": "value", "value": "enterprise" }, "then": { "op": "value", "value": "Enterprise Plan" } }
+        ],
+        "otherwise": { "op": "value", "value": "Custom Plan" }
+      },
+      "state": { "plan": "enterprise" },
+      "expected": "Enterprise Plan"
+    },
+    {
+      "name": "switch_falls_back_to_otherwise",
+      "expr": {
+        "op": "switch",
+        "value": { "op": "state", "path": "plan" },
+        "cases": [
+          { "match": { "op": "value", "value": "starter" }, "then": { "op": "value", "value": "Starter Plan" } }
+        ],
+        "otherwise": { "op": "value", "value": "Custom Plan" }
+      },
+      "state": { "plan": "legacy" },
+      "expected": "Custom Plan"
+    }
+  ]
+}

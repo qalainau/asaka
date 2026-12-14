@@ -1,0 +1,598 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://asaka.dev/schemas/contract.schema.json",
+  "title": "Asaka Frontend/Backend JSON Contract",
+  "description": "Generated from contract/types.ts. Shared between Go (asaka) and Rust (asaka-rs) conformance suites.",
+  "$ref": "#/$defs/ContractRoot",
+  "$defs": {
+    "ExprCase": {
+      "type": "object",
+      "properties": {
+        "match": {
+          "$ref": "#/$defs/Expression"
+        },
+        "then": {
+          "$ref": "#/$defs/Expression"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "match",
+        "then"
+      ]
+    },
+    "Expression": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "state"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "path"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "value"
+            },
+            "value": {}
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "eq"
+            },
+            "left": {
+              "$ref": "#/$defs/Expression"
+            },
+            "right": {
+              "$ref": "#/$defs/Expression"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "left",
+            "right"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "in"
+            },
+            "value": {
+              "$ref": "#/$defs/Expression"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Expression"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "value",
+            "values"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "gt"
+            },
+            "left": {
+              "$ref": "#/$defs/Expression"
+            },
+            "right": {
+              "$ref": "#/$defs/Expression"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "left",
+            "right"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "lt"
+            },
+            "left": {
+              "$ref": "#/$defs/Expression"
+            },
+            "right": {
+              "$ref": "#/$defs/Expression"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "left",
+            "right"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "filled"
+            },
+            "value": {
+              "$ref": "#/$defs/Expression"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "not"
+            },
+            "value": {
+              "$ref": "#/$defs/Expression"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "all"
+            },
+            "conditions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Expression"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "conditions"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "any"
+            },
+            "conditions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Expression"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "conditions"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "if"
+            },
+            "condition": {
+              "$ref": "#/$defs/Expression"
+            },
+            "then": {
+              "$ref": "#/$defs/Expression"
+            },
+            "otherwise": {
+              "$ref": "#/$defs/Expression"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "condition",
+            "then"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "switch"
+            },
+            "value": {
+              "$ref": "#/$defs/Expression"
+            },
+            "cases": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ExprCase"
+              }
+            },
+            "otherwise": {
+              "$ref": "#/$defs/Expression"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "value",
+            "cases"
+          ]
+        }
+      ]
+    },
+    "SchemaOption": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "color": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "label"
+      ]
+    },
+    "SchemaCondition": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "op": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "field",
+        "op"
+      ]
+    },
+    "SchemaField": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "read_only": {
+          "type": "boolean"
+        },
+        "not_editable": {
+          "type": "boolean"
+        },
+        "hidden_on": {
+          "type": "string"
+        },
+        "default": {},
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SchemaOption"
+          }
+        },
+        "hidden_when": {
+          "$ref": "#/$defs/Expression"
+        },
+        "required_expr": {
+          "$ref": "#/$defs/Expression"
+        },
+        "disabled_expr": {
+          "$ref": "#/$defs/Expression"
+        },
+        "label_expr": {
+          "$ref": "#/$defs/Expression"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "label",
+        "type",
+        "required"
+      ]
+    },
+    "SchemaNode": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "save_button": {
+          "type": "boolean"
+        },
+        "field": {
+          "$ref": "#/$defs/SchemaField"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SchemaNode"
+          }
+        },
+        "visible_when": {
+          "$ref": "#/$defs/SchemaCondition"
+        },
+        "required_when": {
+          "$ref": "#/$defs/SchemaCondition"
+        },
+        "disabled_when": {
+          "$ref": "#/$defs/SchemaCondition"
+        },
+        "hidden_when": {
+          "$ref": "#/$defs/Expression"
+        },
+        "required_expr": {
+          "$ref": "#/$defs/Expression"
+        },
+        "disabled_expr": {
+          "$ref": "#/$defs/Expression"
+        },
+        "label_expr": {
+          "$ref": "#/$defs/Expression"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ]
+    },
+    "ValidationErrorResponse": {
+      "type": "object",
+      "properties": {
+        "errors": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "errors"
+      ]
+    },
+    "LockResolutionReason": {
+      "type": "string",
+      "enum": [
+        "circular_dependency",
+        "hidden_controller"
+      ]
+    },
+    "LockResolutionErrorResponse": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "const": "lock_resolution"
+        },
+        "reason": {
+          "$ref": "#/$defs/LockResolutionReason"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "errors": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "reason",
+        "fields",
+        "errors"
+      ]
+    },
+    "SavedWithoutReloadResponse": {
+      "type": "object",
+      "properties": {
+        "saved": {
+          "const": true
+        },
+        "saved_without_reload": {
+          "const": true
+        },
+        "message": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "record": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "saved",
+        "saved_without_reload",
+        "message"
+      ]
+    },
+    "SectionSavedResponse": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "record": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "out_of_scope": {
+          "type": "boolean"
+        },
+        "saved": {
+          "type": "boolean"
+        },
+        "saved_without_reload": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "values",
+        "record"
+      ]
+    },
+    "ActionSubmitRequest": {
+      "type": "object",
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          }
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ]
+    },
+    "ContractRoot": {
+      "type": "object",
+      "properties": {
+        "expression": {
+          "$ref": "#/$defs/Expression"
+        },
+        "schema_node": {
+          "$ref": "#/$defs/SchemaNode"
+        },
+        "validation_error_response": {
+          "$ref": "#/$defs/ValidationErrorResponse"
+        },
+        "lock_resolution_error_response": {
+          "$ref": "#/$defs/LockResolutionErrorResponse"
+        },
+        "saved_without_reload_response": {
+          "$ref": "#/$defs/SavedWithoutReloadResponse"
+        },
+        "section_saved_response": {
+          "$ref": "#/$defs/SectionSavedResponse"
+        },
+        "action_submit_request": {
+          "$ref": "#/$defs/ActionSubmitRequest"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

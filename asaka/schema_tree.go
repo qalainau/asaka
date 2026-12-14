@@ -30,9 +30,13 @@ type SchemaNode struct {
 	Aside        bool         `json:"aside,omitempty"`
 	Field        *Field       `json:"field,omitempty"`
 	Children     []SchemaNode `json:"children,omitempty"`
-	Visibility   *Condition   `json:"visible_when,omitempty"`
-	RequiredCond *Condition   `json:"required_when,omitempty"`
-	DisabledCond *Condition   `json:"disabled_when,omitempty"`
+	Visibility     *Condition   `json:"visible_when,omitempty"`
+	RequiredCond   *Condition   `json:"required_when,omitempty"`
+	DisabledCond   *Condition   `json:"disabled_when,omitempty"`
+	HiddenWhenExpr *Expression  `json:"hidden_when,omitempty"`
+	RequiredExpr   *Expression  `json:"required_expr,omitempty"`
+	DisabledExpr   *Expression  `json:"disabled_expr,omitempty"`
+	LabelExpr      *Expression  `json:"label_expr,omitempty"`
 	// Key names a Section whose save button saves it alone (WithSaveButton).
 	Key        string `json:"key,omitempty"`
 	SaveButton bool   `json:"save_button,omitempty"`
@@ -137,10 +141,15 @@ func PlaceholderNode(label, content string) SchemaNode {
 // FieldNode wraps a Field as a leaf SchemaNode.
 func FieldNode(f Field) SchemaNode {
 	fc := f
-	return SchemaNode{
-		Kind:  "field",
-		Field: &fc,
+	node := SchemaNode{
+		Kind:           "field",
+		Field:          &fc,
+		HiddenWhenExpr: fc.HiddenWhenExpr,
+		RequiredExpr:   fc.RequiredExpr,
+		DisabledExpr:   fc.DisabledExpr,
+		LabelExpr:      fc.LabelExpr,
 	}
+	return node
 }
 
 // Node converts a Field into a leaf SchemaNode for fluent composition.
@@ -218,6 +227,30 @@ func (n SchemaNode) DisabledWhen(field, op, val string) SchemaNode {
 		Op:    op,
 		Value: val,
 	}
+	return n
+}
+
+// HiddenWhen hides the node when expr evaluates truthy (evaluated on both server and browser).
+func (n SchemaNode) HiddenWhen(expr *Expression) SchemaNode {
+	n.HiddenWhenExpr = expr
+	return n
+}
+
+// RequiredWhenExpr makes the field required when expr evaluates truthy (evaluated on both server and browser).
+func (n SchemaNode) RequiredWhenExpr(expr *Expression) SchemaNode {
+	n.RequiredExpr = expr
+	return n
+}
+
+// DisabledWhenExpr disables the field when expr evaluates truthy (evaluated on both server and browser).
+func (n SchemaNode) DisabledWhenExpr(expr *Expression) SchemaNode {
+	n.DisabledExpr = expr
+	return n
+}
+
+// LabelWhenExpr computes a dynamic label from expr (evaluated on both server and browser).
+func (n SchemaNode) LabelWhenExpr(expr *Expression) SchemaNode {
+	n.LabelExpr = expr
 	return n
 }
 
@@ -336,21 +369,28 @@ func (c *Condition) Matches(state map[string]any) bool {
 	}
 }
 
-// schemaValidationFields applies reactive required rules without changing the schema.
+// schemaValidationFields applies reactive visibility, disabled, and required rules without changing the schema.
 func schemaValidationFields(nodes []SchemaNode, state map[string]any) []Field {
 	var out []Field
-	var walk func([]SchemaNode, bool)
-	walk = func(nodes []SchemaNode, visible bool) {
+	var walk func([]SchemaNode, bool, bool)
+	walk = func(nodes []SchemaNode, visible bool, disabled bool) {
 		for _, n := range nodes {
-			shown := visible && n.Visibility.Matches(state)
+			shown := visible && n.Visibility.Matches(state) && (n.HiddenWhenExpr == nil || !n.HiddenWhenExpr.EvalBool(state))
+			dis := disabled || (n.DisabledCond != nil && n.DisabledCond.Matches(state)) || (n.DisabledExpr != nil && n.DisabledExpr.EvalBool(state))
 			if n.Field != nil && n.Kind == "field" {
 				f := *n.Field
-				f.Required = shown && (f.Required || n.RequiredCond != nil && n.RequiredCond.Matches(state))
+				fieldShown := shown && (f.HiddenWhenExpr == nil || !f.HiddenWhenExpr.EvalBool(state))
+				fieldDis := dis || f.Disabled || (f.DisabledExpr != nil && f.DisabledExpr.EvalBool(state))
+				reqExpr := (n.RequiredExpr != nil && n.RequiredExpr.EvalBool(state)) || (f.RequiredExpr != nil && f.RequiredExpr.EvalBool(state))
+				f.Required = fieldShown && !fieldDis && (f.Required || (n.RequiredCond != nil && n.RequiredCond.Matches(state)) || reqExpr)
+				if !fieldShown || fieldDis {
+					f.Disabled = true
+				}
 				out = append(out, f)
 			}
-			walk(n.Children, shown)
+			walk(n.Children, shown, dis)
 		}
 	}
-	walk(nodes, true)
+	walk(nodes, true, false)
 	return out
 }
