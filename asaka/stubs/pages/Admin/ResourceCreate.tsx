@@ -12,8 +12,10 @@ import SchemaRenderer, {
     type SchemaOption,
 } from '@/components/SchemaRenderer';
 import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer';
+import { scheduleFocusFirstError } from '@/lib/a11y';
 import { asakaHeaders } from '@/lib/csrf';
 import { useI18n } from '@/lib/i18n';
+import { applyNodePatches } from '@/lib/schemaPatch';
 import { useUnsavedChanges } from '@/lib/unsaved';
 
 type ResourceSchemaProp = {
@@ -68,12 +70,14 @@ export default function ResourceCreate({
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
 
-    const nodes: SchemaNode[] =
+    const [nodes, setNodes] = useState<SchemaNode[]>(() =>
         resource.form_schema && resource.form_schema.length > 0
             ? resource.form_schema
-            : (resource.fields ?? []).map((f) => ({ kind: 'field', field: f }));
+            : (resource.fields ?? []).map((f) => ({ kind: 'field', field: f })),
+    );
 
     const handleFieldChange = async (name: string, value: unknown) => {
+        const prevState = formData;
         const nextState = { ...formData, [name]: value };
         setFormData(nextState);
         const fieldDef = (resource.fields ?? []).find((f) => f.name === name);
@@ -82,7 +86,7 @@ export default function ResourceCreate({
                 const res = await fetch(`${panel.prefix}/${resource.slug}/live`, {
                     method: 'POST',
                     headers: asakaHeaders(true),
-                    body: JSON.stringify({ changed_field: name, state: nextState }),
+                    body: JSON.stringify({ changed_field: name, state: nextState, previous_state: prevState }),
                 });
                 if (!res.ok) throw new Error('Live update failed');
                 if (res.ok) {
@@ -94,6 +98,9 @@ export default function ResourceCreate({
                     }
                     if (data.options && Object.keys(data.options).length > 0) {
                         setDynamicOptions((prev) => ({ ...prev, ...data.options }));
+                    }
+                    if (data.nodes && Object.keys(data.nodes).length > 0) {
+                        setNodes((prev) => applyNodePatches(prev, data.nodes));
                     }
                 }
             } catch {
@@ -118,7 +125,9 @@ export default function ResourceCreate({
             });
             if (res.status === 422) {
                 const body = await res.json();
-                setErrors(body.errors ?? {});
+                const errs = body.errors ?? {};
+                setErrors(errs);
+                scheduleFocusFirstError(errs);
                 setSaving(false);
                 return;
             }

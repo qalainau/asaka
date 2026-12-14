@@ -422,31 +422,65 @@ func validateBuilderValue(f Field, raw any) (any, string) {
 }
 
 func validateRepeaterValue(f Field, raw any) (any, string) {
+	val, msg, _ := validateRepeaterWithErrors(f, raw)
+	return val, msg
+}
+
+func validateRepeaterWithErrors(f Field, raw any) (any, string, map[string]string) {
+	// Support keyed { "order": [...], "items": { ... } } representation directly.
 	var items []any
-	switch v := raw.(type) {
-	case nil:
-		items = []any{}
-	case []any:
-		items = v
-	case []map[string]any:
-		items = make([]any, len(v))
-		for i, m := range v {
-			items[i] = m
+	keyedSource := false
+	if m, ok := raw.(map[string]any); ok {
+		if _, hasItems := m["items"]; hasItems {
+			state, err := ParseRepeaterState(m)
+			if err != nil {
+				return nil, f.tx.T("valItems", "label", f.tx.L(f.Label)), nil
+			}
+			keyedSource = true
+			slice := state.ToSlice()
+			items = make([]any, len(slice))
+			for i, row := range slice {
+				items[i] = row
+			}
 		}
-	case string:
-		trimmed := strings.TrimSpace(v)
-		if trimmed == "" {
+	}
+	if !keyedSource {
+		switch v := raw.(type) {
+		case nil:
 			items = []any{}
-		} else if err := json.Unmarshal([]byte(trimmed), &items); err != nil {
-			return nil, f.tx.T("valJSONArray", "label", f.tx.L(f.Label))
-		}
-	default:
-		b, err := json.Marshal(v)
-		if err != nil {
-			return nil, f.tx.T("valItems", "label", f.tx.L(f.Label))
-		}
-		if err := json.Unmarshal(b, &items); err != nil {
-			return nil, f.tx.T("valItems", "label", f.tx.L(f.Label))
+		case []any:
+			items = v
+		case []map[string]any:
+			items = make([]any, len(v))
+			for i, m := range v {
+				items[i] = m
+			}
+		case string:
+			trimmed := strings.TrimSpace(v)
+			if trimmed == "" {
+				items = []any{}
+			} else if strings.HasPrefix(trimmed, "{") {
+				state, err := ParseRepeaterState(trimmed)
+				if err != nil {
+					return nil, f.tx.T("valJSONArray", "label", f.tx.L(f.Label)), nil
+				}
+				keyedSource = true
+				slice := state.ToSlice()
+				items = make([]any, len(slice))
+				for i, row := range slice {
+					items[i] = row
+				}
+			} else if err := json.Unmarshal([]byte(trimmed), &items); err != nil {
+				return nil, f.tx.T("valJSONArray", "label", f.tx.L(f.Label)), nil
+			}
+		default:
+			b, err := json.Marshal(v)
+			if err != nil {
+				return nil, f.tx.T("valItems", "label", f.tx.L(f.Label)), nil
+			}
+			if err := json.Unmarshal(b, &items); err != nil {
+				return nil, f.tx.T("valItems", "label", f.tx.L(f.Label)), nil
+			}
 		}
 	}
 
@@ -455,44 +489,69 @@ func validateRepeaterValue(f Field, raw any) (any, string) {
 	}
 
 	if f.Required && len(items) == 0 {
-		return nil, f.tx.T("valRequired", "label", f.tx.L(f.Label))
+		return nil, f.tx.T("valRequired", "label", f.tx.L(f.Label)), nil
+	}
+	if f.MinItems > 0 && len(items) < f.MinItems {
+		return nil, fmt.Sprintf("%s must contain at least %d items.", f.tx.L(f.Label), f.MinItems), nil
+	}
+	if f.MaxItems > 0 && len(items) > f.MaxItems {
+		return nil, fmt.Sprintf("%s may contain at most %d items.", f.tx.L(f.Label), f.MaxItems), nil
 	}
 
 	normalized := make([]map[string]any, 0, len(items))
+	subErrs := map[string]string{}
+	firstSummary := ""
 	for idx, item := range items {
 		rowMap, ok := item.(map[string]any)
 		if !ok {
-			return nil, f.tx.T("valItemObject", "label", f.tx.L(f.Label), "n", idx+1)
+			return nil, f.tx.T("valItemObject", "label", f.tx.L(f.Label), "n", idx+1), nil
+		}
+		itemKey, hasKey := rowMap["_key"].(string)
+		itemKey = strings.TrimSpace(itemKey)
+		if itemKey == "" {
+			itemKey = fmt.Sprintf("k%d", idx+1)
+			hasKey = false
 		}
 		if len(f.SubFields) == 0 {
 			normalized = append(normalized, rowMap)
 			continue
 		}
-		cleanRow := make(map[string]any, len(f.SubFields))
+		cleanRow := make(map[string]any, len(f.SubFields)+1)
+		if hasKey || keyedSource {
+			cleanRow["_key"] = itemKey
+		}
 		for _, sf := range f.SubFields {
 			sf.tx = f.tx
 			subVal, subErr := validateFieldValue(sf, rowMap[sf.Name])
 			if subErr != "" {
-				return nil, f.tx.T("valItemError", "label", f.tx.L(f.Label), "n", idx+1, "error", subErr)
+				subErrs[fmt.Sprintf("%s.%s.%s", f.Name, itemKey, sf.Name)] = subErr
+				if firstSummary == "" {
+					firstSummary = f.tx.T("valItemError", "label", f.tx.L(f.Label), "n", idx+1, "error", subErr)
+				}
+				continue
 			}
 			cleanRow[sf.Name] = subVal
 		}
 		normalized = append(normalized, cleanRow)
 	}
 
+	if len(subErrs) > 0 {
+		return nil, firstSummary, subErrs
+	}
+
 	encoded, err := json.Marshal(normalized)
 	if err != nil {
-		return nil, f.tx.T("valSerialize", "label", f.tx.L(f.Label))
+		return nil, f.tx.T("valSerialize", "label", f.tx.L(f.Label)), nil
 	}
 	jsonStr := string(encoded)
 
 	if f.Validator != nil {
 		if msg := f.Validator(jsonStr); msg != "" {
-			return nil, msg
+			return nil, msg, nil
 		}
 	}
 
-	return jsonStr, ""
+	return jsonStr, "", nil
 }
 
 func extractFieldValues(res *Resource, payload map[string]any) ([]string, []string, []any, map[string]string) {
@@ -527,6 +586,20 @@ func extractFieldValuesIn(t translator, res *Resource, payload map[string]any, o
 			continue
 		}
 		f.tx = t
+		if f.Type == "repeater" {
+			val, errMsg, subErrs := validateRepeaterWithErrors(f, raw)
+			if errMsg != "" {
+				errs[f.Name] = errMsg
+				for k, v := range subErrs {
+					errs[k] = v
+				}
+				continue
+			}
+			cols = append(cols, fmt.Sprintf(`"%s"`, f.Name))
+			vals = append(vals, val)
+			placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)))
+			continue
+		}
 		val, errMsg := validateFieldValue(f, raw)
 		if errMsg != "" {
 			errs[f.Name] = errMsg

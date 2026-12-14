@@ -1,0 +1,118 @@
+{
+  "suite": "repeater_operations",
+  "cases": [
+    {
+      "name": "add_after_inserts_between_keys",
+      "initial": [
+        { "_key": "k1", "name": "Alpha" },
+        { "_key": "k2", "name": "Beta" }
+      ],
+      "operation": {
+        "field": "items",
+        "op": "add",
+        "after": "k1",
+        "item": { "name": "Inserted" }
+      },
+      "expected_status": 200,
+      "expected_len": 3,
+      "expected_index_1_name": "Inserted"
+    },
+    {
+      "name": "duplicate_copies_after_source_with_fresh_key",
+      "initial": [
+        { "_key": "k1", "name": "Alpha" },
+        { "_key": "k2", "name": "Beta" }
+      ],
+      "operation": {
+        "field": "items",
+        "op": "duplicate",
+        "key": "k1"
+      },
+      "expected_status": 200,
+      "expected_len": 3,
+      "expected_index_1_name": "Alpha"
+    },
+    {
+      "name": "reorder_preserves_stable_keys",
+      "initial": [
+        { "_key": "k1", "name": "Alpha" },
+        { "_key": "k2", "name": "Beta" }
+      ],
+      "operation": {
+        "field": "items",
+        "op": "reorder",
+        "order": ["k2", "k1"]
+      },
+      "expected_status": 200,
+      "expected_order": ["k2", "k1"]
+    },
+    {
+      "name": "delete_removes_target_key",
+      "initial": [
+        { "_key": "k1", "name": "Alpha" },
+        { "_key": "k2", "name": "Beta" }
+      ],
+      "operation": {
+        "field": "items",
+        "op": "delete",
+        "key": "k1"
+      },
+      "expected_status": 200,
+      "expected_order": ["k2"]
+    },
+    {
+      "name": "delete_denied_when_deletable_false",
+      "deletable": false,
+      "initial": [
+        { "_key": "k1", "name": "Alpha" }
+      ],
+      "operation": {
+        "field": "items",
+        "op": "delete",
+        "key": "k1"
+      },
+      "expected_status": 422,
+      "expected_code": "repeater_operation_denied"
+    },
+    {
+      "name": "reorder_denied_when_reorderable_false",
+      "reorderable": false,
+      "initial": [
+        { "_key": "k1", "name": "Alpha" },
+        { "_key": "k2", "name": "Beta" }
+      ],
+      "operation": {
+        "field": "items",
+        "op": "reorder",
+        "order": ["k2", "k1"]
+      },
+      "expected_status": 422,
+      "expected_code": "repeater_operation_denied"
+    },
+    {
+      "name": "duplicate_denied_when_duplicable_false",
+      "duplicable": false,
+      "initial": [
+        { "_key": "k1", "name": "Alpha" }
+      ],
+      "operation": {
+        "field": "items",
+        "op": "duplicate",
+        "key": "k1"
+      },
+      "expected_status": 422,
+      "expected_code": "repeater_operation_denied"
+    },
+    {
+      "name": "add_denied_when_addable_false",
+      "addable": false,
+      "initial": [],
+      "operation": {
+        "field": "items",
+        "op": "add"
+      },
+      "expected_status": 422,
+      "expected_code": "repeater_operation_denied"
+    }
+  ]
+}

@@ -18,6 +18,8 @@ function extract(start, end) {
 const { evaluateExpressionBool, evaluateExpressionString } = await import(
     new URL('../../stubs/lib/expression.ts', import.meta.url)
 );
+const { formatAriaLabel, formatPluralMessage } = await import(new URL('../../stubs/lib/a11y.ts', import.meta.url));
+const { isHiddenSchemaComponent } = await import(new URL('../../stubs/lib/schemaPatch.ts', import.meta.url));
 const conditions = extract('function evaluateCondition(', 'function withoutReadOnly(').replace(/\bexport\s+/g, '');
 const styleSource = code.includes('FIELD_INPUT_CLASS')
     ? extract('const FIELD_INPUT_CLASS', 'function gridColsClass(')
@@ -36,8 +38,9 @@ const schemaView = new Function(
     'FieldNodeView',
     'evaluateExpressionBool',
     'evaluateExpressionString',
+    'isHiddenSchemaComponent',
     `${conditions}; ${schemaSource}; return SchemaNodeView;`,
-)(h, fieldView, evaluateExpressionBool, evaluateExpressionString);
+)(h, fieldView, evaluateExpressionBool, evaluateExpressionString, isHiddenSchemaComponent);
 function nodes(tree, type) {
     if (!tree || typeof tree !== 'object') return [];
     return [...(tree.type === type ? [tree] : []), ...tree.children.flatMap((child) => nodes(child, type))];
@@ -162,6 +165,7 @@ test('interactive fields expose stable hooks without changing their values', () 
     const components = extract('function SearchableSelect(', 'function CreateOptionModal(').replace(/\bexport\b/g, '');
     const hooks = {
         element: h,
+        Fragment: 'Fragment',
         useState: (initial) => [
             initial === false ? true : typeof initial === 'function' ? initial() : initial,
             () => {},
@@ -173,6 +177,8 @@ test('interactive fields expose stable hooks without changing their values', () 
         usePopoverFocus: () => ({ current: null }),
         useI18n: () => props,
         useFormat: () => ({ money: (n) => String(n) }),
+        formatAriaLabel,
+        formatPluralMessage,
         ...Object.fromEntries(icons.map((name) => [name, name])),
     };
     const build = (name) =>
@@ -282,6 +288,7 @@ test('upload steps can target the file input and wait for image or document prev
     const uploadSource = extract('function FileUploadField(', 'function RichEditorField(');
     const hooks = {
         element: h,
+        Fragment: 'Fragment',
         useState,
         useRef: (value) => ({ current: value }),
         useMemo: (fn) => fn(),

@@ -590,6 +590,12 @@ type Field struct {
 	SubFields         []Field                                                                `json:"sub_fields,omitempty"`
 	Blocks            []BuilderBlock                                                         `json:"blocks,omitempty"`
 	AddLabel          string                                                                 `json:"add_label,omitempty"`
+	Addable           *bool                                                                  `json:"addable,omitempty"`
+	Deletable         *bool                                                                  `json:"deletable,omitempty"`
+	Duplicable        *bool                                                                  `json:"duplicable,omitempty"`
+	Reorderable       *bool                                                                  `json:"reorderable,omitempty"`
+	MinItems          int                                                                    `json:"min_items,omitempty"`
+	MaxItems          int                                                                    `json:"max_items,omitempty"`
 	Compact           bool                                                                   `json:"compact,omitempty"`
 	ColumnWidth       string                                                                 `json:"column_width,omitempty"`
 	// VisibleIf and EditableIf are set by VisibleFor and EditableFor.
@@ -937,7 +943,13 @@ func (f Field) MakeDehydrated(save bool) Field          { f.SkipSave = !save; re
 func (f Field) HiddenWhen(expr *Expression) Field       { f.HiddenWhenExpr = expr; return f }
 func (f Field) RequiredWhenExpr(expr *Expression) Field { f.RequiredExpr = expr; return f }
 func (f Field) DisabledWhenExpr(expr *Expression) Field { f.DisabledExpr = expr; return f }
-func (f Field) LabelWhenExpr(expr *Expression) Field    { f.LabelExpr = expr; return f }
+func (f Field) LabelWhenExpr(expr *Expression) Field { f.LabelExpr = expr; return f }
+func (f Field) MakeAddable(v bool) Field             { f.Addable = &v; return f }
+func (f Field) MakeDeletable(v bool) Field           { f.Deletable = &v; return f }
+func (f Field) MakeDuplicable(v bool) Field          { f.Duplicable = &v; return f }
+func (f Field) MakeReorderable(v bool) Field         { f.Reorderable = &v; return f }
+func (f Field) WithMinItems(n int) Field             { f.MinItems = n; return f }
+func (f Field) WithMaxItems(n int) Field             { f.MaxItems = n; return f }
 func (f Field) MakeHiddenOn(op string) Field   { f.HiddenOn = op; return f }
 func (f Field) MakeLive(debounceMs ...int) Field {
 	f.Live = true

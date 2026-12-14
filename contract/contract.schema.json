@@ -316,10 +316,52 @@
         "required": {
           "type": "boolean"
         },
+        "unique": {
+          "type": "boolean"
+        },
+        "searchable": {
+          "type": "boolean"
+        },
+        "multiple": {
+          "type": "boolean"
+        },
+        "inline": {
+          "type": "boolean"
+        },
+        "columns": {
+          "type": "number"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "step": {
+          "type": "number"
+        },
+        "placeholder": {
+          "type": "string"
+        },
+        "helper_text": {
+          "type": "string"
+        },
+        "hint": {
+          "type": "string"
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "suffix": {
+          "type": "string"
+        },
         "disabled": {
           "type": "boolean"
         },
         "read_only": {
+          "type": "boolean"
+        },
+        "skip_save": {
           "type": "boolean"
         },
         "not_editable": {
@@ -328,12 +370,90 @@
         "hidden_on": {
           "type": "string"
         },
+        "live": {
+          "type": "boolean"
+        },
+        "live_debounce_ms": {
+          "type": "number"
+        },
+        "async_search": {
+          "type": "boolean"
+        },
         "default": {},
         "options": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/SchemaOption"
           }
+        },
+        "suggestions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "accept": {
+          "type": "string"
+        },
+        "max_size_kb": {
+          "type": "number"
+        },
+        "key_label": {
+          "type": "string"
+        },
+        "value_label": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string"
+        },
+        "custom_component": {
+          "type": "string"
+        },
+        "span_full": {
+          "type": "boolean"
+        },
+        "section": {
+          "type": "string"
+        },
+        "relation_table": {
+          "type": "string"
+        },
+        "relation_label_col": {
+          "type": "string"
+        },
+        "sub_fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SchemaField"
+          }
+        },
+        "add_label": {
+          "type": "string"
+        },
+        "addable": {
+          "type": "boolean"
+        },
+        "deletable": {
+          "type": "boolean"
+        },
+        "duplicable": {
+          "type": "boolean"
+        },
+        "reorderable": {
+          "type": "boolean"
+        },
+        "min_items": {
+          "type": "number"
+        },
+        "max_items": {
+          "type": "number"
+        },
+        "compact": {
+          "type": "boolean"
+        },
+        "column_width": {
+          "type": "string"
         },
         "hidden_when": {
           "$ref": "#/$defs/Expression"
@@ -367,6 +487,27 @@
         },
         "description": {
           "type": "string"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "tone": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        },
+        "columns": {
+          "type": "number"
+        },
+        "collapsible": {
+          "type": "boolean"
+        },
+        "collapsed": {
+          "type": "boolean"
+        },
+        "aside": {
+          "type": "boolean"
         },
         "key": {
           "type": "string"
@@ -567,6 +708,172 @@
         "data"
       ]
     },
+    "RepeaterOperationOp": {
+      "type": "string",
+      "enum": [
+        "add",
+        "delete",
+        "duplicate",
+        "reorder"
+      ]
+    },
+    "RepeaterOperation": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "op": {
+          "$ref": "#/$defs/RepeaterOperationOp"
+        },
+        "key": {
+          "type": "string"
+        },
+        "after": {
+          "type": "string"
+        },
+        "order": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "item": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "field",
+        "op"
+      ]
+    },
+    "RepeaterState": {
+      "type": "object",
+      "properties": {
+        "order": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "items": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "order",
+        "items"
+      ]
+    },
+    "RepeaterOperationErrorCode": {
+      "type": "string",
+      "enum": [
+        "repeater_operation_denied",
+        "invalid_repeater_operation"
+      ]
+    },
+    "RepeaterOperationErrorResponse": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/RepeaterOperationErrorCode"
+        },
+        "field": {
+          "type": "string"
+        },
+        "op": {
+          "type": "string"
+        },
+        "errors": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "field",
+        "op",
+        "errors"
+      ]
+    },
+    "HiddenSchemaComponent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "hidden": {
+          "const": true
+        },
+        "props": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "key",
+        "hidden",
+        "props"
+      ]
+    },
+    "LiveUpdateResponse": {
+      "type": "object",
+      "properties": {
+        "updates": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/SchemaOption"
+            }
+          }
+        },
+        "nodes": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/SchemaNode"
+              },
+              {
+                "$ref": "#/$defs/HiddenSchemaComponent"
+              }
+            ]
+          }
+        },
+        "repeater_state": {
+          "$ref": "#/$defs/RepeaterState"
+        },
+        "created_key": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "updates",
+        "options",
+        "nodes"
+      ]
+    },
     "ContractRoot": {
       "type": "object",
       "properties": {
@@ -575,6 +882,9 @@
         },
         "schema_node": {
           "$ref": "#/$defs/SchemaNode"
+        },
+        "hidden_schema_component": {
+          "$ref": "#/$defs/HiddenSchemaComponent"
         },
         "validation_error_response": {
           "$ref": "#/$defs/ValidationErrorResponse"
@@ -590,6 +900,18 @@
         },
         "action_submit_request": {
           "$ref": "#/$defs/ActionSubmitRequest"
+        },
+        "repeater_operation": {
+          "$ref": "#/$defs/RepeaterOperation"
+        },
+        "repeater_state": {
+          "$ref": "#/$defs/RepeaterState"
+        },
+        "repeater_operation_error_response": {
+          "$ref": "#/$defs/RepeaterOperationErrorResponse"
+        },
+        "live_update_response": {
+          "$ref": "#/$defs/LiveUpdateResponse"
         }
       },
       "additionalProperties": false

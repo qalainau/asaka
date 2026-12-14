@@ -497,3 +497,224 @@ func TestActionTypedSubmitUsingAndExpressions(t *testing.T) {
 		t.Fatalf("expected Limit=42, got %v", got.Limit)
 	}
 }
+
+func TestConformanceRepeaterOperations(t *testing.T) {
+	validator := loadContractSchema(t)
+	raw, err := os.ReadFile(filepath.Join("..", "contract", "conformance", "repeater_operations.json"))
+	if err != nil {
+		t.Fatalf("read repeater_operations.json: %v", err)
+	}
+	var fixture struct {
+		Cases []struct {
+			Name               string           `json:"name"`
+			Addable            *bool            `json:"addable"`
+			Deletable          *bool            `json:"deletable"`
+			Duplicable         *bool            `json:"duplicable"`
+			Reorderable        *bool            `json:"reorderable"`
+			Initial            []map[string]any `json:"initial"`
+			Operation          json.RawMessage  `json:"operation"`
+			ExpectedStatus     int              `json:"expected_status"`
+			ExpectedCode       string           `json:"expected_code"`
+			ExpectedLen        int              `json:"expected_len"`
+			ExpectedIndex1Name string           `json:"expected_index_1_name"`
+			ExpectedOrder      []string         `json:"expected_order"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatalf("parse repeater_operations.json: %v", err)
+	}
+
+	for _, tc := range fixture.Cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			var opRaw any
+			_ = json.Unmarshal(tc.Operation, &opRaw)
+			validator.validateDef(t, "RepeaterOperation", opRaw)
+
+			rep := Repeater("items", "Items", TextInput("name", "Name").MakeRequired())
+			if tc.Addable != nil {
+				rep = rep.MakeAddable(*tc.Addable)
+			}
+			if tc.Deletable != nil {
+				rep = rep.MakeDeletable(*tc.Deletable)
+			}
+			if tc.Duplicable != nil {
+				rep = rep.MakeDuplicable(*tc.Duplicable)
+			}
+			if tc.Reorderable != nil {
+				rep = rep.MakeReorderable(*tc.Reorderable)
+			}
+
+			p := New("Admin", "/admin").WithoutAuth().Register(&Resource{
+				Slug:       "orders",
+				Table:      "orders",
+				FormSchema: Schema(rep.Node()),
+			})
+			h := mountTestKernel(t, p)
+
+			var op RepeaterOperation
+			_ = json.Unmarshal(tc.Operation, &op)
+			reqBody, _ := json.Marshal(map[string]any{
+				"changed_field": "items",
+				"state":         map[string]any{"items": tc.Initial},
+				"repeater_op":   op,
+			})
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/admin/orders/live", bytes.NewReader(reqBody))
+			req.Header.Set("Content-Type", "application/json")
+			h.ServeHTTP(rec, req)
+
+			if rec.Code != tc.ExpectedStatus {
+				t.Fatalf("status = %d, want %d; body=%s", rec.Code, tc.ExpectedStatus, rec.Body.String())
+			}
+
+			var respObj map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &respObj); err != nil {
+				t.Fatalf("unmarshal response: %v", err)
+			}
+
+			if tc.ExpectedStatus == http.StatusUnprocessableEntity {
+				validator.validateDef(t, "RepeaterOperationErrorResponse", respObj)
+				if respObj["code"] != tc.ExpectedCode {
+					t.Fatalf("code = %v, want %q", respObj["code"], tc.ExpectedCode)
+				}
+				return
+			}
+
+			validator.validateDef(t, "LiveUpdateResponse", respObj)
+			rsRaw, _ := json.Marshal(respObj["repeater_state"])
+			var rs RepeaterState
+			_ = json.Unmarshal(rsRaw, &rs)
+
+			if tc.ExpectedLen > 0 && len(rs.Order) != tc.ExpectedLen {
+				t.Fatalf("len(order) = %d, want %d", len(rs.Order), tc.ExpectedLen)
+			}
+			if tc.ExpectedIndex1Name != "" {
+				gotName := rs.Items[rs.Order[1]]["name"]
+				if gotName != tc.ExpectedIndex1Name {
+					t.Fatalf("order[1].name = %v, want %q", gotName, tc.ExpectedIndex1Name)
+				}
+			}
+			if len(tc.ExpectedOrder) > 0 && !reflect.DeepEqual(rs.Order, tc.ExpectedOrder) {
+				t.Fatalf("order = %v, want %v", rs.Order, tc.ExpectedOrder)
+			}
+		})
+	}
+}
+
+func TestRepeaterKeyedValidationErrorsSurviveMutations(t *testing.T) {
+	rep := Repeater("items", "Items", TextInput("name", "Name").MakeRequired())
+	res := &Resource{FormSchema: Schema(rep.Node())}
+
+	// Two rows: k1a2 is valid, k3f9 has missing required name.
+	initial := []map[string]any{
+		{"_key": "k1a2", "name": "Valid"},
+		{"_key": "k3f9", "name": ""},
+	}
+	_, _, _, errs1 := extractFieldValuesIn(translator{}, res, map[string]any{"items": initial}, "create")
+	if errs1["items.k3f9.name"] == "" {
+		t.Fatalf("expected keyed error items.k3f9.name, got %v", errs1)
+	}
+
+	// Reorder so k3f9 moves from index 1 to index 0, and delete k1a2: error key stays items.k3f9.name.
+	reordered, _, opErr := ApplyRepeaterOperation(rep, initial, RepeaterOperation{
+		Field: "items",
+		Op:    "reorder",
+		Order: []string{"k3f9", "k1a2"},
+	})
+	if opErr != nil {
+		t.Fatalf("reorder failed: %v", opErr)
+	}
+	afterDelete, _, opErr := ApplyRepeaterOperation(rep, reordered, RepeaterOperation{
+		Field: "items",
+		Op:    "delete",
+		Key:   "k1a2",
+	})
+	if opErr != nil {
+		t.Fatalf("delete failed: %v", opErr)
+	}
+	_, _, _, errs2 := extractFieldValuesIn(translator{}, res, map[string]any{"items": afterDelete.ToSlice()}, "create")
+	if errs2["items.k3f9.name"] == "" {
+		t.Fatalf("expected keyed error items.k3f9.name after reorder+delete, got %v", errs2)
+	}
+}
+
+func TestConformanceHiddenSchemaComponentAndNodesPatch(t *testing.T) {
+	validator := loadContractSchema(t)
+	raw, err := os.ReadFile(filepath.Join("..", "contract", "conformance", "hidden_and_nodes.json"))
+	if err != nil {
+		t.Fatalf("read hidden_and_nodes.json: %v", err)
+	}
+	var fixture struct {
+		Cases []struct {
+			Name                string         `json:"name"`
+			PreviousState       map[string]any `json:"previous_state"`
+			State               map[string]any `json:"state"`
+			ExpectedHiddenKey   string         `json:"expected_hidden_key"`
+			ExpectedPlaceholder map[string]any `json:"expected_placeholder"`
+			ExpectedVisibleKey  string         `json:"expected_visible_key"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatalf("parse hidden_and_nodes.json: %v", err)
+	}
+
+	res := &Resource{
+		Slug:  "docs",
+		Table: "docs",
+		FormSchema: Schema(
+			TextInput("mode", "Mode").MakeLive().Node(),
+			TextInput("internal_notes", "Secret Internal Notes").
+				HiddenWhen(ExprEq(ExprState("mode"), ExprValue("minimal"))).
+				Node(),
+		),
+	}
+	p := New("Admin", "/admin").WithoutAuth().Register(res)
+	h := mountTestKernel(t, p)
+
+	for _, tc := range fixture.Cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			reqBody, _ := json.Marshal(map[string]any{
+				"changed_field":  "mode",
+				"previous_state": tc.PreviousState,
+				"state":          tc.State,
+			})
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/admin/docs/live", bytes.NewReader(reqBody))
+			req.Header.Set("Content-Type", "application/json")
+			h.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+			}
+			var respObj map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &respObj); err != nil {
+				t.Fatalf("unmarshal live response: %v", err)
+			}
+			validator.validateDef(t, "LiveUpdateResponse", respObj)
+
+			nodesMap, _ := respObj["nodes"].(map[string]any)
+			if tc.ExpectedHiddenKey != "" {
+				nodeVal, ok := nodesMap[tc.ExpectedHiddenKey]
+				if !ok {
+					t.Fatalf("expected nodes[%q], got %v", tc.ExpectedHiddenKey, nodesMap)
+				}
+				validator.validateDef(t, "HiddenSchemaComponent", nodeVal)
+				if !reflect.DeepEqual(nodeVal, tc.ExpectedPlaceholder) {
+					t.Fatalf("placeholder = %#v, want %#v", nodeVal, tc.ExpectedPlaceholder)
+				}
+				// Verify zero leakage of label or field metadata.
+				serialized, _ := json.Marshal(nodeVal)
+				if strings.Contains(string(serialized), "Secret Internal Notes") {
+					t.Fatalf("hidden placeholder leaked label: %s", string(serialized))
+				}
+			}
+			if tc.ExpectedVisibleKey != "" {
+				nodeVal, ok := nodesMap[tc.ExpectedVisibleKey]
+				if !ok {
+					t.Fatalf("expected nodes[%q], got %v", tc.ExpectedVisibleKey, nodesMap)
+				}
+				validator.validateDef(t, "SchemaNode", nodeVal)
+			}
+		})
+	}
+}

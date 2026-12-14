@@ -370,6 +370,18 @@ func extractFieldsIn(t translator, fields []Field, payload map[string]any) (map[
 		if !exists {
 			raw = f.Default
 		}
+		if f.Type == "repeater" {
+			val, errMsg, subErrs := validateRepeaterWithErrors(f, raw)
+			if errMsg != "" {
+				errs[f.Name] = errMsg
+				for k, v := range subErrs {
+					errs[k] = v
+				}
+				continue
+			}
+			cleaned[f.Name] = val
+			continue
+		}
 		val, errMsg := validateFieldValue(f, raw)
 		if errMsg != "" {
 			errs[f.Name] = errMsg

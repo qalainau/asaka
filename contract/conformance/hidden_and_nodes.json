@@ -1,0 +1,23 @@
+{
+  "suite": "hidden_and_nodes",
+  "cases": [
+    {
+      "name": "hidden_when_emits_zero_leakage_placeholder_in_nodes_patch",
+      "previous_state": { "mode": "full" },
+      "state": { "mode": "minimal" },
+      "expected_hidden_key": "internal_notes",
+      "expected_placeholder": {
+        "type": "field",
+        "key": "internal_notes",
+        "hidden": true,
+        "props": {}
+      }
+    },
+    {
+      "name": "unhidden_emits_evaluated_node_in_nodes_patch",
+      "previous_state": { "mode": "minimal" },
+      "state": { "mode": "full" },
+      "expected_visible_key": "internal_notes"
+    }
+  ]
+}

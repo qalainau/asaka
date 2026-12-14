@@ -33,8 +33,10 @@ func (p *Panel) handleLiveFormUpdate(r *web.Request, res *Resource) *web.Respons
 	}
 
 	var body struct {
-		ChangedField string         `json:"changed_field"`
-		State        map[string]any `json:"state"`
+		ChangedField  string             `json:"changed_field"`
+		State         map[string]any     `json:"state"`
+		PreviousState map[string]any     `json:"previous_state,omitempty"`
+		RepeaterOp    *RepeaterOperation `json:"repeater_op,omitempty"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxJSONBodyBytes)).Decode(&body); err != nil {
 		return web.JSON(map[string]any{"error": "invalid payload"}).WithStatus(http.StatusBadRequest)
@@ -50,6 +52,37 @@ func (p *Panel) handleLiveFormUpdate(r *web.Request, res *Resource) *web.Respons
 	}
 
 	fields := res.EffectiveFields()
+	var repeaterState *RepeaterState
+	var createdKey string
+	if body.RepeaterOp != nil {
+		var targetField *Field
+		for _, f := range fields {
+			if f.Name == body.RepeaterOp.Field && f.Type == "repeater" {
+				fc := f
+				targetField = &fc
+				break
+			}
+		}
+		if targetField == nil || (res.hiddenFields != nil && res.hiddenFields[body.RepeaterOp.Field]) {
+			return (&RepeaterOperationError{
+				Code:    "invalid_repeater_operation",
+				Field:   body.RepeaterOp.Field,
+				Op:      body.RepeaterOp.Op,
+				Message: fmt.Sprintf("Repeater field %q not found.", body.RepeaterOp.Field),
+			}).Response()
+		}
+		nextState, newKey, opErr := ApplyRepeaterOperation(*targetField, body.State[targetField.Name], *body.RepeaterOp)
+		if opErr != nil {
+			return opErr.Response()
+		}
+		repeaterState = &nextState
+		createdKey = newKey
+		setFn(targetField.Name, nextState.ToSlice())
+		if body.ChangedField == "" {
+			body.ChangedField = targetField.Name
+		}
+	}
+
 	for _, f := range fields {
 		if f.Name == body.ChangedField && f.AfterStateUpdated != nil {
 			f.AfterStateUpdated(r, body.State, setFn)
@@ -72,10 +105,28 @@ func (p *Panel) handleLiveFormUpdate(r *web.Request, res *Resource) *web.Respons
 		delete(updates, name)
 		delete(dynamicOptions, name)
 	}
-	return web.JSON(map[string]any{
+
+	schemaNodes := res.FormSchema
+	if len(schemaNodes) == 0 && len(fields) > 0 {
+		schemaNodes = make([]SchemaNode, len(fields))
+		for i, f := range fields {
+			schemaNodes[i] = FieldNode(f)
+		}
+	}
+	nodePatches := ComputeSchemaNodePatches(schemaNodes, body.PreviousState, body.State, res.hiddenFields, dynamicOptions)
+
+	resp := map[string]any{
 		"updates": updates,
 		"options": dynamicOptions,
-	})
+		"nodes":   nodePatches,
+	}
+	if repeaterState != nil {
+		resp["repeater_state"] = repeaterState
+		if createdKey != "" {
+			resp["created_key"] = createdKey
+		}
+	}
+	return web.JSON(resp)
 }
 
 // handleFieldOptions serves async search results for BelongsToSelect or OptionsResolver fields.

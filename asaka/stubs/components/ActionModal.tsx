@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from 'react';
 
 import SchemaRenderer, { type SchemaField, type SchemaNode, type SchemaOption } from '@/components/SchemaRenderer';
 import { useDialogFocus } from '@/lib/useDialogFocus';
+import { scheduleFocusFirstError } from '@/lib/a11y';
 import { asakaHeaders } from '@/lib/csrf';
 import { useI18n } from '@/lib/i18n';
 
@@ -116,6 +117,7 @@ export default function ActionModal({
                 if (body.code === 'bulk_limit') errs._form = t('bulkLimitExceeded', { limit: body.limit ?? 0 });
                 if (body.code === 'list_changed') errs._form = t('bulkListChanged');
                 setErrors(errs);
+                scheduleFocusFirstError(errs, dialogRef.current);
                 return;
             }
             if (res.status === 419 || res.headers.get('x-csrf-error') === 'token-mismatch') {

@@ -17,6 +17,7 @@ import InfolistRenderer, { type InfolistNode } from '@/components/InfolistRender
 import { type AsakaNotification, PAGE_SAVED_EVENT, type PageSaved } from '@/components/NotificationCenter';
 import SchemaRenderer, { collectFieldsFromSchema, type SchemaNode } from '@/components/SchemaRenderer';
 import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer';
+import { scheduleFocusFirstError } from '@/lib/a11y';
 import { asakaHeaders } from '@/lib/csrf';
 import { useI18n } from '@/lib/i18n';
 
@@ -196,7 +197,9 @@ export default function CustomPage({
             });
             if (res.status === 422) {
                 const body = await res.json();
-                setErrors(body.errors ?? {});
+                const errs = body.errors ?? {};
+                setErrors(errs);
+                scheduleFocusFirstError(errs);
                 setSaving(false);
                 return;
             }

@@ -2,6 +2,16 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.54.0] - 2026-12-14
+
+### Added
+- **Repeater Stable Item Keys & Server-Validated Operations**: Repeater items now use stable per-item keys (`_key`) with granular operations (`add`, `add` with `after`, `delete`, `duplicate`, `reorder`) re-validated on the server (`addable`, `deletable`, `duplicable`, `reorderable`, `min_items`, `max_items`). Subfield validation errors are keyed as `<field>.<item_key>.<subfield>` so row insertions, deletions, and reorders never shift error bindings.
+- **`HiddenSchemaComponent` Placeholders & Partial `nodes` Re-render**: Hidden schema components (by permissions or `hidden_when`) emit zero-leakage `{"type", "key", "hidden": true, "props": {}}` placeholders that preserve tree positions without exposing props, values, or children. Live form updates return a `nodes` patch map so the frontend swaps only changed nodes while preserving untouched node references.
+- **A11y & UX Refinements**:
+  - Automatic focus on the first validation error field after HTTP 422 responses across Create, Edit, Custom Page, and Action Modal forms (including keyed repeater subfields).
+  - Pluralized search result count live announcements (`zero`/`one`/`other`) and `:label`-templated `aria-label` attributes on SearchableSelect / MultiSelect search, clear, and remove controls.
+- **Contract & Conformance Expansion**: Extended `contract/types.ts` and regenerated `contract/contract.schema.json` (20 definitions) with `RepeaterOperation`, `RepeaterState`, `RepeaterOperationErrorResponse`, `HiddenSchemaComponent`, and `LiveUpdateResponse`, plus shared conformance fixtures (`repeater_operations.json`, `hidden_and_nodes.json`).
+
 ## [v0.53.0] - 2026-12-14
 
 ### Added
