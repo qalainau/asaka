@@ -2,6 +2,11 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.56.1] - 2026-12-15
+
+### Fixed
+- Included `components/CodeEditorField.tsx` and `components/PermissionMatrixField.tsx` in `asaka/stubs/embed.go` so `asaka install --publish-ui` and `asaka install --force` copy all components imported by `SchemaRenderer.tsx` and `InfolistRenderer.tsx`.
+
 ## [v0.56.0] - 2026-12-15
 
 ### Added
