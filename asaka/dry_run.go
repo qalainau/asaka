@@ -93,9 +93,14 @@ func (p *Panel) dryRunHeaderAction(r *web.Request, res *Resource, action *Action
 		tr := r.WithContext(txCtx)
 		defer p.tenantChoice.Delete(tr)
 		var callErr error
-		if action.RunWithForm != nil {
+		switch {
+		case action.RunWithFormKeys != nil:
+			msg, callErr = action.RunWithFormKeys(tr, nil, formData)
+		case action.RunKeys != nil:
+			msg, callErr = action.RunKeys(tr, nil)
+		case action.RunWithForm != nil:
 			msg, callErr = action.RunWithForm(tr, nil, formData)
-		} else if action.Run != nil {
+		case action.Run != nil:
 			msg, callErr = action.Run(tr, nil)
 		}
 		return callErr
@@ -217,17 +222,24 @@ func (p *Panel) dryRunBulkAction(r *web.Request, res *Resource, action *Action, 
 			return nil
 		}
 
+		keys := make([]any, 0, len(eligible))
 		ids := make([]int64, 0, len(eligible))
 		for _, e := range eligible {
+			keys = append(keys, e.key)
 			if n, ok := e.key.(int64); ok {
 				ids = append(ids, n)
 			}
 		}
 		var msg string
 		var callErr error
-		if action.RunWithForm != nil {
+		switch {
+		case action.RunWithFormKeys != nil:
+			msg, callErr = action.RunWithFormKeys(tr, keys, formData)
+		case action.RunKeys != nil:
+			msg, callErr = action.RunKeys(tr, keys)
+		case action.RunWithForm != nil:
 			msg, callErr = action.RunWithForm(tr, ids, formData)
-		} else if action.Run != nil {
+		case action.Run != nil:
 			msg, callErr = action.Run(tr, ids)
 		}
 		if callErr != nil {

@@ -3,6 +3,7 @@ package asaka
 import (
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"fmt"
@@ -44,11 +45,14 @@ type backupTable struct {
 	scopeArgs []any
 	// hidden are the columns that VisibleFor hides from the user of the request.
 	hidden map[string]bool
+	// masks anonymize Sensitive/MaskFunc columns when ?mask=1 is requested.
+	masks map[string]func(any) any
 }
 
 type backupPlan struct {
 	tables   []backupTable
 	excluded []string
+	masked   bool
 }
 
 // handleStreamingBackup streams a gzipped, data-only INSERT dump of the
@@ -90,7 +94,9 @@ func (p *Panel) planBackup(r *web.Request) (*backupPlan, *web.Response) {
 		return nil, web.Abort(http.StatusForbidden)
 	}
 
-	plan := &backupPlan{}
+	plan := &backupPlan{
+		masked: r.URL.Query().Get("mask") == "1" || r.URL.Query().Get("masked") == "1" || strings.EqualFold(r.URL.Query().Get("mask"), "true"),
+	}
 	seen := make(map[string]bool)
 	for _, res := range p.Resources {
 		if res.Table == "" || seen[res.Table] {
@@ -112,7 +118,21 @@ func (p *Panel) planBackup(r *web.Request) (*backupPlan, *web.Response) {
 			continue
 		}
 
-		t := backupTable{table: res.Table, hidden: map[string]bool{}}
+		t := backupTable{table: res.Table, hidden: map[string]bool{}, masks: map[string]func(any) any{}}
+		if plan.masked {
+			for _, o := range all {
+				for _, f := range o.EffectiveFields() {
+					if !f.Sensitive && f.MaskFunc == nil {
+						continue
+					}
+					if f.MaskFunc != nil {
+						t.masks[f.Name] = f.MaskFunc
+					} else if _, exists := t.masks[f.Name]; !exists {
+						t.masks[f.Name] = defaultPIIMasker(f)
+					}
+				}
+			}
+		}
 		if p.TenantColumn != "" {
 			if res.SkipTenant {
 				plan.excluded = append(plan.excluded, res.Table)
@@ -189,6 +209,9 @@ func (p *Panel) writeBackup(ctx context.Context, conn *db.DB, w io.Writer, plan 
 
 	header := fmt.Sprintf("-- Asaka Streaming SQL Backup (%s)\n-- Panel: %s (%d tables)\n-- Data-only INSERT dump of resource tables: no schema, sequences or indexes.\n",
 		time.Now().UTC().Format(time.RFC3339), p.Title, len(plan.tables))
+	if plan.masked {
+		header += "-- Asaka PII-masked staging backup: sensitive fields have been anonymized.\n"
+	}
 	if len(plan.excluded) > 0 {
 		header += "-- Excluded (shared, not tenant-scoped): " + strings.Join(plan.excluded, ", ") + "\n"
 	}
@@ -269,7 +292,11 @@ func dumpBackupTable(ctx context.Context, tx *sql.Tx, d Dialect, put func(string
 			return n, err
 		}
 		for j, i := range kept {
-			lit[j] = formatSQLLiteral(d, vals[i], binary[i])
+			val := vals[i]
+			if fn, ok := t.masks[cols[i]]; ok && fn != nil && val != nil {
+				val = fn(val)
+			}
+			lit[j] = formatSQLLiteral(d, val, binary[i])
 		}
 		if err := put(prefix + strings.Join(lit, ", ") + ");\n"); err != nil {
 			return n, err
@@ -334,4 +361,27 @@ func quoteSQLString(d Dialect, s string) string {
 		s = strings.ReplaceAll(s, `\`, `\\`)
 	}
 	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+}
+
+func defaultPIIMasker(f Field) func(any) any {
+	name := strings.ToLower(f.Name)
+	return func(v any) any {
+		if v == nil {
+			return nil
+		}
+		raw := fmt.Sprint(v)
+		if b, ok := v.([]byte); ok {
+			raw = string(b)
+		}
+		sum := sha256.Sum256([]byte("asaka-mask:" + f.Name + ":" + raw))
+		tag := hex.EncodeToString(sum[:4])
+		switch {
+		case f.Type == "email" || strings.Contains(name, "email") || strings.Contains(name, "mail"):
+			return fmt.Sprintf("masked+%s@example.invalid", tag)
+		case strings.Contains(name, "phone") || strings.Contains(name, "tel") || strings.Contains(name, "mobile"):
+			return fmt.Sprintf("090-0000-%s", tag[:4])
+		default:
+			return fmt.Sprintf("MASKED_%s", tag)
+		}
+	}
 }

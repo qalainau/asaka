@@ -13,6 +13,7 @@ type Option struct {
 	Value string `json:"value"`
 	Label string `json:"label"`
 	Color string `json:"color,omitempty"`
+	Group string `json:"group,omitempty"`
 }
 
 // Policy controls per-resource and per-record CRUD authorization.
@@ -316,6 +317,7 @@ type Action struct {
 	typedInput           bool
 	inputType            reflect.Type
 	API                  bool                                                                        `json:"-"`
+	Idempotent           bool                                                                        `json:"-"`
 	Name                 string                                                                      `json:"name"`
 	Label                string                                                                      `json:"label"`
 	Icon                 string                                                                      `json:"icon,omitempty"`
@@ -332,6 +334,8 @@ type Action struct {
 	OpenInNewTab         bool                                                                        `json:"open_in_new_tab,omitempty"`
 	Run                  func(ctx context.Context, ids []int64) (string, error)                      `json:"-"`
 	RunWithForm          func(ctx context.Context, ids []int64, data map[string]any) (string, error) `json:"-"`
+	RunKeys              func(ctx context.Context, keys []any) (string, error)                       `json:"-"`
+	RunWithFormKeys      func(ctx context.Context, keys []any, data map[string]any) (string, error)  `json:"-"`
 	FillForm             func(ctx context.Context, record map[string]any) (map[string]any, error)    `json:"-"`
 	InitialData          map[string]any                                                              `json:"initial_data,omitempty"`
 	// Visible hides an action when false; header actions receive nil since v0.44.
@@ -386,6 +390,30 @@ func (a Action) WithRun(fn func(context.Context, []int64) (string, error)) Actio
 func (a Action) WithRunForm(fn func(context.Context, []int64, map[string]any) (string, error)) Action {
 	a.RunWithForm = fn
 	return a
+}
+
+// WithRunKeys runs the action with the selected records' typed keys (int64, uuid.UUID, string, etc.).
+// Prefer WithRunKeys or WithEach on Resources whose Model uses UUID or ULID primary keys.
+func (a Action) WithRunKeys(fn func(context.Context, []any) (string, error)) Action {
+	a.RunKeys = fn
+	return a
+}
+
+// WithRunFormKeys runs the action with typed keys and validated modal form data.
+func (a Action) WithRunFormKeys(fn func(context.Context, []any, map[string]any) (string, error)) Action {
+	a.RunWithFormKeys = fn
+	return a
+}
+
+func (a Action) usesInt64IDs() bool {
+	return a.Run != nil || a.RunWithForm != nil
+}
+
+func (a Action) hasServerHandler(isHeader bool) bool {
+	if a.Run != nil || a.RunWithForm != nil || a.RunKeys != nil || a.RunWithFormKeys != nil {
+		return true
+	}
+	return !isHeader && a.Each != nil
 }
 func (a Action) WithFillForm(fn func(context.Context, map[string]any) (map[string]any, error)) Action {
 	a.FillForm = fn
@@ -574,30 +602,36 @@ type Field struct {
 	CreateOptionForm  []SchemaNode                                                           `json:"create_option_form,omitempty"`
 	AfterStateUpdated func(ctx context.Context, state map[string]any, set func(string, any)) `json:"-"`
 	OptionsResolver   func(ctx context.Context, state map[string]any) ([]Option, error)      `json:"-"`
-	Default           any                                                                    `json:"default,omitempty"`
-	Options           []Option                                                               `json:"options,omitempty"`
-	Suggestions       []string                                                               `json:"suggestions,omitempty"`
-	Accept            string                                                                 `json:"accept,omitempty"`
-	MaxSizeKB         int                                                                    `json:"max_size_kb,omitempty"`
-	KeyLabel          string                                                                 `json:"key_label,omitempty"`
-	ValueLabel        string                                                                 `json:"value_label,omitempty"`
-	Language          string                                                                 `json:"language,omitempty"`
-	CustomComponent   string                                                                 `json:"custom_component,omitempty"`
-	SpanFull          bool                                                                   `json:"span_full,omitempty"`
-	Section           string                                                                 `json:"section,omitempty"`
-	RelationTable     string                                                                 `json:"relation_table,omitempty"`
-	RelationLabelCol  string                                                                 `json:"relation_label_col,omitempty"`
-	SubFields         []Field                                                                `json:"sub_fields,omitempty"`
-	Blocks            []BuilderBlock                                                         `json:"blocks,omitempty"`
-	AddLabel          string                                                                 `json:"add_label,omitempty"`
-	Addable           *bool                                                                  `json:"addable,omitempty"`
-	Deletable         *bool                                                                  `json:"deletable,omitempty"`
-	Duplicable        *bool                                                                  `json:"duplicable,omitempty"`
-	Reorderable       *bool                                                                  `json:"reorderable,omitempty"`
-	MinItems          int                                                                    `json:"min_items,omitempty"`
-	MaxItems          int                                                                    `json:"max_items,omitempty"`
-	Compact           bool                                                                   `json:"compact,omitempty"`
-	ColumnWidth       string                                                                 `json:"column_width,omitempty"`
+	// Sensitive marks a field as PII so that masked staging backups
+	// (GET {prefix}/backup.sql.gz?mask=1) automatically anonymize its values.
+	Sensitive bool `json:"-"`
+	// MaskFunc optionally overrides the default anonymizer used for Sensitive
+	// fields during masked staging backups.
+	MaskFunc         func(any) any  `json:"-"`
+	Default          any            `json:"default,omitempty"`
+	Options          []Option       `json:"options,omitempty"`
+	Suggestions      []string       `json:"suggestions,omitempty"`
+	Accept           string         `json:"accept,omitempty"`
+	MaxSizeKB        int            `json:"max_size_kb,omitempty"`
+	KeyLabel         string         `json:"key_label,omitempty"`
+	ValueLabel       string         `json:"value_label,omitempty"`
+	Language         string         `json:"language,omitempty"`
+	CustomComponent  string         `json:"custom_component,omitempty"`
+	SpanFull         bool           `json:"span_full,omitempty"`
+	Section          string         `json:"section,omitempty"`
+	RelationTable    string         `json:"relation_table,omitempty"`
+	RelationLabelCol string         `json:"relation_label_col,omitempty"`
+	SubFields        []Field        `json:"sub_fields,omitempty"`
+	Blocks           []BuilderBlock `json:"blocks,omitempty"`
+	AddLabel         string         `json:"add_label,omitempty"`
+	Addable          *bool          `json:"addable,omitempty"`
+	Deletable        *bool          `json:"deletable,omitempty"`
+	Duplicable       *bool          `json:"duplicable,omitempty"`
+	Reorderable      *bool          `json:"reorderable,omitempty"`
+	MinItems         int            `json:"min_items,omitempty"`
+	MaxItems         int            `json:"max_items,omitempty"`
+	Compact          bool           `json:"compact,omitempty"`
+	ColumnWidth      string         `json:"column_width,omitempty"`
 	// VisibleIf and EditableIf are set by VisibleFor and EditableFor.
 	VisibleIf  func(*web.Request) bool `json:"-"`
 	EditableIf func(*web.Request) bool `json:"-"`
@@ -943,19 +977,28 @@ func (f Field) MakeDehydrated(save bool) Field          { f.SkipSave = !save; re
 func (f Field) HiddenWhen(expr *Expression) Field       { f.HiddenWhenExpr = expr; return f }
 func (f Field) RequiredWhenExpr(expr *Expression) Field { f.RequiredExpr = expr; return f }
 func (f Field) DisabledWhenExpr(expr *Expression) Field { f.DisabledExpr = expr; return f }
-func (f Field) LabelWhenExpr(expr *Expression) Field { f.LabelExpr = expr; return f }
-func (f Field) MakeAddable(v bool) Field             { f.Addable = &v; return f }
-func (f Field) MakeDeletable(v bool) Field           { f.Deletable = &v; return f }
-func (f Field) MakeDuplicable(v bool) Field          { f.Duplicable = &v; return f }
-func (f Field) MakeReorderable(v bool) Field         { f.Reorderable = &v; return f }
-func (f Field) WithMinItems(n int) Field             { f.MinItems = n; return f }
-func (f Field) WithMaxItems(n int) Field             { f.MaxItems = n; return f }
-func (f Field) MakeHiddenOn(op string) Field   { f.HiddenOn = op; return f }
+func (f Field) LabelWhenExpr(expr *Expression) Field    { f.LabelExpr = expr; return f }
+func (f Field) MakeAddable(v bool) Field                { f.Addable = &v; return f }
+func (f Field) MakeDeletable(v bool) Field              { f.Deletable = &v; return f }
+func (f Field) MakeDuplicable(v bool) Field             { f.Duplicable = &v; return f }
+func (f Field) MakeReorderable(v bool) Field            { f.Reorderable = &v; return f }
+func (f Field) WithMinItems(n int) Field                { f.MinItems = n; return f }
+func (f Field) WithMaxItems(n int) Field                { f.MaxItems = n; return f }
+func (f Field) MakeHiddenOn(op string) Field            { f.HiddenOn = op; return f }
 func (f Field) MakeLive(debounceMs ...int) Field {
 	f.Live = true
 	if len(debounceMs) > 0 {
 		f.LiveDebounceMs = debounceMs[0]
 	}
+	return f
+}
+func (f Field) MakeSensitive() Field {
+	f.Sensitive = true
+	return f
+}
+func (f Field) WithMask(fn func(any) any) Field {
+	f.Sensitive = true
+	f.MaskFunc = fn
 	return f
 }
 func (f Field) WithAfterStateUpdated(fn func(context.Context, map[string]any, func(string, any))) Field {
@@ -980,6 +1023,7 @@ func (f Field) WithCreateOptionForm(nodes ...SchemaNode) Field {
 // RelationTab defines a related records manager (HasMany, HasOne, or BelongsToMany)
 // inside Edit modals, View pages, and Edit pages.
 type RelationTab struct {
+	userRoles       bool
 	Slug            string       `json:"slug"`
 	Label           string       `json:"label"`
 	Type            string       `json:"type,omitempty"` // has_many (default), belongs_to_many, has_one
@@ -1007,6 +1051,21 @@ type RelationTab struct {
 	// Resource on the table must also let the user write the record: its
 	// record policy and its Scope.
 	Resource string `json:"-"`
+	// Model binds the relation tab directly to a Laravel for Go model so that
+	// creates, updates, deletes and dissociates run model hooks and dispatch
+	// model events even when the child table is not registered as its own
+	// panel Resource.
+	Model ModelBinding `json:"-"`
+}
+
+func (rt RelationTab) tableName() string {
+	if rt.Table != "" {
+		return rt.Table
+	}
+	if rt.Model != nil {
+		return rt.Model.table()
+	}
+	return ""
 }
 
 func (rt RelationTab) EffectiveFields() []Field {
@@ -1042,7 +1101,9 @@ type NavItem struct {
 
 // Resource declares a full CRUD admin screen from a single Go struct.
 type Resource struct {
-	API bool
+	superAdminProtected bool
+	API                 bool
+	MCPPrompts          []MCPPrompt
 	// hiddenFields are the names that VisibleFor hides from the user of the
 	// request this copy was made for; only forRequest sets it.
 	hiddenFields    map[string]bool
@@ -1084,9 +1145,13 @@ type Resource struct {
 	RowActions     []Action
 	BulkActions    []Action
 	Relations      []RelationTab
-	HeaderWidgets  []Widget
-	FooterWidgets  []Widget
-	Stats          func(ctx context.Context) ([]StatCard, error)
+	// HasManySyncs declares normalized child tables saved atomically inside
+	// this Resource's create and update transactions (e.g. invoice line items
+	// submitted by a Repeater or Warp Repeater).
+	HasManySyncs  []HasManySync
+	HeaderWidgets []Widget
+	FooterWidgets []Widget
+	Stats         func(ctx context.Context) ([]StatCard, error)
 
 	// Model binds the Resource to a Laravel for Go model (see Model). Writes
 	// made in the panel then run the model's hooks and dispatch its events.
@@ -1126,4 +1191,10 @@ type Resource struct {
 	Approval *ApprovalFlow
 	// BusinessRules defines declarative business-anomaly checks for this Resource.
 	BusinessRules []BusinessRule
+	// Numbering configures automatic transaction-locked document numbering on create.
+	Numbering *DocumentNumbering
+	// PeriodLock enforces accounting/monthly period closing on create, update, and delete.
+	PeriodLock *PeriodLock
+	// MagicLink configures time-limited signed URLs for external partner viewing/actions.
+	MagicLink *MagicLinkConfig
 }

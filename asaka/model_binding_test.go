@@ -828,7 +828,7 @@ func TestModelRegisterRejectsBadBindings(t *testing.T) {
 		mustPanic(t, "RowActions", func() {
 			asaka.New("A", "/admin").Register(&asaka.Resource{
 				Slug: "tags", Model: asaka.Model[MbTag](),
-				RowActions: []asaka.Action{asaka.NewAction("ping", "Ping")},
+				RowActions: []asaka.Action{asaka.NewAction("ping", "Ping").WithRun(func(context.Context, []int64) (string, error) { return "ok", nil })},
 			})
 		})
 	})

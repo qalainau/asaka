@@ -131,9 +131,12 @@ func (p *Panel) RunBusinessDoctor(ctx context.Context) ([]BusinessRuleResult, er
 		}
 
 		if rule.Notify && resResult.Count > 0 {
-			note := Notify(fmt.Sprintf("%s (%d)", rule.Label, resResult.Count))
+			title := fmt.Sprintf("%s (%d)", rule.Label, resResult.Count)
+			note := Notify(title)
+			tone := "warning"
 			if sev == "error" {
 				note = note.Danger()
+				tone = "danger"
 			} else {
 				note = note.Warning()
 			}
@@ -141,6 +144,18 @@ func (p *Panel) RunBusinessDoctor(ctx context.Context) ([]BusinessRuleResult, er
 				note = note.WithAction("Inspect", resResult.ListURL)
 			}
 			_ = note.SendToDatabase(ctx, "")
+			_ = p.DispatchExternalNotification(ctx, ExternalMessage{
+				Title:   title,
+				Body:    rule.Description,
+				Tone:    tone,
+				URL:     resResult.ListURL,
+				Channel: "business_doctor",
+				Fields: map[string]string{
+					"Rule":     rule.Key,
+					"Severity": sev,
+					"Count":    fmt.Sprintf("%d", resResult.Count),
+				},
+			})
 		}
 
 		results = append(results, resResult)

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -104,7 +106,7 @@ func (a *asakaPackage) Register(app *laravel.Registrar) error {
 	}
 	app.NotificationChannels(bellChannel)
 	app.Migrations(packageMigrations()...)
-	app.Commands(&doctorCommand{panels: a.panels}, &skillCommand{})
+	app.Commands(&doctorCommand{panels: a.panels}, &skillCommand{}, &manualCommand{panels: a.panels})
 	return nil
 }
 
@@ -177,6 +179,7 @@ func (a *asakaPackage) validate() error {
 				errs = append(errs, err)
 			}
 		}
+		errs = append(errs, p.pluginErrs...)
 		errs = append(errs, p.modelColumnsError()...)
 		errs = append(errs, p.modelTenantErrors()...)
 		errs = append(errs, p.dissociateErrors()...)
@@ -184,6 +187,7 @@ func (a *asakaPackage) validate() error {
 		errs = append(errs, p.replicateErrors()...)
 		errs = append(errs, p.relationResourceErrors()...)
 		errs = append(errs, p.modelPolicyErrors()...)
+		errs = append(errs, p.userRolesErrors()...)
 		errs = append(errs, p.modelSearchErrors()...)
 		if err := p.systemPagesError(); err != nil {
 			errs = append(errs, err)
@@ -239,6 +243,8 @@ func packageMigrations() []db.Migration {
 		{Name: "2026_12_13_000002_add_panel_to_asaka_notifications", Run: func(ctx context.Context) error {
 			return migrateNotificationsPanelColumn(ctx, db.From(ctx))
 		}},
+		{Name: "2026_12_15_000001_create_asaka_sequences_table", Run: execDDL(sequencesDDL)},
+		{Name: "2026_12_15_000002_create_asaka_settings_table", Run: execDDL(settingsDDL)},
 	}
 }
 
@@ -332,6 +338,46 @@ func (d *doctorCommand) Run(ctx context.Context, c *console.Console) error {
 	if errCount > 0 {
 		return fmt.Errorf("asaka:doctor found %d schema error(s)", errCount)
 	}
+	return nil
+}
+
+// manualCommand is asaka:manual: generates a Markdown operations manual from
+// every registered panel and writes it to stdout or --out=<path>.
+type manualCommand struct {
+	panels  []*Panel
+	outPath string
+}
+
+func (*manualCommand) Name() string { return "asaka:manual" }
+func (*manualCommand) Description() string {
+	return "Generate a Markdown operations manual from registered Asaka panels"
+}
+func (m *manualCommand) Flags(fs *flag.FlagSet) {
+	fs.StringVar(&m.outPath, "out", "", "Write the generated manual to a file instead of stdout")
+}
+
+func (m *manualCommand) Run(ctx context.Context, c *console.Console) error {
+	var parts []string
+	for _, p := range m.panels {
+		if p != nil {
+			parts = append(parts, p.GenerateManualMarkdown())
+		}
+	}
+	md := strings.Join(parts, "\n---\n\n")
+	outPath := strings.TrimSpace(m.outPath)
+	if outPath != "" {
+		if dir := filepath.Dir(outPath); dir != "" && dir != "." {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return err
+			}
+		}
+		if err := os.WriteFile(outPath, []byte(md), 0o644); err != nil {
+			return err
+		}
+		c.Info("Wrote operations manual to " + outPath)
+		return nil
+	}
+	c.Line(md)
 	return nil
 }
 

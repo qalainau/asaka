@@ -589,6 +589,9 @@ func (res *Resource) selectColumnsAliased(joins []relationJoin) []string {
 		}
 	}
 	for _, f := range res.EffectiveFields() {
+		if res.hasManySyncField(f.Name) {
+			continue
+		}
 		if !seen[f.Name] {
 			seen[f.Name] = true
 			cols = append(cols, fmt.Sprintf(`base."%s"`, f.Name))

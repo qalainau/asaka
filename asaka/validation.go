@@ -189,6 +189,11 @@ func validateFieldValue(f Field, raw any) (any, string) {
 		}
 	}
 
+	if f.Type == "permission_matrix" {
+		if msg := validateRolePermissionsIn(f.tx, val); msg != "" {
+			return nil, msg
+		}
+	}
 	if f.Validator != nil {
 		if msg := f.Validator(val); msg != "" {
 			return nil, msg
@@ -574,6 +579,13 @@ func extractFieldValuesIn(t translator, res *Resource, payload map[string]any, o
 	errs := make(map[string]string)
 
 	for _, f := range fields {
+		// Fields backed by HasManySync are validated and persisted to their child table, not the parent row.
+		if res.hasManySyncField(f.Name) {
+			continue
+		}
+		if op == "edit" && res.Numbering != nil && res.Numbering.ReadOnly && f.Name == res.Numbering.Field {
+			continue
+		}
 		// A field that the user may not edit keeps the value it has; a save does not
 		// write it. A create has no value to keep, so it takes the field's default.
 		raw := payload[f.Name]

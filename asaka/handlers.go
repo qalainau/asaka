@@ -595,7 +595,7 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 
 	nav := p.navigation(r)
 	serverMs := float64(time.Since(started).Microseconds()) / 1000.0
-	schema := res.toSchemaFor(r)
+	schema := res.toSchemaFor(r, p)
 	if len(resolvedTabs) > 0 {
 		schema.Tabs = resolvedTabs
 	}

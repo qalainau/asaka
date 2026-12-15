@@ -49,16 +49,28 @@ func (res *Resource) modelBindingError() error {
 	}
 	var unsupported []string
 	h := res.Hooks
+	hasInt64RowActions := false
+	for _, a := range res.RowActions {
+		if a.usesInt64IDs() {
+			hasInt64RowActions = true
+			break
+		}
+	}
+	hasInt64BulkActions := false
+	for _, a := range res.BulkActions {
+		if a.usesInt64IDs() {
+			hasInt64BulkActions = true
+			break
+		}
+	}
 	for name, set := range map[string]bool{
 		"Hooks.AfterCreate":  h.AfterCreate != nil,
 		"Hooks.BeforeUpdate": h.BeforeUpdate != nil,
 		"Hooks.AfterUpdate":  h.AfterUpdate != nil,
 		"Hooks.BeforeDelete": h.BeforeDelete != nil,
 		"Hooks.AfterDelete":  h.AfterDelete != nil,
-		"RowActions":         res.hasOwnRowActions(),
-		"BulkActions":        len(res.BulkActions) > 0,
-		"Relations":          len(res.Relations) > 0,
-		"ReorderColumn":      res.ReorderColumn != "",
+		"RowActions":         hasInt64RowActions,
+		"BulkActions":        hasInt64BulkActions,
 	} {
 		if set {
 			unsupported = append(unsupported, name)
@@ -66,7 +78,7 @@ func (res *Resource) modelBindingError() error {
 	}
 	if len(unsupported) > 0 {
 		slices.Sort(unsupported)
-		return fmt.Errorf("asaka: resource %q: %s cannot be used with a Model whose key is not an integer (its ids are int64); use the model's hooks and events instead", res.Slug, strings.Join(unsupported, ", "))
+		return fmt.Errorf("asaka: resource %q: %s cannot be used with a Model whose key is not an integer (its ids are int64); use WithEach, WithRunKeys, WithRunFormKeys, or the model's hooks and events instead", res.Slug, strings.Join(unsupported, ", "))
 	}
 	return nil
 }
@@ -280,8 +292,27 @@ func (p *Panel) handleStoreModel(r *web.Request, res *Resource) *web.Response {
 			return web.Fail(err)
 		}
 	}
+	if resp := p.checkPeriodLockForCreate(r, res, payload); resp != nil {
+		return resp
+	}
+	if res.Numbering != nil {
+		tKey := ""
+		if _, tVal, ok := p.tenantScope(r, res); ok && tVal != nil {
+			tKey = fmt.Sprint(tVal)
+		}
+		if err := p.applyCreateNumbering(r, res, payload, tKey); err != nil {
+			return web.Fail(err)
+		}
+	}
 
 	cols, _, vals, fieldErrs := extractFieldValuesIn(p.tr(r), res, payload, "create")
+	preparedSyncs, syncErrs, err := p.prepareHasManySyncs(r, res, payload, "create")
+	if err != nil {
+		return web.Fail(err)
+	}
+	for k, v := range syncErrs {
+		fieldErrs[k] = v
+	}
 	if len(fieldErrs) > 0 {
 		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
 	}
@@ -292,6 +323,11 @@ func (p *Panel) handleStoreModel(r *web.Request, res *Resource) *web.Response {
 	}
 
 	values := valuesByColumn(cols, vals)
+	if len(preparedSyncs) > 0 {
+		if err := applyHasManyBeforeSync(r, preparedSyncs, values); err != nil {
+			return modelFailure(p.tr(r), err, false)
+		}
+	}
 	if tCol, tVal, ok := p.tenantScope(r, res); ok {
 		values[tCol] = tVal
 	}
@@ -301,6 +337,11 @@ func (p *Panel) handleStoreModel(r *web.Request, res *Resource) *web.Response {
 		return replica.summary(fmt.Sprintf("Created %s #%v", res.SingularLabel, key))
 	}
 	key, fieldErrs, err := res.Model.create(r, values, func(ctx context.Context, key any) error {
+		if len(preparedSyncs) > 0 {
+			if err := p.execHasManySyncs(ctx, r, res, key, preparedSyncs, true); err != nil {
+				return err
+			}
+		}
 		p.recordActivityKey(ctx, res.Slug, key, "created", summaryFor(key), nil)
 		if replica != nil && res.Replicate.Relations != nil {
 			// In the transaction of the create: an error saves nothing.
@@ -311,6 +352,9 @@ func (p *Panel) handleStoreModel(r *web.Request, res *Resource) *web.Response {
 		return nil
 	})
 	if err != nil {
+		if resp := hasManyFailure(p.tr(r), err); resp != nil {
+			return resp
+		}
 		var relErr *relationsError
 		if errors.As(err, &relErr) {
 			err = relErr.err
@@ -418,6 +462,12 @@ func (p *Panel) updateModelPayload(r *web.Request, res *Resource, key any, paylo
 	if resp := p.precheckVersion(r, full, key, meta); resp != nil {
 		return resp
 	}
+	if resp := p.checkPeriodLockForRecord(r, full, key, nil, payload, "update"); resp != nil {
+		return resp
+	}
+	if full.Numbering != nil && full.Numbering.ReadOnly && full.Numbering.Field != "" {
+		delete(payload, full.Numbering.Field)
+	}
 	if res.Hooks.BeforeUpdate != nil {
 		payload, err = res.Hooks.BeforeUpdate(r, hookID(key), payload)
 		if err != nil {
@@ -426,6 +476,17 @@ func (p *Panel) updateModelPayload(r *web.Request, res *Resource, key any, paylo
 	}
 
 	cols, _, vals, fieldErrs := extractFieldValuesIn(p.tr(r), res, payload, "edit")
+	var preparedSyncs []preparedHasManySync
+	if restore == nil {
+		var syncErrs map[string]string
+		preparedSyncs, syncErrs, err = p.prepareHasManySyncs(r, full, payload, "edit")
+		if err != nil {
+			return web.Fail(err)
+		}
+		for k, v := range syncErrs {
+			fieldErrs[k] = v
+		}
+	}
 	if len(fieldErrs) > 0 {
 		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
 	}
@@ -434,6 +495,13 @@ func (p *Panel) updateModelPayload(r *web.Request, res *Resource, key any, paylo
 		return web.Fail(err)
 	} else if len(uniqueErrs) > 0 {
 		return web.JSON(map[string]any{"errors": uniqueErrs}).WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	updateValues := valuesByColumn(cols, vals)
+	if len(preparedSyncs) > 0 {
+		if err := applyHasManyBeforeSync(r, preparedSyncs, updateValues); err != nil {
+			return modelFailure(p.tr(r), err, false)
+		}
 	}
 
 	p.primeActivity(r)
@@ -457,8 +525,21 @@ func (p *Panel) updateModelPayload(r *web.Request, res *Resource, key any, paylo
 		summary = fmt.Sprintf("Restored %s #%v to before entry #%d", res.SingularLabel, key, restore.entry.ID)
 		guard = p.historyRestoreGuard(r, full, key, restore)
 	}
-	fieldErrs, err = res.Model.update(r, key, valuesByColumn(cols, vals), p.modelScope(r, res), p.modelAudit(res, key, action, summary), guard)
+	audit := p.modelAudit(res, key, action, summary)
+	if len(preparedSyncs) > 0 {
+		baseAudit := audit
+		audit = func(ctx context.Context, changes []fieldChange) error {
+			if err := p.execHasManySyncs(ctx, r, full, key, preparedSyncs, false); err != nil {
+				return err
+			}
+			return baseAudit(ctx, changes)
+		}
+	}
+	fieldErrs, err = res.Model.update(r, key, updateValues, p.modelScope(r, res), audit, guard)
 	if err != nil {
+		if resp := hasManyFailure(p.tr(r), err); resp != nil {
+			return resp
+		}
 		var conflict *historyConflictError
 		if errors.As(err, &conflict) {
 			return web.JSON(map[string]any{"conflicts": conflict.conflicts}).WithStatus(http.StatusConflict)
@@ -550,7 +631,13 @@ func (p *Panel) handleInlineUpdateModel(r *web.Request, res *Resource) *web.Resp
 		}
 	}
 
+	if resp := p.checkPeriodLockForRecord(r, res, key, nil, map[string]any{body.Field: body.Value}, "inline_update"); resp != nil {
+		return resp
+	}
 	payload := map[string]any{body.Field: body.Value}
+	if res.Numbering != nil && res.Numbering.ReadOnly && body.Field == res.Numbering.Field {
+		return web.Abort(http.StatusForbidden)
+	}
 	var err error
 	if res.Hooks.BeforeUpdate != nil {
 		payload, err = res.Hooks.BeforeUpdate(r, hookID(key), payload)
@@ -640,6 +727,9 @@ func (p *Panel) handleDestroyModel(r *web.Request, res *Resource) *web.Response 
 			return resp
 		}
 	}
+	if resp := p.checkPeriodLockForRecord(r, res, key, nil, nil, "delete"); resp != nil {
+		return resp
+	}
 	if res.Hooks.BeforeDelete != nil {
 		if err := res.Hooks.BeforeDelete(r, hookID(key)); err != nil {
 			return web.Fail(err)
@@ -648,7 +738,9 @@ func (p *Panel) handleDestroyModel(r *web.Request, res *Resource) *web.Response 
 
 	p.primeActivity(r)
 	summary := fmt.Sprintf("Deleted %s #%v", res.SingularLabel, key)
-	if err := res.Model.delete(r, key, p.modelScope(r, res), res.SoftDeletes, p.modelAudit(res, key, "deleted", summary)); err != nil {
+	if err := p.deleteRoleUsers(r, res, []any{key}, !res.SoftDeletes, func(ctx context.Context) error {
+		return res.Model.delete(ctx, key, p.modelScope(r, res), res.SoftDeletes, p.modelAudit(res, key, "deleted", summary))
+	}); err != nil {
 		return modelFailure(p.tr(r), err, false)
 	}
 	if res.Hooks.AfterDelete != nil {
@@ -694,6 +786,9 @@ func (p *Panel) handleForceDeleteModel(r *web.Request, res *Resource) *web.Respo
 			return resp
 		}
 	}
+	if resp := p.checkPeriodLockForRecord(r, res, key, nil, nil, "delete"); resp != nil {
+		return resp
+	}
 	if res.Hooks.BeforeDelete != nil {
 		if err := res.Hooks.BeforeDelete(r, hookID(key)); err != nil {
 			return web.Fail(err)
@@ -702,7 +797,9 @@ func (p *Panel) handleForceDeleteModel(r *web.Request, res *Resource) *web.Respo
 
 	p.primeActivity(r)
 	summary := fmt.Sprintf("Permanently deleted %s #%v", res.SingularLabel, key)
-	if err := res.Model.forceDelete(r, key, p.modelScope(r, res), p.modelAudit(res, key, "force_deleted", summary)); err != nil {
+	if err := p.deleteRoleUsers(r, res, []any{key}, true, func(ctx context.Context) error {
+		return res.Model.forceDelete(ctx, key, p.modelScope(r, res), p.modelAudit(res, key, "force_deleted", summary))
+	}); err != nil {
 		return modelFailure(p.tr(r), err, false)
 	}
 	if res.Hooks.AfterDelete != nil {

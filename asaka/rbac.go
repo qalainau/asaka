@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 
 	"go.laravel.com/db"
+	"go.laravel.com/validation"
 	"go.laravel.com/web"
 )
 
@@ -20,7 +22,7 @@ const defaultSuperAdminRole = "super_admin"
 type RBACConfig struct {
 	Enabled               bool
 	SuperAdminRole        string                    // defaults to "super_admin"
-	RegisterRolesResource bool                      // defaults to true when enabled
+	RegisterRolesResource bool                      // true registers Access Control › Roles; defaults to false
 	ResolveUserID         func(*web.Request) string // falls back to Auth CurrentUser ID if nil
 }
 
@@ -401,29 +403,63 @@ func applyRBACPolicy(p *Panel, cfg *RBACConfig, res *Resource) {
 	}
 }
 
+// systemRoleAbilities are the abilities SystemPages checks beyond view (see
+// system_pages.go); PermissionMatrixField.tsx keeps the same list.
+var systemRoleAbilities = map[string][]string{
+	"system.workflows": {"cancel", "retry"},
+	"system.jobs":      {"retry", "forget", "payload"},
+	"system.features":  {"update"},
+}
+
+func roleAbilityAllowed(slug, ability string) bool {
+	switch ability {
+	case "view", "create", "update", "delete", "*":
+		return true
+	}
+	return slices.Contains(systemRoleAbilities[slug], ability)
+}
+
 func validateRolePermissionsJSON(val any) string {
+	return validateRolePermissionsIn(translator{}, val)
+}
+
+func validateRolePermissionsIn(t translator, val any) string {
 	if val == nil {
 		return ""
 	}
 	var raw []byte
-	switch v := val.(type) {
-	case string:
-		trimmed := strings.TrimSpace(v)
-		if trimmed == "" {
+	if v, ok := val.(string); ok {
+		if strings.TrimSpace(v) == "" {
 			return ""
 		}
-		raw = []byte(trimmed)
-	default:
-		encoded, err := json.Marshal(v)
+		raw = []byte(v)
+	} else {
+		var err error
+		raw, err = json.Marshal(val)
 		if err != nil {
-			return "Permissions Matrix must be valid JSON."
+			return t.T("permissionJSONInvalid")
 		}
-		raw = encoded
 	}
-
-	var parsed RolePermissions
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return "Permissions Matrix must be a JSON object mapping resource slugs to ability booleans."
+	var parsed map[string]any
+	if err := json.Unmarshal(raw, &parsed); err != nil || parsed == nil {
+		return t.T("permissionJSONShape")
+	}
+	for slug, value := range parsed {
+		abilities, ok := value.(map[string]any)
+		if !ok {
+			return t.T("permissionJSONShape")
+		}
+		for ability, grant := range abilities {
+			if !roleAbilityAllowed(slug, ability) {
+				if extra := systemRoleAbilities[slug]; len(extra) > 0 {
+					return t.T("permissionAbilityUnknownSystem", "ability", ability, "slug", slug, "extra", strings.Join(extra, ", "))
+				}
+				return t.T("permissionAbilityUnknown", "ability", ability, "slug", slug)
+			}
+			if _, ok := grant.(bool); !ok {
+				return t.T("permissionJSONShape")
+			}
+		}
 	}
 	return ""
 }
@@ -471,10 +507,9 @@ func BuildRolesResource() *Resource {
 			TextInput("label", "Display Name").
 				MakeRequired().
 				WithPlaceholder("e.g. Content Editor"),
-			CodeEditorInput("permissions_json", "Permissions Matrix (JSON)").
-				WithLanguage("json").
+			PermissionMatrixInput("permissions_json", "Permissions").
 				WithDefault("{}").
-				WithHelperText(`JSON map of resource slug to ability booleans, e.g. {"orders":{"view":true,"create":true,"update":false,"delete":false}}.`).
+				WithHelperText("Choose resource permissions in the table, or switch to JSON. All resources excludes Roles; permissions for other panels are kept.").
 				WithValidator(validateRolePermissionsJSON),
 		},
 		Hooks: ResourceHooks{
@@ -485,5 +520,59 @@ func BuildRolesResource() *Resource {
 				return normalizeRolePermissionsPayload(data), nil
 			},
 		},
+	}
+}
+
+const superAdminRoleWriteForbidden = "Only a super admin can create or rename a role to the super admin role key."
+
+func (p *Panel) protectSuperAdminRole(res *Resource) {
+	if res.superAdminProtected || res.Table != "asaka_roles" {
+		return
+	}
+	res.superAdminProtected = true
+	previousDelete := res.Policy.CanDeleteRecord
+	res.Policy.CanDeleteRecord = func(r *web.Request, record map[string]any) bool {
+		return strings.TrimSpace(fmt.Sprint(record["name"])) != p.RBAC.superAdminRole() && (previousDelete == nil || previousDelete(r, record))
+	}
+	validate := func(ctx context.Context, data map[string]any) error {
+		if name, present := data["name"]; present && strings.TrimSpace(fmt.Sprint(name)) == p.RBAC.superAdminRole() {
+			r, ok := ctx.(*web.Request)
+			if !ok || !p.isUserRolesSuperAdmin(r) {
+				return &web.InputError{Fields: validation.Errors{{Field: "name", Messages: []string{p.tr(ctx).T(superAdminRoleWriteForbidden)}}}}
+			}
+		}
+		return nil
+	}
+	beforeCreate := res.Hooks.BeforeCreate
+	res.Hooks.BeforeCreate = func(ctx context.Context, data map[string]any) (map[string]any, error) {
+		var err error
+		if beforeCreate != nil {
+			data, err = beforeCreate(ctx, data)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return data, validate(ctx, data)
+	}
+	beforeUpdate := res.Hooks.BeforeUpdate
+	res.Hooks.BeforeUpdate = func(ctx context.Context, id int64, data map[string]any) (map[string]any, error) {
+		var err error
+		if beforeUpdate != nil {
+			data, err = beforeUpdate(ctx, id, data)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if name, present := data["name"]; present {
+			q, args := p.Dialect.RewriteSQLWithArgs(`SELECT "name" FROM "asaka_roles" WHERE "id" = $1`, id)
+			var current string
+			if err := db.From(ctx).QueryRowContext(ctx, q, args...).Scan(&current); err != nil {
+				return nil, err
+			}
+			if strings.TrimSpace(current) == p.RBAC.superAdminRole() && strings.TrimSpace(fmt.Sprint(name)) != strings.TrimSpace(current) {
+				return nil, &web.InputError{Fields: validation.Errors{{Field: "name", Messages: []string{p.tr(ctx).T("superAdminRoleKeyImmutable")}}}}
+			}
+		}
+		return data, validate(ctx, data)
 	}
 }

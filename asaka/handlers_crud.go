@@ -48,10 +48,36 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 			return web.Fail(err)
 		}
 	}
+	if resp := p.checkPeriodLockForCreate(r, res, payload); resp != nil {
+		return resp
+	}
+	if res.Numbering != nil {
+		tKey := ""
+		if _, tVal, ok := p.tenantScope(r, res); ok && tVal != nil {
+			tKey = fmt.Sprint(tVal)
+		}
+		if err := p.applyCreateNumbering(r, res, payload, tKey); err != nil {
+			return web.Fail(err)
+		}
+	}
 
 	cols, placeholders, vals, fieldErrs := extractFieldValuesIn(p.tr(r), res, payload, "create")
+	preparedSyncs, syncErrs, err := p.prepareHasManySyncs(r, res, payload, "create")
+	if err != nil {
+		return web.Fail(err)
+	}
+	for k, v := range syncErrs {
+		fieldErrs[k] = v
+	}
 	if len(fieldErrs) > 0 {
 		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
+	}
+	if len(preparedSyncs) > 0 {
+		parentValues := valuesByColumn(cols, vals)
+		if err := applyHasManyBeforeSync(r, preparedSyncs, parentValues); err != nil {
+			return modelFailure(p.tr(r), err, false)
+		}
+		cols, placeholders, vals = mergeParentValues(cols, placeholders, vals, parentValues)
 	}
 
 	conn := db.From(r)
@@ -74,19 +100,29 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 		res.Table, strings.Join(cols, ", "), strings.Join(placeholders, ", "),
 	)
 	var insertedID int64
-	if replica != nil && res.Replicate.Relations != nil {
-		// The lines are copied in the transaction of the row: an error saves neither.
+	if (replica != nil && res.Replicate.Relations != nil) || len(preparedSyncs) > 0 {
+		// Child lines are saved in the same transaction as the parent row: an error saves neither.
 		err = db.Transaction(r, func(ctx context.Context) error {
 			id, err := insertReturningID(ctx, db.From(ctx), p.Dialect, sqlStr, vals...)
 			if err != nil {
 				return err
 			}
 			insertedID = id
-			if err := res.Replicate.Relations(ctx, replica.key, id); err != nil {
-				return &relationsError{err}
+			if len(preparedSyncs) > 0 {
+				if err := p.execHasManySyncs(ctx, r, res, id, preparedSyncs, true); err != nil {
+					return err
+				}
+			}
+			if replica != nil && res.Replicate.Relations != nil {
+				if err := res.Replicate.Relations(ctx, replica.key, id); err != nil {
+					return &relationsError{err}
+				}
 			}
 			return nil
 		})
+		if resp := hasManyFailure(p.tr(r), err); resp != nil {
+			return resp
+		}
 		var relErr *relationsError
 		if errors.As(err, &relErr) {
 			return modelFailure(p.tr(r), relErr.err, false)
@@ -177,6 +213,12 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 		return resp
 	}
 
+	if resp := p.checkPeriodLockForRecord(r, full, id, nil, payload, "update"); resp != nil {
+		return resp
+	}
+	if full.Numbering != nil && full.Numbering.ReadOnly && full.Numbering.Field != "" {
+		delete(payload, full.Numbering.Field)
+	}
 	if res.Hooks.BeforeUpdate != nil {
 		payload, err = res.Hooks.BeforeUpdate(r, id, payload)
 		if err != nil {
@@ -184,9 +226,23 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 		}
 	}
 
-	cols, _, vals, fieldErrs := extractFieldValuesIn(p.tr(r), res, payload, "edit")
+	cols, placeholders, vals, fieldErrs := extractFieldValuesIn(p.tr(r), res, payload, "edit")
+	preparedSyncs, syncErrs, err := p.prepareHasManySyncs(r, full, payload, "edit")
+	if err != nil {
+		return web.Fail(err)
+	}
+	for k, v := range syncErrs {
+		fieldErrs[k] = v
+	}
 	if len(fieldErrs) > 0 {
 		return web.JSON(map[string]any{"errors": fieldErrs}).WithStatus(http.StatusUnprocessableEntity)
+	}
+	if len(preparedSyncs) > 0 {
+		parentValues := valuesByColumn(cols, vals)
+		if err := applyHasManyBeforeSync(r, preparedSyncs, parentValues); err != nil {
+			return modelFailure(p.tr(r), err, false)
+		}
+		cols, _, vals = mergeParentValues(cols, placeholders, vals, parentValues)
 	}
 	cols, vals = p.withoutTenantColumn(r, res, cols, vals)
 
@@ -215,23 +271,32 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 		res.Table, strings.Join(setParts, ", "), strings.Join(whereParts, " AND "),
 	)
 	sqlStr, vals = p.Dialect.RewriteSQLWithArgs(sqlStr, vals...)
-	if meta.checks(res) {
-		// The row is locked and compared again, because another save may have
-		// come in since the early check.
+	if meta.checks(res) || len(preparedSyncs) > 0 {
+		// Lock and compare version (when requested) and sync children in one transaction.
 		err = db.Transaction(r, func(ctx context.Context) error {
-			row, err := p.readRecordRow(ctx, tc, res, id, true)
-			if err != nil {
+			if meta.checks(res) {
+				row, err := p.readRecordRow(ctx, tc, res, id, true)
+				if err != nil {
+					return err
+				}
+				if row == nil {
+					return errRecordGone
+				}
+				if version := hashRow(ctx, row, res.hiddenFields); version != meta.version {
+					return p.newStale(full, version, row, meta.original)
+				}
+			}
+			if _, err := db.From(ctx).ExecContext(ctx, sqlStr, vals...); err != nil {
 				return err
 			}
-			if row == nil {
-				return errRecordGone
+			if len(preparedSyncs) > 0 {
+				return p.execHasManySyncs(ctx, r, full, id, preparedSyncs, false)
 			}
-			if version := hashRow(ctx, row, res.hiddenFields); version != meta.version {
-				return p.newStale(full, version, row, meta.original)
-			}
-			_, err = db.From(ctx).ExecContext(ctx, sqlStr, vals...)
-			return err
+			return nil
 		})
+		if resp := hasManyFailure(p.tr(r), err); resp != nil {
+			return resp
+		}
 		if resp := writeFailure(p.tr(r), err); resp != nil {
 			return resp
 		}
@@ -326,7 +391,13 @@ func (p *Panel) handleInlineUpdate(r *web.Request, res *Resource) *web.Response 
 		}
 	}
 
+	if resp := p.checkPeriodLockForRecord(r, res, id, nil, map[string]any{body.Field: body.Value}, "inline_update"); resp != nil {
+		return resp
+	}
 	payload := map[string]any{body.Field: body.Value}
+	if res.Numbering != nil && res.Numbering.ReadOnly && body.Field == res.Numbering.Field {
+		return web.Abort(http.StatusForbidden)
+	}
 	if res.Hooks.BeforeUpdate != nil {
 		payload, err = res.Hooks.BeforeUpdate(r, id, payload)
 		if err != nil {
@@ -477,6 +548,9 @@ func (p *Panel) handleDestroy(r *web.Request, res *Resource) *web.Response {
 		}
 	}
 
+	if resp := p.checkPeriodLockForRecord(r, res, id, nil, nil, "delete"); resp != nil {
+		return resp
+	}
 	if res.Hooks.BeforeDelete != nil {
 		if err := res.Hooks.BeforeDelete(r, id); err != nil {
 			return web.Fail(err)
@@ -496,7 +570,10 @@ func (p *Panel) handleDestroy(r *web.Request, res *Resource) *web.Response {
 		args := []any{id}
 		whereParts, args, _ = p.appendTenantWhere(r, res, "", whereParts, args, 2)
 		q, qArgs := p.Dialect.RewriteSQLWithArgs(fmt.Sprintf(`DELETE FROM "%s" WHERE %s`, res.Table, strings.Join(whereParts, " AND ")), args...)
-		if _, err := db.From(r).ExecContext(r, q, qArgs...); err != nil {
+		if err := p.deleteRoleUsers(r, res, []any{id}, true, func(ctx context.Context) error {
+			_, err := db.From(ctx).ExecContext(ctx, q, qArgs...)
+			return err
+		}); err != nil {
 			return web.Fail(err)
 		}
 	}
@@ -545,7 +622,7 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 		}
 		return p.handleResumeAction(r, res, action)
 	}
-	if action == nil || (action.Run == nil && action.RunWithForm == nil && (isHeader || action.Each == nil)) {
+	if action == nil || !action.hasServerHandler(isHeader) {
 		return web.Abort(http.StatusNotFound)
 	}
 
@@ -652,9 +729,14 @@ func (p *Panel) handleAction(r *web.Request, res *Resource) *web.Response {
 	}
 
 	var msg string
-	if action.RunWithForm != nil {
+	switch {
+	case action.RunWithFormKeys != nil:
+		msg, err = action.RunWithFormKeys(r, nil, formData)
+	case action.RunKeys != nil:
+		msg, err = action.RunKeys(r, nil)
+	case action.RunWithForm != nil:
 		msg, err = action.RunWithForm(r, nil, formData)
-	} else {
+	default:
 		msg, err = action.Run(r, nil)
 	}
 	if err != nil {

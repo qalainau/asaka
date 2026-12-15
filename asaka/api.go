@@ -30,6 +30,7 @@ type APIConfig struct {
 
 func (p *Panel) WithAPI(cfg APIConfig) *Panel { p.api = &cfg; return p }
 func (a Action) WithAPI() Action              { a.API = true; return a }
+func (a Action) WithIdempotent() Action       { a.Idempotent = true; return a }
 
 // ActionInput decodes validated form values for both UI and API actions.
 func ActionInput[T any](a Action, run func(context.Context, []int64, T) (string, error)) Action {

@@ -2,6 +2,8 @@ package asaka
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -237,14 +239,11 @@ func TestBuildRolesResourceSchemaValidity(t *testing.T) {
 	if !ok {
 		t.Fatal("missing field 'permissions_json'")
 	}
-	if permsField.Type != "code_editor" {
-		t.Errorf("permissions_json.Type = %q, want %q", permsField.Type, "code_editor")
+	if permsField.Type != "permission_matrix" {
+		t.Errorf("permissions_json.Type = %q, want %q", permsField.Type, "permission_matrix")
 	}
-	if permsField.Label != "Permissions Matrix (JSON)" {
-		t.Errorf("permissions_json.Label = %q, want %q", permsField.Label, "Permissions Matrix (JSON)")
-	}
-	if permsField.Language != "json" {
-		t.Errorf("permissions_json.Language = %q, want %q", permsField.Language, "json")
+	if permsField.Label != "Permissions" {
+		t.Errorf("permissions_json.Label = %q, want %q", permsField.Label, "Permissions")
 	}
 	if permsField.Validator == nil {
 		t.Fatal("permissions_json.Validator should not be nil")
@@ -296,5 +295,24 @@ func TestRBACDisabledZeroOverheadAllow(t *testing.T) {
 	}
 	if !checkRBACPermission(panel, &RBACConfig{Enabled: false}, nil, "orders", "delete") {
 		t.Fatal("disabled RBACConfig should allow access")
+	}
+}
+
+func TestUserRolesTabRequiresRBAC(t *testing.T) {
+	p := New("Admin", "/admin").WithoutAuth().Register(&Resource{Slug: "members", Table: "users", Relations: []RelationTab{UserRolesTab()}})
+	if err := (&asakaPackage{panels: []*Panel{p}}).validate(); err == nil || !strings.Contains(err.Error(), `resource "members" uses UserRolesTab`) {
+		t.Fatalf("package validation = %v", err)
+	}
+	t.Run("Mount", func(t *testing.T) {
+		defer func() {
+			if got := recover(); got == nil || !strings.Contains(fmt.Sprint(got), `resource "members" uses UserRolesTab`) {
+				t.Fatalf("Mount panic = %v", got)
+			}
+		}()
+		p.Mount(nil)
+	})
+	p.WithRBAC(RBACConfig{})
+	if err := (&asakaPackage{panels: []*Panel{p}}).validate(); err != nil {
+		t.Fatal(err)
 	}
 }

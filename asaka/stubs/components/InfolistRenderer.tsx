@@ -1,3 +1,5 @@
+import PermissionMatrixField from '@/components/PermissionMatrixField';
+import type { SchemaOption } from '@/components/SchemaRenderer';
 import { Check, CheckCircle2, ChevronDown, ChevronRight, Copy, ExternalLink, XCircle } from 'lucide-react';
 import { useState } from 'react';
 
@@ -23,6 +25,7 @@ export type InfolistEntry = {
     currency?: string;
     span_full?: boolean;
     language?: string;
+    options?: SchemaOption[];
     circular?: boolean;
     size?: number;
     url?: string;
@@ -88,6 +91,10 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
     let raw = record[entry.name];
     if (entry.type === 'belongs_to' && record[`${entry.name}__label`] !== undefined) {
         raw = record[`${entry.name}__label`];
+    }
+
+    if (entry.type === 'permission_matrix') {
+        return <PermissionMatrixField value={raw} options={entry.options} disabled />;
     }
 
     if (raw === null || raw === undefined || raw === '') {

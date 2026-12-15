@@ -50,6 +50,11 @@ func main() {
 			fmt.Fprintf(os.Stderr, "asaka make:relation-manager: %v\n", err)
 			os.Exit(1)
 		}
+	case "from-csv":
+		if err := runFromCSV(os.Args[2:]); err != nil {
+			fmt.Fprintf(os.Stderr, "asaka from-csv: %v\n", err)
+			os.Exit(1)
+		}
 	case "serve":
 		if err := runServe(os.Args[2:]); err != nil {
 			fmt.Fprintf(os.Stderr, "asaka serve: %v\n", err)
@@ -85,6 +90,8 @@ Commands:
   make:widget <Name> [--type=stats|chart|table] [--chart=line|bar|area|pie|doughnut|scatter|bubble|radar|polarArea]
                                                Generate a new asaka.Widget Go file
   make:relation-manager <Resource> <Relation>  Generate a new CRUD asaka.RelationTab Go file
+  from-csv <table> <file.csv> [--out=.] [--force]
+                                               Generate Migration, Model, Resource, and Seeder from a client CSV
   serve --sqlite=<path> [--port=8090]          Start a zero-config SQLite admin UI in one command
 
 Flags:

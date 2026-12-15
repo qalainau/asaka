@@ -31,6 +31,7 @@ type InfolistEntry struct {
 	OpenInNewTab     bool            `json:"open_in_new_tab,omitempty"`
 	RelationTable    string          `json:"relation_table,omitempty"`
 	RelationLabelCol string          `json:"relation_label_col,omitempty"`
+	Options          []Option        `json:"options,omitempty"`
 	SubEntries       []InfolistEntry `json:"sub_entries,omitempty"`
 }
 
@@ -312,6 +313,9 @@ func (res *Resource) EffectiveInfolist() []InfolistNode {
 			entry.Copyable = true
 		case "key_value":
 			entry.Type = "key_value"
+			entry.SpanFull = true
+		case "permission_matrix":
+			entry.Type = "permission_matrix"
 			entry.SpanFull = true
 		case "code_editor":
 			entry.Type = "code"

@@ -536,3 +536,48 @@ func TestRealDBCollaborationComments(t *testing.T) {
 		t.Fatalf("expected 0 comments remaining on %s, got %d", e.dialect(), n)
 	}
 }
+
+func TestRealDBUserRolesIntegerParent(t *testing.T) {
+	e := realDBSetup(t, func(p *asaka.Panel) {
+		p.WithRBAC(asaka.RBACConfig{ResolveUserID: func(*web.Request) string { return "1" }}).
+			Register(&asaka.Resource{
+				Slug: "users", Table: "asaka_ci_users", Label: "Users",
+				Columns:   []asaka.Column{asaka.TextColumn("name", "Name")},
+				Relations: []asaka.RelationTab{asaka.UserRolesTab()},
+			})
+	})
+	e.schema(t, "asaka_ci_users", `id BIGINT PRIMARY KEY, name VARCHAR(190) NOT NULL`)
+	for _, table := range []string{"asaka_user_roles", "asaka_roles"} {
+		e.exec(t, `DROP TABLE IF EXISTS "`+table+`"`)
+	}
+	t.Cleanup(func() {
+		e.exec(t, `DROP TABLE IF EXISTS asaka_user_roles`)
+		e.exec(t, `DROP TABLE IF EXISTS asaka_roles`)
+	})
+	e.exec(t, `INSERT INTO asaka_ci_users (id, name) VALUES (1, 'Owner'), (2, 'Member')`)
+	roleID, err := asaka.EnsureRole(e.ctx, "super_admin", "Owner", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := asaka.AssignRole(e.ctx, "1", roleID); err != nil {
+		t.Fatal(err)
+	}
+	base := "/admin/users/2/related/roles"
+	realDBStatus(t, e.do("POST", base+"/attach", map[string]any{"related_id": roleID}), http.StatusCreated)
+	out := realDBJSON(t, e.do("GET", base, nil))
+	records, _ := out["records"].([]any)
+	if len(records) != 1 || records[0].(map[string]any)["name"] != "super_admin" {
+		t.Fatalf("assigned role missing: %v", out)
+	}
+	if n := e.scalar(t, `SELECT COUNT(*) FROM asaka_user_roles WHERE user_id = $1 AND role_id = $2`, "2", roleID); n != 1 {
+		t.Fatalf("assignment count = %d", n)
+	}
+	realDBStatus(t, e.do("DELETE", fmt.Sprintf("%s/detach/%d", base, roleID), nil), http.StatusOK)
+	if n := e.scalar(t, `SELECT COUNT(*) FROM asaka_user_roles WHERE user_id = $1`, "2"); n != 0 {
+		t.Fatalf("detached assignment count = %d", n)
+	}
+	realDBStatus(t, e.do("DELETE", fmt.Sprintf("/admin/users/1/related/roles/detach/%d", roleID), nil), http.StatusUnprocessableEntity)
+	if n := e.scalar(t, `SELECT COUNT(*) FROM asaka_user_roles WHERE user_id = $1 AND role_id = $2`, "1", roleID); n != 1 {
+		t.Fatalf("last super admin assignment count = %d", n)
+	}
+}

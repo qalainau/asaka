@@ -2,6 +2,34 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.56.0] - 2026-12-15
+
+### Added
+- **Panel Plugin API (`Panel.Plugin` / `asaka.Plugin` / `asaka.RoutePlugin`)**: Single-call plugin registration with duplicate-ID protection, startup error collection, and automatic route mounting inside `Panel.Mount`.
+- The built-in Roles form uses `PermissionMatrixInput(name, label string)` (default `{}`) to render a checkbox table of every resource on the current panel, grouped by navigation group.
+- **MCP Enhancements (`RegisterMCP`, Tool Catalogs, Resources, Prompts, `asakatest.NewMCPPanel`)**:
+  - Added `Panel.RegisterMCP(r, server)` so applications can compose Asaka's request-scoped MCP tools, resources, templates, and prompts onto an existing `*mcp.Server`.
+  - Added Searchable Tool Catalogs (`MCPConfig.CatalogMode`, `CatalogMinTools`, `MaxCatalogCalls`) collapsing large tool sets into `search_tools` and `execute_tools`.
+  - Auto-exposed permission- and tenant-scoped MCP Resources and Resource Templates (`asaka://panel/schema`, `asaka://schema/{slug}`, `asaka://resources/{slug}/{id}`).
+  - Added `OutputSchema` and enriched `ToolAnnotations` (`Title`, `OpenWorldHint: false`, `Action.WithIdempotent()`) across MCP tools, plus declarative MCP Prompts (`MCPConfig.Prompts`, `Resource.MCPPrompts`) with startup validation.
+  - Added fluent MCP test helpers in `asakatest` (`NewMCPPanel`, `NewMCP`, `CallTool`, `AssertOK`, `AssertStructuredPath`, `ReadResource`, `GetPrompt`).
+- `asaka.UserRolesTab()` adds secure user role assignment management to User detail and edit screens, including super admin protection and string pivot keys. The Team demo includes Members and seeded Owner/Editor roles.
+- **Permission Matrix & Audited Impersonation**: Added `Panel.BuildPermissionMatrix` (`GET {prefix}/permissions-matrix` in JSON / Markdown / CSV) and `Panel.WithImpersonation` (`POST {prefix}/impersonate` & `/impersonate/stop`, `Panel.ImpersonatingActor`) with mandatory authorization and `impersonate_started` / `impersonate_stopped` audit logs.
+- **External Partner Magic Links (`Resource.MagicLink`)**: Added stateless HMAC-SHA256 signed single-record URLs (`Panel.CreateMagicLinkToken` / `CreateMagicLinkURL`) exposing allowlisted fields (`GET {prefix}/magic/{token}`), optional single-record PDF downloads (`/pdf`), and allowlisted external partner actions (`POST /action`) with expiration and audit logging.
+- **PII-Masked Staging Backups (`Field.MakeSensitive` / `Field.WithMask`)**: Added `?mask=1` support to `GET {prefix}/backup.sql.gz` so sensitive fields (email, phone, custom maskers) are deterministically anonymized while streaming SQL inserts.
+- **Operations Manual & CSV Prototype Scaffold**: Added `Panel.GenerateManualMarkdown` (`GET {prefix}/manual.md`) and `ScaffoldFromCSV` to infer column types from client CSV exports and generate Migration, Model, Asaka Resource, and Seeder Go source files.
+- **Document Numbering (`Resource.Numbering`)**: Transaction-locked sequential document numbering (`asaka_sequences`) with prefix/separator/padding, `never`/`yearly`/`monthly`/`daily` resets, custom `DateField` and `Format`, `ReadOnly` tamper protection, `Panel.NextDocumentNumber`, and `Panel.PreviewDocumentNumber`.
+- **Period Closing Lock (`Resource.PeriodLock`)**: Declarative monthly/fiscal period lock enforcing `422` (`code: "period_locked"`) across create, update (including backdating into closed periods), inline update, and delete, with `record_meta.period_locked` UI flags, optional `CanBypass` admin overrides, and `period_lock_blocked` / `period_lock_bypassed` audit log entries.
+- **Typed Settings Store & Page (`LoadSettings[T]` / `SaveSettings[T]` / `RegisterSettings[T]`)**: Tenant-aware `asaka_settings` store with declarative typed Settings pages built on `CustomPage` + `PageFillUsing`/`PageSubmitUsing` and automatic `settings_updated` audit logging.
+- **External Notification Adapters (`Panel.WithExternalNotifiers`)**: Zero-dependency Slack Incoming Webhook (`SlackWebhook`), Chatwork API v2 (`ChatworkNotifier`), and LINE Messaging API (`LineMessagingNotifier`) adapters with automatic dispatch from `ApprovalFlow` transitions and `BusinessDoctor` alerts.
+- **Atomic `HasManySync` (`Resource.HasManySyncs`)**: Synchronizes normalized child tables (INSERT, UPDATE, DELETE/SoftDelete, `OrderColumn` ordering, and `BeforeSync` server-side subtotal/tax/total recalculation) inside the parent Resource's create/update transaction with optimistic locking (`_version`), child `Model` hook/event support, partial-update preservation, IDOR ownership rejection (`422`), and automatic View/Edit/API hydration.
+- **UUID / ULID Key Support Across Actions, Reorder, and Relations**: Added key-agnostic `Action.WithRunKeys` / `Action.WithRunFormKeys` (including Dry-run support), enabled `WithEach` / `WithRunKeys` / `WithRunFormKeys`, `ReorderColumn`, and `Relations` (`has_many` / `has_one` / `belongs_to_many`) on non-integer (UUID/ULID) models while keeping registration guards only for `int64`-specific hooks and `WithRun`/`WithRunForm`.
+- **Relation Manager Direct `Model` Binding & Optimistic Locking**: Added `RelationTab.Model` so relation tabs can run model hooks/events without registering a separate top-level Resource, emitted `_version` on relation list/create/update responses, and enforced `409 Conflict` stale checks on relation updates when `_version` is supplied.
+
+### Fixed
+- Relation tabs now show the server's reason when a delete or detach is refused (for example, removing the last super admin role) instead of leaving the row in place silently. `UserRolesTab()` no longer offers roles the user already holds.
+- Corrected the `RBACConfig.RegisterRolesResource` comment: registering Access Control › Roles is opt-in and defaults to false.
+
 ## [v0.55.1] - 2026-12-14
 
 ### Documentation

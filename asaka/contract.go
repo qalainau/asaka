@@ -404,7 +404,7 @@ func (p *Panel) contractEndpointActions(r *web.Request, res *Resource, base stri
 		actions []Action
 	}{{"row", res.RowActions}, {"header", res.HeaderActions}, {"bulk", res.BulkActions}} {
 		for _, a := range group.actions {
-			if a.URL != "" || a.URLFunc != nil || (a.Run == nil && a.RunWithForm == nil && a.Each == nil && a.resume == nil) {
+			if a.URL != "" || a.URLFunc != nil || (!a.hasServerHandler(false) && a.resume == nil) {
 				continue
 			}
 			shown := res.withoutPolicyColumns(record)

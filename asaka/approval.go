@@ -29,13 +29,13 @@ const (
 
 // ApprovalStep defines a single stage in a multi-stage ApprovalFlow.
 type ApprovalStep struct {
-	Key                   string                                                               `json:"key"`
-	Label                 string                                                               `json:"label"`
-	When                  *Expression                                                          `json:"when,omitempty"`
-	WhenFunc              func(record map[string]any) bool                                     `json:"-"`
-	Approvers             func(ctx context.Context, record map[string]any) []string            `json:"-"`
+	Key                   string                                                                       `json:"key"`
+	Label                 string                                                                       `json:"label"`
+	When                  *Expression                                                                  `json:"when,omitempty"`
+	WhenFunc              func(record map[string]any) bool                                             `json:"-"`
+	Approvers             func(ctx context.Context, record map[string]any) []string                    `json:"-"`
 	Delegates             func(ctx context.Context, approverID string, record map[string]any) []string `json:"-"`
-	RequireReasonOnReject bool                                                                 `json:"require_reason_on_reject,omitempty"`
+	RequireReasonOnReject bool                                                                         `json:"require_reason_on_reject,omitempty"`
 }
 
 // ApprovalFlow configures declarative multi-stage approvals on a Resource.
@@ -563,6 +563,27 @@ func (p *Panel) ExecuteApprovalAction(
 		}
 	}
 	p.recordActivityKey(auditCtx, res.Slug, intKey, "approval:"+op, auditSummary, nil)
+	tone := "info"
+	switch op {
+	case "approve":
+		tone = "success"
+	case "reject":
+		tone = "danger"
+	case "send_back", "cancel":
+		tone = "warning"
+	}
+	_ = p.DispatchExternalNotification(r, ExternalMessage{
+		Title:   fmt.Sprintf("[%s] %s #%v (%s)", p.Title, res.SingularLabel, recordKey, op),
+		Body:    auditSummary,
+		Tone:    tone,
+		URL:     fmt.Sprintf("%s/%s/%v", p.Prefix, res.Slug, recordKey),
+		Channel: "approval",
+		Fields: map[string]string{
+			"Resource": res.Slug,
+			"Action":   op,
+			"Actor":    actorName,
+		},
+	})
 
 	if runOnApproved && res.Approval.OnApproved != nil {
 		if err := res.Approval.OnApproved(r, recordKey, record); err != nil {
@@ -641,8 +662,17 @@ func (p *Panel) handleApprovalAction(r *web.Request, res *Resource) *web.Respons
 	return web.JSON(state)
 }
 
-func (m *mcpRequest) addApprovalTools(s *mcp.Server, res *Resource) {
+func (m *mcpRequest) addApprovalTools(res *Resource) {
+	openWorld := false
+	approvalOutput := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"status":  map[string]any{"type": "string"},
+			"history": map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
+		},
+	}
 	statusName := res.Slug + "_approval_status"
+	statusTitle := fmt.Sprintf("Approval Status (%s)", res.SingularLabel)
 	statusSchema := objectSchema(map[string]any{
 		"id": map[string]any{"type": []string{"integer", "string"}},
 	}, "id")
@@ -657,14 +687,17 @@ func (m *mcpRequest) addApprovalTools(s *mcp.Server, res *Resource) {
 		r.SetPathValue("id", rawBulkID(args.ID))
 		return mcpResponse(m.p.handleApprovalShow(r, res)), nil
 	}
-	s.AddTool(&mcp.Tool{
-		Name:        statusName,
-		Description: fmt.Sprintf("Read the current approval flow status and history for a %s record.", res.SingularLabel),
-		InputSchema: statusSchema,
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-	}, statusHandler)
+	m.addCatalogTool(&mcp.Tool{
+		Name:         statusName,
+		Title:        statusTitle,
+		Description:  fmt.Sprintf("Read the current approval flow status and history for a %s record.", res.SingularLabel),
+		InputSchema:  statusSchema,
+		OutputSchema: approvalOutput,
+		Annotations:  &mcp.ToolAnnotations{Title: statusTitle, ReadOnlyHint: true, OpenWorldHint: &openWorld},
+	}, statusHandler, res, "approval", "status")
 
 	actionName := res.Slug + "_approval_action"
+	actionTitle := fmt.Sprintf("Approval Action (%s)", res.SingularLabel)
 	actionSchema := objectSchema(map[string]any{
 		"id":           map[string]any{"type": []string{"integer", "string"}},
 		"op":           map[string]any{"type": "string", "enum": []string{"submit", "approve", "reject", "send_back", "cancel"}},
@@ -698,9 +731,13 @@ func (m *mcpRequest) addApprovalTools(s *mcp.Server, res *Resource) {
 		}
 		return mcpResponse(web.JSON(state)), nil
 	}
-	s.AddTool(&mcp.Tool{
-		Name:        actionName,
-		Description: fmt.Sprintf("Run an approval transition (submit, approve, reject, send_back, cancel) on a %s record.", res.SingularLabel),
-		InputSchema: actionSchema,
-	}, actionHandler)
+	destructive := false
+	m.addCatalogTool(&mcp.Tool{
+		Name:         actionName,
+		Title:        actionTitle,
+		Description:  fmt.Sprintf("Run an approval transition (submit, approve, reject, send_back, cancel) on a %s record.", res.SingularLabel),
+		InputSchema:  actionSchema,
+		OutputSchema: approvalOutput,
+		Annotations:  &mcp.ToolAnnotations{Title: actionTitle, DestructiveHint: &destructive, OpenWorldHint: &openWorld},
+	}, actionHandler, res, "approval", "submit", "approve", "reject", "send_back", "cancel")
 }

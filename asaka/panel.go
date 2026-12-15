@@ -97,6 +97,10 @@ type Panel struct {
 	strictModelColumns bool
 
 	broadcastNotifications bool
+	externalNotifiers      []ExternalNotifier
+	impersonation          *ImpersonationConfig
+	plugins                []Plugin
+	pluginErrs             []error
 }
 
 const defaultQueryTimeout = 10 * time.Second
@@ -371,6 +375,7 @@ func (p *Panel) WithRBAC(cfg RBACConfig) *Panel {
 	p.RBAC = &cfg
 	for _, res := range p.Resources {
 		applyRBACPolicy(p, p.RBAC, res)
+		p.protectSuperAdminRole(res)
 	}
 	if cfg.RegisterRolesResource {
 		hasRoles := false
@@ -381,7 +386,8 @@ func (p *Panel) WithRBAC(cfg RBACConfig) *Panel {
 			}
 		}
 		if !hasRoles {
-			p.Register(BuildRolesResource())
+			res := BuildRolesResource()
+			p.Register(res)
 		}
 	}
 	return p
@@ -434,6 +440,7 @@ func (p *Panel) Register(resources ...*Resource) *Panel {
 		}
 		if p.RBAC != nil && p.RBAC.Enabled {
 			applyRBACPolicy(p, p.RBAC, res)
+			p.protectSuperAdminRole(res)
 		}
 		p.Resources = append(p.Resources, res)
 	}
@@ -511,6 +518,9 @@ func (p *Panel) accessControlError() error {
 // It panics if the panel has no Guard, no enabled Auth and WithoutAuth was not called,
 // and if the panel uses WithQueuedCSV, which needs asaka.Package to register its jobs.
 func (p *Panel) Mount(route *routing.Router) {
+	if len(p.pluginErrs) > 0 {
+		panic(p.pluginErrs[0].Error())
+	}
 	if err := p.chartWidgetError(); err != nil {
 		panic(err.Error())
 	}
@@ -547,7 +557,7 @@ func (p *Panel) mount(route *routing.Router) {
 	}
 	p.warnRelationGaps()
 	p.checkModelTenants()
-	for _, errs := range [][]error{p.sectionErrors(), p.replicateErrors()} {
+	for _, errs := range [][]error{p.sectionErrors(), p.replicateErrors(), p.userRolesErrors()} {
 		if len(errs) > 0 {
 			panic(errs[0].Error())
 		}
@@ -608,6 +618,15 @@ func (p *Panel) mount(route *routing.Router) {
 	route.Get(p.Prefix+"/jobs/{id}/stream", p.withGuard(func(r *web.Request) *web.Response { return p.handleJobStream(r) }))
 	route.Post(p.Prefix+"/jobs/{id}/cancel", p.withGuard(func(r *web.Request) *web.Response { return p.handleJobCancel(r) }))
 	route.Get(p.Prefix+"/backup.sql.gz", p.withGuard(func(r *web.Request) *web.Response { return p.handleStreamingBackup(r) }))
+	route.Get(p.Prefix+"/permissions-matrix", p.withGuard(func(r *web.Request) *web.Response { return p.handlePermissionMatrix(r) }))
+	route.Post(p.Prefix+"/impersonate", p.withGuard(func(r *web.Request) *web.Response { return p.handleImpersonateStart(r) }))
+	route.Post(p.Prefix+"/impersonate/stop", p.withGuard(func(r *web.Request) *web.Response { return p.handleImpersonateStop(r) }))
+	route.Get(p.Prefix+"/manual.md", p.withGuard(func(r *web.Request) *web.Response { return p.handleManualMarkdown(r) }))
+
+	// External partner magic-link routes (HMAC-signed token auth, no panel session required)
+	route.Get(p.Prefix+"/magic/{token}", func(r *web.Request) *web.Response { return p.handleMagicLinkView(r) })
+	route.Get(p.Prefix+"/magic/{token}/pdf", func(r *web.Request) *web.Response { return p.handleMagicLinkPDF(r) })
+	route.Post(p.Prefix+"/magic/{token}/action", func(r *web.Request) *web.Response { return p.handleMagicLinkAction(r) })
 
 	// Multi-Tenancy switcher routes
 	if p.Tenancy != nil {
@@ -696,6 +715,7 @@ func (p *Panel) mount(route *routing.Router) {
 	}
 	route.Get(p.Prefix+"/business-doctor", p.withGuard(p.handleBusinessDoctor))
 	route.Post(p.Prefix+"/business-doctor/run", p.withGuard(p.handleBusinessDoctor))
+	p.mountPlugins(route)
 }
 
 // PanelMeta returns the Inertia `panel` prop that AdminLayout expects, for

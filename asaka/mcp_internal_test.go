@@ -39,7 +39,11 @@ func TestMCPConcurrentToolState(t *testing.T) {
 	})
 	res := &Resource{Slug: "docs", HeaderActions: []Action{a}}
 	s := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
-	(&mcpRequest{p: p, r: r}).add(s, res, "run", &a, objectSchema(map[string]any{}), false)
+	m := &mcpRequest{p: p, r: r}
+	m.add(res, "run", &a, objectSchema(map[string]any{}), false)
+	for _, entry := range m.catalog {
+		s.AddTool(entry.tool, entry.handler)
+	}
 	st, ct := mcp.NewInMemoryTransports()
 	ss, err := s.Connect(ctx, st, nil)
 	if err != nil {
@@ -141,5 +145,26 @@ func TestMCPInvalidSchemaIsNeverSilentlyDropped(t *testing.T) {
 			t.Errorf("expected explicit schema failure, got %v", recovered)
 		}
 	}()
-	(&mcpRequest{}).add(nil, &Resource{Slug: "items"}, "list", nil, objectSchema(map[string]any{"id": map[string]any{"$ref": "#/$defs/Missing"}}), true)
+	(&mcpRequest{}).add(&Resource{Slug: "items"}, "list", nil, objectSchema(map[string]any{"id": map[string]any{"$ref": "#/$defs/Missing"}}), true)
+}
+
+func TestMCPPromptStartupChecks(t *testing.T) {
+	cases := []struct {
+		name    string
+		prompts []MCPPrompt
+		res     []MCPPrompt
+	}{
+		{"invalid-name", []MCPPrompt{{Name: "bad name", Content: "x"}}, nil},
+		{"empty-body", []MCPPrompt{{Name: "empty"}}, nil},
+		{"duplicate", []MCPPrompt{{Name: "dup", Content: "a"}}, []MCPPrompt{{Name: "dup", Content: "b"}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := New("Test", "/admin").WithAPI(APIConfig{}).WithMCP(MCPConfig{Prompts: tc.prompts}).
+				Register(&Resource{Slug: "items", Table: "items", API: true, MCPPrompts: tc.res})
+			if err := p.mcpError(); err == nil {
+				t.Fatalf("expected startup error for %s", tc.name)
+			}
+		})
+	}
 }

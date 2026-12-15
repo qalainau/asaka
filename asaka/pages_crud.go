@@ -50,8 +50,11 @@ func (p *Panel) fetchRecordByID(r *web.Request, res *Resource, id any, includeTr
 // buildResourceSchema constructs the JSON-serializable schema for any resource page.
 // toSchemaFor is the schema as the user of r sees it: a header action that its
 // Authorize or Visible refuses is left out; Disabled is evaluated with no record.
-func (res *Resource) toSchemaFor(r *web.Request) ResourceSchema {
+func (res *Resource) toSchemaFor(r *web.Request, panels ...*Panel) ResourceSchema {
 	s := res.toSchema()
+	if len(panels) > 0 {
+		s = panels[0].permissionMatrixSchema(r, s)
+	}
 	s.RowActions = requestFormActions(r, s.RowActions)
 	if len(s.HeaderActions) == 0 {
 		return s
@@ -140,6 +143,18 @@ func (res *Resource) evaluateRecordMeta(r *web.Request, record map[string]any) m
 		"can_view":   res.Policy.AllowsViewRecord(r, record),
 		"can_update": res.Policy.AllowsUpdateRecord(r, record),
 		"can_delete": res.Policy.AllowsDeleteRecord(r, record),
+	}
+	if res.PeriodLock != nil && res.PeriodLock.DateField != "" && res.PeriodLock.ClosedUntil != nil && r != nil {
+		if cutoff, err := res.PeriodLock.ClosedUntil(r); err == nil && !cutoff.IsZero() {
+			if recDate, ok := parseFlexibleDate(record[res.PeriodLock.DateField]); ok && res.PeriodLock.isDateLocked(cutoff, recDate) {
+				meta["period_locked"] = true
+				meta["period_lock_message"] = res.PeriodLock.messageFor(cutoff)
+				if res.PeriodLock.CanBypass == nil || !res.PeriodLock.CanBypass(r) {
+					meta["can_update"] = false
+					meta["can_delete"] = false
+				}
+			}
+		}
 	}
 	// The callbacks below get the row as the Resource shows it.
 	record = res.withoutPolicyColumns(record)
@@ -241,7 +256,7 @@ func (p *Panel) handleCreatePage(r *web.Request, res *Resource) *web.Response {
 	resolveInitialOptions(r, res, initial, relationOptions)
 
 	props := p.sharedPageProps(r)
-	props["resource"] = res.toSchemaFor(r)
+	props["resource"] = res.toSchemaFor(r, p)
 	props["relation_options"] = relationOptions
 	props["header_widgets"] = resolveWidgets(r, res.HeaderWidgets, nil)
 	props["footer_widgets"] = resolveWidgets(r, res.FooterWidgets, nil)
@@ -282,6 +297,9 @@ func (p *Panel) handleViewPage(r *web.Request, res *Resource) *web.Response {
 	if !res.Policy.AllowsViewRecord(r, record) {
 		return res.denied(record)
 	}
+	if err := p.hydrateHasManySyncs(r, res, id, record); err != nil {
+		return web.Fail(err)
+	}
 
 	if isAPI(r) {
 		// Action availability is transient and deliberately excluded from _version.
@@ -290,7 +308,7 @@ func (p *Panel) handleViewPage(r *web.Request, res *Resource) *web.Response {
 		return web.JSON(map[string]any{"data": out})
 	}
 	props := p.sharedPageProps(r)
-	props["resource"] = res.toSchemaFor(r)
+	props["resource"] = res.toSchemaFor(r, p)
 	props["record_history"] = history
 	props["record_version"] = historyVersion
 	recordMeta := res.evaluateRecordPageMeta(r, record, res.hasResumeAction() && p.recordTrashed(r, res, record))
@@ -333,6 +351,9 @@ func (p *Panel) handleEditPage(r *web.Request, res *Resource) *web.Response {
 	p.addReplicateURLs(res, meta, record)
 	history := p.hasRecordHistory(r, res) && res.Policy.AllowsView(r) && res.Policy.AllowsViewRecord(r, record)
 	res.stripPolicyColumns(record)
+	if err := p.hydrateHasManySyncs(r, res, id, record); err != nil {
+		return web.Fail(err)
+	}
 	if res.Hooks.BeforeFill != nil {
 		record = res.Hooks.BeforeFill(r, record)
 	}
@@ -342,7 +363,7 @@ func (p *Panel) handleEditPage(r *web.Request, res *Resource) *web.Response {
 	resolveInitialOptions(r, res, record, relationOptions)
 
 	props := p.sharedPageProps(r)
-	props["resource"] = res.toSchemaFor(r)
+	props["resource"] = res.toSchemaFor(r, p)
 	props["record_history"] = history
 	props["record_meta"] = meta
 	props["record"] = record

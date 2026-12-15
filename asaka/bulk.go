@@ -813,27 +813,37 @@ func (p *Panel) handleBulkDelete(r *web.Request, res *Resource) *web.Response {
 		}
 	}
 	summary := func(n int) string { return fmt.Sprintf("Bulk deleted %d %s(s)", n, res.SingularLabel) }
-	if res.Model != nil {
-		p.primeActivity(r)
-		scope := p.modelScope(r, res)
-		err = db.Transaction(r, func(ctx context.Context) error {
+	err = p.deleteRoleUsers(r, res, keys, !res.SoftDeletes, func(ctx context.Context) error {
+		tr := r.WithContext(ctx)
+		defer p.tenantChoice.Delete(tr)
+		if res.Model != nil {
+			p.primeActivity(tr)
+			scope := p.modelScope(tr, res)
 			for start := 0; start < len(keys); start += bulkChunk {
 				if _, err := res.Model.bulkDelete(ctx, keys[start:min(start+bulkChunk, len(keys))], scope, res.SoftDeletes, nil); err != nil {
 					return err
 				}
 			}
-			p.recordActivityKey(ctx, res.Slug, nil, "bulk_deleted", summary(len(keys)), nil)
-			return nil
-		})
-		if err != nil {
-			return modelFailure(p.tr(r), err, false)
+		} else if err := p.deleteRows(tr, res, keys); err != nil {
+			return err
 		}
-	} else {
-		if err := p.deleteRows(r, res, keys); err != nil {
-			return web.Fail(err)
+		p.recordActivityKey(ctx, res.Slug, nil, "bulk_deleted", summary(len(keys)), nil)
+		return nil
+	})
+	if err != nil {
+		var last *lastSuperAdminUser
+		if errors.As(err, &last) {
+			for _, e := range entries {
+				if e.pending() && fmt.Sprint(e.id()) == fmt.Sprint(last.key) {
+					e.set(BulkRejected, "", p.tr(r).T(errLastSuperAdmin.Error()))
+				}
+			}
+			run.stopIfRefused()
+			return run.finish("")
 		}
-		p.recordActivityKey(r, res.Slug, nil, "bulk_deleted", summary(len(keys)), nil)
+		return web.Fail(err)
 	}
+
 	run.markPendingDone()
 	if res.Hooks.AfterDelete != nil {
 		for _, key := range keys {
@@ -1051,35 +1061,44 @@ func (p *Panel) runBulkActionNow(r *web.Request, res *Resource, action *Action, 
 			}
 		}
 	} else if keys := run.pendingKeys(); len(keys) > 0 {
-		ids := make([]int64, 0, len(keys))
-		for _, key := range keys {
-			n, ok := key.(int64)
-			if !ok {
-				if isAPI(r) {
-					return apiErrorResponse(422)
+		var ids []int64
+		if action.RunKeys == nil && action.RunWithFormKeys == nil {
+			ids = make([]int64, 0, len(keys))
+			for _, key := range keys {
+				n, ok := key.(int64)
+				if !ok {
+					if isAPI(r) {
+						return apiErrorResponse(422)
+					}
+					return p.redirectToIndex(res)
 				}
-				return p.redirectToIndex(res)
+				ids = append(ids, n)
 			}
-			ids = append(ids, n)
 		}
 		var err error
+		callAction := func(ctx context.Context) (string, error) {
+			switch {
+			case action.RunWithFormKeys != nil:
+				return action.RunWithFormKeys(ctx, keys, formData)
+			case action.RunKeys != nil:
+				return action.RunKeys(ctx, keys)
+			case action.RunWithForm != nil:
+				return action.RunWithForm(ctx, ids, formData)
+			default:
+				return action.Run(ctx, ids)
+			}
+		}
 		invoke := func(ctx context.Context) error {
 			tr := r.WithContext(ctx)
 			defer p.tenantChoice.Delete(tr)
 			var callErr error
-			if action.RunWithForm != nil {
-				msg, callErr = action.RunWithForm(tr, ids, formData)
-			} else {
-				msg, callErr = action.Run(tr, ids)
-			}
+			msg, callErr = callAction(tr)
 			return callErr
 		}
 		if isAPI(r) && body.Versions != nil {
 			err = db.Transaction(r, invoke)
-		} else if action.RunWithForm != nil {
-			msg, err = action.RunWithForm(r, ids, formData)
 		} else {
-			msg, err = action.Run(r, ids)
+			msg, err = callAction(r)
 		}
 		if isAPI(r) && body.Versions != nil && bulkTxBroken(err) {
 			return web.Fail(err)
@@ -1100,8 +1119,8 @@ func (p *Panel) runBulkActionNow(r *web.Request, res *Resource, action *Action, 
 			return web.Fail(err)
 		}
 		if strings.TrimSpace(msg) == "" {
-			logMsg = fmt.Sprintf("Executed %s on %d %s(s).", action.Label, len(ids), res.SingularLabel)
-			msg = p.tr(r).T("flashBulkExecuted", "action", p.tr(r).L(action.Label), "count", len(ids), "label", p.tr(r).L(res.SingularLabel))
+			logMsg = fmt.Sprintf("Executed %s on %d %s(s).", action.Label, len(keys), res.SingularLabel)
+			msg = p.tr(r).T("flashBulkExecuted", "action", p.tr(r).L(action.Label), "count", len(keys), "label", p.tr(r).L(res.SingularLabel))
 		}
 		run.markPendingDone()
 	}

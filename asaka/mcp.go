@@ -27,10 +27,43 @@ import (
 	"go.laravel.com/web"
 )
 
-// MCPConfig exposes API resources as stateless Streamable HTTP tools.
-type MCPConfig struct{ Name, Instructions string }
+// MCPConfig exposes API resources as stateless Streamable HTTP tools, resources, and prompts.
+type MCPConfig struct {
+	Name            string
+	Instructions    string
+	CatalogMode     bool
+	CatalogMinTools int
+	MaxCatalogCalls int
+	Prompts         []MCPPrompt
+}
+
+// MCPPrompt defines a reusable MCP prompt template for business rules or workflows.
+type MCPPrompt struct {
+	Name        string
+	Title       string
+	Description string
+	Arguments   []MCPPromptArgument
+	Content     string
+	Build       func(r *web.Request, args map[string]string) (string, error)
+}
+
+// MCPPromptArgument defines a named argument accepted by an MCPPrompt.
+type MCPPromptArgument struct {
+	Name        string
+	Description string
+	Required    bool
+}
 
 func (p *Panel) WithMCP(cfg MCPConfig) *Panel { p.mcp = &cfg; return p }
+
+// RegisterMCP registers the panel's request-scoped MCP tools, resources, templates,
+// and prompts onto an existing mcp.Server so applications can compose Asaka with custom MCP tools.
+func (p *Panel) RegisterMCP(r *web.Request, server *mcp.Server) {
+	if p == nil || r == nil || server == nil {
+		return
+	}
+	(&mcpRequest{p: p, r: r}).register(server)
+}
 
 var mcpToolName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 
@@ -40,6 +73,9 @@ func (p *Panel) mcpError(configs ...*config.Config) error {
 	}
 	if p.api == nil {
 		return fmt.Errorf("asaka: WithMCP requires WithAPI")
+	}
+	if err := p.mcpPromptError(); err != nil {
+		return err
 	}
 	return p.toolError(configs...)
 }
@@ -61,7 +97,10 @@ func (p *Panel) toolError(configs ...*config.Config) error {
 			}
 		}
 	}
-	names := map[string]bool{}
+	names := map[string]bool{
+		"search_tools":  true,
+		"execute_tools": true,
+	}
 	if p.hasQueuedAPIActions() {
 		names["action_runs_get"], names["action_runs_cancel"] = true, true
 	}
@@ -167,9 +206,49 @@ func (p *Panel) mountMCP(route *routing.Router) {
 }
 
 type mcpRequest struct {
-	p     *Panel
-	r     *web.Request
-	tools map[string]assistantBinding
+	p       *Panel
+	r       *web.Request
+	tools   map[string]assistantBinding
+	catalog []mcpCatalogEntry
+}
+
+type mcpCatalogEntry struct {
+	tool       *mcp.Tool
+	handler    mcp.ToolHandler
+	resource   string
+	searchText string
+}
+
+func (m *mcpRequest) addCatalogTool(tool *mcp.Tool, handler mcp.ToolHandler, res *Resource, extraSearch ...string) {
+	parts := []string{tool.Name, tool.Title, tool.Description}
+	slug := ""
+	if res != nil {
+		slug = res.Slug
+		parts = append(parts, res.Slug, res.Label, res.SingularLabel, res.Group)
+		for _, col := range res.Columns {
+			parts = append(parts, col.Name, col.Label)
+		}
+		for _, f := range res.EffectiveFilters() {
+			parts = append(parts, f.Name, f.Label)
+		}
+	}
+	parts = append(parts, extraSearch...)
+	m.catalog = append(m.catalog, mcpCatalogEntry{
+		tool:       tool,
+		handler:    handler,
+		resource:   slug,
+		searchText: strings.ToLower(strings.Join(parts, " ")),
+	})
+}
+
+func (m *mcpRequest) useCatalog() bool {
+	if m.p.mcp == nil {
+		return false
+	}
+	if m.p.mcp.CatalogMode {
+		return true
+	}
+	return m.p.mcp.CatalogMinTools > 0 && len(m.catalog) >= m.p.mcp.CatalogMinTools
 }
 
 func objectSchema(properties map[string]any, required ...string) map[string]any {
@@ -206,7 +285,12 @@ func (m *mcpRequest) server() *mcp.Server {
 	if name == "" {
 		name = m.p.Title
 	}
-	server := mcp.NewServer(&mcp.Implementation{Name: name, Version: "0.55.1"}, &mcp.ServerOptions{Instructions: cfg.Instructions})
+	server := mcp.NewServer(&mcp.Implementation{Name: name, Version: "0.56.0"}, &mcp.ServerOptions{Instructions: cfg.Instructions})
+	m.register(server)
+	return server
+}
+
+func (m *mcpRequest) register(server *mcp.Server) {
 	var discovery struct {
 		Resources []struct {
 			Name   string `json:"name"`
@@ -231,8 +315,8 @@ func (m *mcpRequest) server() *mcp.Server {
 			}
 		}
 		visible := apiResource(m.p.requestResource(m.r, res))
-		m.add(server, res, "list", nil, mcpListSchema(visible), true)
-		m.add(server, res, "get", nil, mcpGetSchema(), true)
+		m.add(res, "list", nil, mcpListSchema(visible), true)
+		m.add(res, "get", nil, mcpGetSchema(), true)
 		for _, ad := range desc.Actions {
 			action, _ := findAction(res, ad.Name)
 			if action == nil {
@@ -242,14 +326,22 @@ func (m *mcpRequest) server() *mcp.Server {
 			if err != nil {
 				panic(fmt.Sprintf("asaka: MCP action %s schema: %v", action.Name, err))
 			}
-			m.add(server, res, ad.Name, action, schema, false)
+			m.add(res, ad.Name, action, schema, false)
 		}
 		if res != nil && res.Approval != nil {
-			m.addApprovalTools(server, res)
+			m.addApprovalTools(res)
 		}
 	}
-	m.addActionRunTools(server)
-	return server
+	m.addActionRunTools()
+	if m.useCatalog() {
+		m.registerCatalogTools(server)
+	} else {
+		for _, entry := range m.catalog {
+			server.AddTool(entry.tool, entry.handler)
+		}
+	}
+	m.registerResources(server)
+	m.registerPrompts(server)
 }
 
 func (p *Panel) mcpNeedsConfirmation() bool {
@@ -405,11 +497,76 @@ func resolveMCPSchema(schema map[string]any) (*jsonschema.Resolved, error) {
 	return js.Resolve(nil)
 }
 
-func (m *mcpRequest) add(s *mcp.Server, res *Resource, operation string, action *Action, schema map[string]any, read bool) {
-	annotations := &mcp.ToolAnnotations{ReadOnlyHint: read}
+func mcpListOutputSchema() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"data": map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
+			"meta": map[string]any{"type": "object"},
+		},
+	}
+}
+
+func mcpGetOutputSchema() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"data": map[string]any{"type": "object"},
+		},
+	}
+}
+
+func mcpActionOutputSchema() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"status":       map[string]any{"type": "string"},
+			"message":      map[string]any{"type": "string"},
+			"entries":      map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
+			"rows":         map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
+			"confirmation": map[string]any{"type": "string"},
+			"expires_at":   map[string]any{"type": "integer"},
+			"run_id":       map[string]any{"type": "string"},
+		},
+	}
+}
+
+func mcpToolTitle(res *Resource, operation string, action *Action) string {
+	switch {
+	case action != nil:
+		label := action.Label
+		if label == "" {
+			label = action.Name
+		}
+		if res != nil && res.SingularLabel != "" {
+			return fmt.Sprintf("%s (%s)", label, res.SingularLabel)
+		}
+		return label
+	case operation == "list":
+		if res != nil && res.Label != "" {
+			return "List " + res.Label
+		}
+		return "List"
+	default:
+		if res != nil && res.SingularLabel != "" {
+			return "Get " + res.SingularLabel
+		}
+		return "Get"
+	}
+}
+
+func (m *mcpRequest) add(res *Resource, operation string, action *Action, schema map[string]any, read bool) {
+	openWorld := false
+	title := mcpToolTitle(res, operation, action)
+	annotations := &mcp.ToolAnnotations{
+		Title:         title,
+		ReadOnlyHint:  read,
+		OpenWorldHint: &openWorld,
+	}
 	if action != nil {
 		destructive := action.RequiresConfirmation
 		annotations.DestructiveHint = &destructive
+		annotations.IdempotentHint = action.Idempotent
 	}
 	resolved, err := resolveMCPSchema(schema)
 	if err != nil {
@@ -502,11 +659,28 @@ func (m *mcpRequest) add(s *mcp.Server, res *Resource, operation string, action 
 	}
 	name := res.Slug + "_" + operation
 	description := toolDescription(res, operation, action)
+	outputSchema := mcpActionOutputSchema()
+	if action == nil && operation == "list" {
+		outputSchema = mcpListOutputSchema()
+	} else if action == nil {
+		outputSchema = mcpGetOutputSchema()
+	}
 	if m.tools == nil {
 		m.tools = map[string]assistantBinding{}
 	}
 	m.tools[name] = assistantBinding{tool: AssistantTool{Name: name, Description: description, InputSchema: schema}, res: res, action: action, operation: operation, call: handler}
-	s.AddTool(&mcp.Tool{Name: name, Description: description, InputSchema: schema, Annotations: annotations}, handler)
+	extra := []string{operation}
+	if action != nil {
+		extra = append(extra, action.Name, action.Label)
+	}
+	m.addCatalogTool(&mcp.Tool{
+		Name:         name,
+		Title:        title,
+		Description:  description,
+		InputSchema:  schema,
+		OutputSchema: outputSchema,
+		Annotations:  annotations,
+	}, handler, res, extra...)
 }
 func mcpFailure(message string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: message}}}

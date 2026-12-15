@@ -68,6 +68,7 @@ func NewPanel() *asaka.Panel {
 - **Custom auth guard instead of built-in login**: `p.WithAuthGuard(func(r *web.Request) *web.Response { ... })`. (`p.WithoutAuth()` is for local/public demos only.)
 - **Dialect**: `p.WithDialect(asaka.DialectPostgres)` (default), `asaka.DialectMySQL`, or `asaka.DialectSQLite`.
 - **Multi-tenancy**: `p.WithTenancy("tenant_id", asaka.TenantConfig{Label: "Workspace", ListTenants: ...})` or `p.WithTenantScope("tenant_id", resolver)`. Tenants fail closed when unresolved.
+- **User role assignments**: add `asaka.UserRolesTab()` to the User Resource's `Relations` and seed the first super admin with `EnsureRole` / `AssignRole`. Requires `WithRBAC`; only super admins or explicit `roles.update` managers may attach/detach, and only super admins may change super admin assignments (the last assignment is protected).
 - **Opt-in RBAC**: `p.WithRBAC(asaka.RBACConfig{Enabled: true, SuperAdminRole: "super_admin", RegisterRolesResource: true})`.
 - **Saved views & record history**: `p.WithSavedViews(asaka.SavedViewsConfig{Enabled: true})`, `p.EnableActivityLog = true`, `p.WithRecordHistory(true)` (needs `activity_logs.changes` column).
 - **Realtime collaboration (presence, comments, live editing)**: `p.WithCollaboration(asaka.CollaborationConfig{Presence: true, Comments: true, LiveFields: true})` (adds `asaka_comments` via `asaka.Package`; optional `Viewer`, `Directory`, `CanComment`, `CanDeleteComment` hooks; per-resource/page opt-outs `DisablePresence`, `DisableComments`, `DisableLiveFields`).
@@ -188,8 +189,9 @@ func approveOrderAction() asaka.Action {
 - App's own Inertia page inside `AdminLayout`: wrap route in `panel.WithGuard` and start props from `props := panel.PageProps(r)`.
 
 ### JSON API, MCP & AI Assistant
-- `Resource.API = true` + `Action.WithAPI()` exposes safe read + named-action tools (never raw CRUD writes).
-- `panel.WithAPI(asaka.APIConfig{Guard: auth.Via(tokenGuard), Prefix: "/admin"})` → `.WithMCP(asaka.MCPConfig{Name: "app-admin"})`.
+- `Resource.API = true` + `Action.WithAPI()` (optional `.WithIdempotent()`) exposes safe read + named-action tools with `OutputSchema` and `ToolAnnotations` (never raw CRUD writes).
+- `panel.WithAPI(asaka.APIConfig{Guard: auth.Via(tokenGuard), Prefix: "/admin"})` → `.WithMCP(asaka.MCPConfig{Name: "app-admin", CatalogMode: true, CatalogMinTools: 20, Prompts: ...})`.
+- MCP also auto-exposes `asaka://panel/schema`, `asaka://schema/{slug}`, `asaka://resources/{slug}/{id}`, and `Resource.MCPPrompts`; compose onto a custom `*mcp.Server` via `panel.RegisterMCP(r, server)` and test with `asakatest.NewMCPPanel(t, panel)`.
 - `panel.WithAssistant(asaka.AssistantConfig{Model: &anthropic.Model{}, Launcher: true})`.
 
 ### Custom React Components (Without Copying UI Stubs)
@@ -245,3 +247,22 @@ Stable hooks added: `data-asaka-search-option`, `data-asaka-custom-missing`, `da
 - **Transactional Dry-run**: Pass `dry_run=true` to Actions, Bulk Actions, CSV Import, or MCP write tools to run inside a rolled-back transaction and receive a structured `DryRunReport`.
 - **Safe AI Saved Views**: `POST {prefix}/{slug}/views/ai` converts EN/JA natural language into allowlist-sanitized `StructuredViewQuery` JSON (zero raw SQL).
 - **Channel Audit Trace & Business Doctor**: Record history automatically tracks `channel` (`ui`, `api`, `mcp`, `csv_import`, `job`, `approval`), `source_detail`, `request_id`, and actor (`GET /{slug}/{id}/history?channel=mcp`). Declare `Resource.BusinessRules` or `panel.WithBusinessRules(...)` for tenant-scoped anomaly detection via `GET/POST {prefix}/business-doctor`, `panel.RunBusinessDoctor(ctx)`, and `asaka:doctor`.
+
+- The built-in Roles form uses `PermissionMatrixInput(name, label string)` (default `{}`) to render a checkbox table of every resource on the current panel, grouped by navigation group.
+
+---
+
+## 8. Business Operations, Client-Work Primitives & Plugins
+
+- **Atomic `HasManySync` (`Resource.HasManySyncs`)**: Persist normalized child tables (e.g. `order_items`) inside the parent Resource's create/update transaction. Supports child `Model` hooks/events, `OrderColumn`, `SoftDeletes`, `BeforeSync(ctx, parentValues, rows)` server-side subtotal/tax/total recalculation, parent `_version` optimistic locking, partial-update preservation (omitted key keeps children), IDOR child-ID rejection (`422`), and automatic View/Edit/API hydration.
+- **UUID / ULID Keys Everywhere**: Non-integer models support `ReorderColumn`, `Relations`, `HasManySyncs`, and row/bulk actions using `WithEach`, `WithRunKeys`, or `WithRunFormKeys`. Only `int64`-typed legacy `Hooks` and `WithRun` / `WithRunForm` are rejected at registration.
+- **Relation Manager `Model` & Optimistic Lock**: Set `RelationTab.Model` to run model hooks/events without registering a top-level child Resource. Relation list/create/update endpoints return `_version`, and `PUT` with stale `_version` returns `409 Conflict` (`code: "stale"`).
+- **Document Numbering (`Resource.Numbering`)**: Transaction-locked sequential numbers (`asaka_sequences`) with `Prefix`, `Reset` (`never`/`yearly`/`monthly`/`daily`), `Padding`, `DateField`, `ReadOnly` tamper protection, `Panel.NextDocumentNumber`, and `Panel.PreviewDocumentNumber`.
+- **Period Closing Lock (`Resource.PeriodLock`)**: Blocks create, update (including backdating into closed periods), inline update, and delete with `422` (`code: "period_locked"`), sets `record_meta.period_locked`, and supports audited `CanBypass` admin overrides.
+- **Typed Settings (`LoadSettings[T]` / `SaveSettings[T]` / `RegisterSettings[T]`)**: Tenant-aware `asaka_settings` store with declarative Settings pages and `settings_updated` audit logs.
+- **External Notification Adapters (`Panel.WithExternalNotifiers`)**: Zero-dependency `SlackWebhook`, `ChatworkNotifier`, and `LineMessagingNotifier` adapters automatically dispatched on `ApprovalFlow` transitions and `BusinessDoctor` alerts.
+- **Permission Matrix & Impersonation**: `Panel.BuildPermissionMatrix` (`GET {prefix}/permissions-matrix?format=markdown|csv`) and `Panel.WithImpersonation` (`POST {prefix}/impersonate` & `/impersonate/stop`, `Panel.ImpersonatingActor`) with `impersonate_started` / `impersonate_stopped` audit logs.
+- **External Partner Magic Links (`Resource.MagicLink`)**: Stateless HMAC-SHA256 signed single-record URLs (`Panel.CreateMagicLinkURL`) exposing allowlisted `Fields`, optional `/pdf`, and allowlisted `POST /action` without a panel login.
+- **PII-Masked Staging Backups**: Tag fields with `.MakeSensitive()` or `.WithMask(fn)` and download `GET {prefix}/backup.sql.gz?mask=1`.
+- **Operations Manual & CSV Prototype Scaffold**: `laravel asaka:manual [--out=docs/manual.md]` / `GET {prefix}/manual.md` and `asaka from-csv <table> <file.csv> [--out=.] [--force]` (`asaka.ScaffoldFromCSV`).
+- **Panel Plugin API (`Panel.Plugin`)**: Implement `asaka.Plugin` (and optional `asaka.RoutePlugin`) to bundle resources, pages, settings, widgets, and routes into a single `panel.Plugin(...)` call.

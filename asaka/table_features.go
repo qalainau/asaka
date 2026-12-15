@@ -1,6 +1,8 @@
 package asaka
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -201,7 +203,12 @@ func (p *Panel) handleForceDelete(r *web.Request, res *Resource) *web.Response {
 
 	q := fmt.Sprintf(`DELETE FROM "%s" WHERE %s`, res.Table, strings.Join(whereParts, " AND "))
 	q, args = p.Dialect.RewriteSQLWithArgs(q, args...)
-	result, err := db.From(r).ExecContext(r, q, args...)
+	var result sql.Result
+	err = p.deleteRoleUsers(r, res, []any{id}, true, func(ctx context.Context) error {
+		var err error
+		result, err = db.From(ctx).ExecContext(ctx, q, args...)
+		return err
+	})
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -235,7 +242,7 @@ func (p *Panel) handleReorder(r *web.Request, res *Resource) *web.Response {
 	}
 
 	var body struct {
-		IDs []int64 `json:"ids"`
+		IDs []any `json:"ids"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.IDs) == 0 {
 		return web.JSON(map[string]any{"error": "ids required"}).WithStatus(http.StatusBadRequest)
@@ -244,9 +251,18 @@ func (p *Panel) handleReorder(r *web.Request, res *Resource) *web.Response {
 		return web.JSON(map[string]any{"error": "too many ids (max 500)"}).WithStatus(http.StatusBadRequest)
 	}
 
+	keys := make([]any, 0, len(body.IDs))
+	for _, raw := range body.IDs {
+		k, ok := parseRawResourceKey(res, raw)
+		if !ok {
+			return web.JSON(map[string]any{"error": "invalid id in ids"}).WithStatus(http.StatusBadRequest)
+		}
+		keys = append(keys, k)
+	}
+
 	if res.Policy.CanUpdateRecord != nil {
-		for _, id := range body.IDs {
-			record, err := p.fetchRecordByID(r, res, id, false)
+		for _, key := range keys {
+			record, err := p.fetchRecordByID(r, res, key, false)
 			if err != nil {
 				return web.Fail(err)
 			}
@@ -272,13 +288,13 @@ func (p *Panel) handleReorder(r *web.Request, res *Resource) *web.Response {
 	// the CASE, so PostgreSQL does not read the bound positions as text.
 	args := []any{time.Now()}
 	var order strings.Builder
-	inList := make([]string, len(body.IDs))
-	for idx, id := range body.IDs {
-		args = append(args, id, int64(idx+1))
+	inList := make([]string, len(keys))
+	for idx, key := range keys {
+		args = append(args, sqlKey(key), int64(idx+1))
 		fmt.Fprintf(&order, " WHEN $%d THEN $%d", len(args)-1, len(args))
 	}
-	for idx, id := range body.IDs {
-		args = append(args, id)
+	for idx, key := range keys {
+		args = append(args, sqlKey(key))
 		inList[idx] = fmt.Sprintf("$%d", len(args))
 	}
 	whereParts := []string{fmt.Sprintf(`"id" IN (%s)`, strings.Join(inList, ", "))}
@@ -298,6 +314,31 @@ func (p *Panel) handleReorder(r *web.Request, res *Resource) *web.Response {
 	}
 	committed = true
 
-	p.recordActivity(r, res.Slug, nil, "reordered", fmt.Sprintf("Reordered %d %s", len(body.IDs), res.Label))
-	return web.JSON(map[string]any{"ok": true, "count": len(body.IDs)})
+	p.recordActivity(r, res.Slug, nil, "reordered", fmt.Sprintf("Reordered %d %s", len(keys), res.Label))
+	return web.JSON(map[string]any{"ok": true, "count": len(keys)})
+}
+
+// parseRawResourceKey converts a JSON-decoded id (float64, int64, string, json.Number)
+// into the Resource's key type via res.routeKey.
+func parseRawResourceKey(res *Resource, raw any) (any, bool) {
+	if raw == nil {
+		return nil, false
+	}
+	switch v := raw.(type) {
+	case float64:
+		if v != float64(int64(v)) {
+			return nil, false
+		}
+		return res.routeKey(strconv.FormatInt(int64(v), 10))
+	case int64:
+		return res.routeKey(strconv.FormatInt(v, 10))
+	case int:
+		return res.routeKey(strconv.Itoa(v))
+	case json.Number:
+		return res.routeKey(v.String())
+	case string:
+		return res.routeKey(strings.TrimSpace(v))
+	default:
+		return res.routeKey(fmt.Sprint(v))
+	}
 }

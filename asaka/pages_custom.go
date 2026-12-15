@@ -297,11 +297,16 @@ func (p *Panel) handleCustomPageAction(r *web.Request, page *Page) *web.Response
 		msg string
 		err error
 	)
-	if action.RunWithForm != nil {
+	switch {
+	case action.RunWithFormKeys != nil:
+		msg, err = action.RunWithFormKeys(r, nil, formData)
+	case action.RunKeys != nil:
+		msg, err = action.RunKeys(r, nil)
+	case action.RunWithForm != nil:
 		msg, err = action.RunWithForm(r, nil, formData)
-	} else if action.Run != nil {
+	case action.Run != nil:
 		msg, err = action.Run(r, nil)
-	} else {
+	default:
 		return web.Abort(http.StatusNotFound)
 	}
 	if err != nil {

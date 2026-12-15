@@ -47,6 +47,7 @@ export default function RelationManagerPanel({
     const [saving, setSaving] = useState(false);
     const [attachable, setAttachable] = useState<SchemaOption[]>([]);
     const [selectedAttachId, setSelectedAttachId] = useState('');
+    const [actionError, setActionError] = useState('');
 
     const base = `${prefix}/${resourceSlug}/${recordId}/related/${relation.slug}`;
 
@@ -85,6 +86,7 @@ export default function RelationManagerPanel({
     };
 
     const openAttach = async () => {
+        setActionError('');
         setSelectedAttachId('');
         setFormData({});
         setErrors({});
@@ -127,22 +129,38 @@ export default function RelationManagerPanel({
                 return;
             }
             setModalMode(null);
+            setActionError('');
             fetchRecords();
         } finally {
             setSaving(false);
         }
     };
 
+    // A refused delete or detach (a 422 or 403 from the server) must say why,
+    // or the row silently stays put.
+    const removeRow = async (url: string) => {
+        setActionError('');
+        try {
+            const res = await fetch(url, { method: 'DELETE', headers: asakaHeaders(false) });
+            if (!res.ok) {
+                const body = await res.json().catch(() => ({}));
+                const message = typeof body.error === 'string' ? body.error : Object.values(body.errors ?? {}).join(' ');
+                setActionError(message || t('relRequestFailed'));
+            }
+        } catch {
+            setActionError(t('relRequestFailed'));
+        }
+        fetchRecords();
+    };
+
     const handleDelete = async (childId: number) => {
         if (!window.confirm(t('relConfirmDelete'))) return;
-        await fetch(`${base}/${childId}`, { method: 'DELETE', headers: asakaHeaders(false) });
-        fetchRecords();
+        await removeRow(`${base}/${childId}`);
     };
 
     const handleDetach = async (childId: number) => {
         if (!window.confirm(t('relConfirmDetach'))) return;
-        await fetch(`${base}/detach/${childId}`, { method: 'DELETE', headers: asakaHeaders(false) });
-        fetchRecords();
+        await removeRow(`${base}/detach/${childId}`);
     };
 
     const formNodes: SchemaNode[] =
@@ -194,6 +212,12 @@ export default function RelationManagerPanel({
                     )}
                 </div>
             </div>
+
+            {actionError && (
+                <p role="alert" className="border-b border-slate-200 px-4 py-2 text-sm text-rose-700 dark:border-slate-800 dark:text-rose-400">
+                    {actionError}
+                </p>
+            )}
 
             <div className="overflow-x-auto">
                 <table className="w-full text-start text-[length:var(--asaka-table-font-size,14px)] [&_th]:px-[var(--asaka-table-px,12px)] [&_th]:py-[var(--asaka-table-py,8px)] [&_td]:px-[var(--asaka-table-px,12px)] [&_td]:py-[var(--asaka-table-py,8px)]">

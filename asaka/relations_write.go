@@ -2,10 +2,13 @@ package asaka
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,27 +37,41 @@ func (p *Panel) relatedChild(r *web.Request, res *Resource, rel *RelationTab) *R
 // owns the rows of the tab, for the request, or nil when no Resource does. A
 // tab with a gap writes by SQL, but only after the rows are read through this one.
 func (p *Panel) relatedChildOf(r *web.Request, res *Resource, rel *RelationTab) *Resource {
+	table := rel.tableName()
 	var child *Resource
 	switch {
-	case rel.Table == "":
+	case table == "":
 		return nil
 	case rel.Resource != "":
-		for _, c := range p.resourcesForTable(rel.Table, "") {
+		for _, c := range p.resourcesForTable(table, "") {
 			if c.Slug == rel.Resource {
 				child = c
 			}
 		}
-	case rel.Table == res.Table:
+	case table == res.Table:
 		// The owner is found by its slug: res may be the copy of a request.
-		for _, c := range p.resourcesForTable(rel.Table, "") {
+		for _, c := range p.resourcesForTable(table, "") {
 			if c.Slug == res.Slug {
 				child = c
 			}
 		}
 	default:
-		child = p.resourceForTable(rel.Table, res.Slug)
+		child = p.resourceForTable(table, res.Slug)
 	}
 	if child == nil {
+		if rel.Model != nil {
+			synth := &Resource{
+				Slug:          res.Slug + "/" + rel.Slug,
+				Table:         table,
+				Label:         rel.Label,
+				SingularLabel: rel.Label,
+				Model:         rel.Model,
+				SoftDeletes:   rel.Model.hasColumn("deleted_at"),
+				SkipTenant:    res.SkipTenant || (p.TenantColumn != "" && !rel.Model.hasColumn(p.TenantColumn)),
+				Fields:        rel.EffectiveFields(),
+			}
+			return synth.forRequest(r)
+		}
 		return nil
 	}
 	return child.forRequest(r)
@@ -89,7 +106,7 @@ func (p *Panel) relationResourceErrors() []error {
 // row is read through the Resource that owns it, so the tenant, the Scope and
 // the soft delete rule of that Resource give a 404, and its policy gives a 403.
 // It returns the key of the child, or the response to send.
-func (p *Panel) relatedRawGuard(r *web.Request, res *Resource, rel *RelationTab, child *Resource, parentID int64, op string) (any, *web.Response) {
+func (p *Panel) relatedRawGuard(r *web.Request, res *Resource, rel *RelationTab, child *Resource, parentKey any, op string) (any, *web.Response) {
 	allows := child.Policy.AllowsUpdate
 	if op == "delete" {
 		allows = child.Policy.AllowsDelete
@@ -101,7 +118,7 @@ func (p *Panel) relatedRawGuard(r *web.Request, res *Resource, rel *RelationTab,
 	if !ok {
 		return nil, web.Abort(http.StatusNotFound)
 	}
-	if resp := p.relatedChildRecord(r, child, p.relatedOthers(res, rel, child), rel, key, parentID, op); resp != nil {
+	if resp := p.relatedChildRecord(r, child, p.relatedOthers(res, rel, child), rel, key, parentKey, op); resp != nil {
 		return nil, resp
 	}
 	return key, nil
@@ -168,9 +185,9 @@ func (rt *RelationTab) isHasMany() bool {
 }
 
 // childInParent reports whether the child row belongs to the parent of the tab.
-func (p *Panel) childInParent(r *web.Request, child *Resource, rel *RelationTab, childKey any, parentID int64) (bool, error) {
-	q := fmt.Sprintf(`SELECT EXISTS(SELECT 1 FROM %s WHERE "id" = $1 AND %s = $2)`, quoteIdent(rel.Table), quoteIdent(rel.ForeignKey))
-	q, args := p.Dialect.RewriteSQLWithArgs(q, sqlKey(childKey), parentID)
+func (p *Panel) childInParent(r *web.Request, child *Resource, rel *RelationTab, childKey any, parentKey any) (bool, error) {
+	q := fmt.Sprintf(`SELECT EXISTS(SELECT 1 FROM %s WHERE "id" = $1 AND %s = $2)`, quoteIdent(rel.tableName()), quoteIdent(rel.ForeignKey))
+	q, args := p.Dialect.RewriteSQLWithArgs(q, sqlKey(childKey), sqlKey(parentKey))
 	var ok bool
 	if err := db.From(r).QueryRowContext(r, q, args...).Scan(&ok); err != nil {
 		return false, err
@@ -182,7 +199,7 @@ func (p *Panel) childInParent(r *web.Request, child *Resource, rel *RelationTab,
 // (allowed) and the membership of the parent; then the record policy and the
 // Scope of the other Resources on the table. It returns the response to send
 // when the request must stop. op is "update" or "delete".
-func (p *Panel) relatedChildRecord(r *web.Request, child *Resource, others []*Resource, rel *RelationTab, childKey any, parentID int64, op string) *web.Response {
+func (p *Panel) relatedChildRecord(r *web.Request, child *Resource, others []*Resource, rel *RelationTab, childKey any, parentKey any, op string) *web.Response {
 	check := func(res *Resource, resourceLevel bool) *web.Response {
 		allowsRes, allowsRecord := res.Policy.AllowsUpdate, res.Policy.AllowsUpdateRecord
 		if op == "delete" {
@@ -206,7 +223,7 @@ func (p *Panel) relatedChildRecord(r *web.Request, child *Resource, others []*Re
 	if resp := check(child, false); resp != nil {
 		return resp
 	}
-	in, err := p.childInParent(r, child, rel, childKey, parentID)
+	in, err := p.childInParent(r, child, rel, childKey, parentKey)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -314,9 +331,27 @@ func relatedView(child *Resource, rel *RelationTab) *Resource {
 // updateChild writes values to a child through its Resource: with its Model
 // when it has one, otherwise by SQL that keeps its tenant and soft deletes.
 func (p *Panel) updateChild(r *web.Request, child *Resource, childKey any, values map[string]any, action, summary string) error {
+	return p.updateChildWithMeta(r, child, childKey, values, action, summary, saveMeta{})
+}
+
+func (p *Panel) updateChildWithMeta(r *web.Request, child *Resource, childKey any, values map[string]any, action, summary string, meta saveMeta) error {
 	if child.Model != nil {
 		p.primeActivity(r)
-		fieldErrs, err := child.Model.update(r, childKey, values, p.modelScope(r, child), p.modelAudit(child, childKey, action, summary), nil)
+		var guard versionGuard
+		if meta.checks(child) {
+			tc := p.tenantCondOf(r, child)
+			guard = func(ctx context.Context, version string) error {
+				if version == meta.version {
+					return nil
+				}
+				row, err := p.readRecordRow(ctx, tc, child, childKey, false)
+				if err != nil {
+					return err
+				}
+				return p.newStale(child, version, row, meta.original)
+			}
+		}
+		fieldErrs, err := child.Model.update(r, childKey, values, p.modelScope(r, child), p.modelAudit(child, childKey, action, summary), guard)
 		if err != nil {
 			return err
 		}
@@ -325,6 +360,26 @@ func (p *Panel) updateChild(r *web.Request, child *Resource, childKey any, value
 		}
 		return nil
 	}
+	if meta.checks(child) {
+		tc := p.tenantCondOf(r, child)
+		return db.Transaction(r, func(ctx context.Context) error {
+			row, err := p.readRecordRow(ctx, tc, child, childKey, true)
+			if err != nil {
+				return err
+			}
+			if row == nil {
+				return errChildNotFound
+			}
+			if cur := hashRow(ctx, row, child.hiddenFields); cur != meta.version {
+				return p.newStale(child, cur, row, meta.original)
+			}
+			return p.execRawChildUpdate(ctx, r, child, childKey, values, action, summary)
+		})
+	}
+	return p.execRawChildUpdate(r, r, child, childKey, values, action, summary)
+}
+
+func (p *Panel) execRawChildUpdate(ctx context.Context, r *web.Request, child *Resource, childKey any, values map[string]any, action, summary string) error {
 	sets := make([]string, 0, len(values)+1)
 	args := make([]any, 0, len(values)+3)
 	for col, v := range values {
@@ -341,20 +396,24 @@ func (p *Panel) updateChild(r *web.Request, child *Resource, childKey any, value
 	where, args, _ = p.appendTenantWhere(r, child, "", where, args, len(args)+1)
 	q := fmt.Sprintf(`UPDATE %s SET %s WHERE %s`, quoteIdent(child.Table), strings.Join(sets, ", "), strings.Join(where, " AND "))
 	q, args = p.Dialect.RewriteSQLWithArgs(q, args...)
-	res, err := db.From(r).ExecContext(r, q, args...)
+	res, err := db.From(ctx).ExecContext(ctx, q, args...)
 	if err != nil {
 		return err
 	}
 	if n, err := res.RowsAffected(); err == nil && n == 0 {
 		return errChildNotFound
 	}
-	p.recordActivityKey(r, child.Slug, childKey, action, summary, nil)
+	p.recordActivityKey(ctx, child.Slug, childKey, action, summary, nil)
 	return nil
 }
 
 var errChildNotFound = fmt.Errorf("asaka: related record not found")
 
 func relatedFailure(t translator, err error) *web.Response {
+	var se *staleError
+	if errors.As(err, &se) {
+		return staleResponse(t, se)
+	}
 	if err == errChildNotFound {
 		return web.Abort(http.StatusNotFound)
 	}
@@ -362,7 +421,7 @@ func relatedFailure(t translator, err error) *web.Response {
 }
 
 // relatedUpdateThrough is handleRelatedUpdate for a table that a Resource owns.
-func (p *Panel) relatedUpdateThrough(r *web.Request, res *Resource, rel *RelationTab, child *Resource, parentID int64) *web.Response {
+func (p *Panel) relatedUpdateThrough(r *web.Request, res *Resource, rel *RelationTab, child *Resource, parentKey any) *web.Response {
 	if !child.Policy.AllowsUpdate(r) {
 		return web.Abort(http.StatusForbidden)
 	}
@@ -370,36 +429,44 @@ func (p *Panel) relatedUpdateThrough(r *web.Request, res *Resource, rel *Relatio
 	if !ok {
 		return web.Abort(http.StatusNotFound)
 	}
-	if resp := p.relatedChildRecord(r, child, p.relatedOthers(res, rel, child), rel, key, parentID, "update"); resp != nil {
+	if resp := p.relatedChildRecord(r, child, p.relatedOthers(res, rel, child), rel, key, parentKey, "update"); resp != nil {
 		return resp
 	}
 	payload, err := readJSONBody(r)
 	if err != nil {
 		return web.Fail(err)
 	}
+	meta := takeSaveMeta(payload)
+	if resp := p.precheckVersion(r, child, key, meta); resp != nil {
+		return resp
+	}
 	if child.Hooks.BeforeUpdate != nil {
 		if payload, err = child.Hooks.BeforeUpdate(r, hookID(key), payload); err != nil {
 			return web.Fail(err)
 		}
 	}
-	_, cleaned, resp := p.relatedPrepare(r, rel, child, payload, key, p.relatedRow(r, rel.Table, key))
+	_, cleaned, resp := p.relatedPrepare(r, rel, child, payload, key, p.relatedRow(r, rel.tableName(), key))
 	if resp != nil {
 		return resp
 	}
 	summary := fmt.Sprintf("Updated %s #%v", child.SingularLabel, key)
-	if err := p.updateChild(r, child, key, cleaned, "updated", summary); err != nil {
+	if err := p.updateChildWithMeta(r, child, key, cleaned, "updated", summary, meta); err != nil {
 		return relatedFailure(p.tr(r), err)
 	}
 	if child.Hooks.AfterUpdate != nil {
 		_ = child.Hooks.AfterUpdate(r, hookID(key), payload)
 	}
-	p.recordActivity(r, res.Slug, &parentID, "related_updated", fmt.Sprintf("Updated %s #%v on %s #%d", rel.Label, key, res.SingularLabel, parentID))
-	return web.JSON(map[string]any{"ok": true})
+	p.recordActivityKey(r, res.Slug, parentKey, "related_updated", fmt.Sprintf("Updated %s #%v on %s #%v", rel.Label, key, res.SingularLabel, parentKey), nil)
+	out := map[string]any{"ok": true}
+	if v, err := p.recordVersion(r, child, key); err == nil && v != "" {
+		out["version"] = v
+	}
+	return web.JSON(out)
 }
 
 // relatedDestroyThrough is handleRelatedDestroy for a table that a Resource
 // owns: a soft delete when the Resource has SoftDeletes.
-func (p *Panel) relatedDestroyThrough(r *web.Request, res *Resource, rel *RelationTab, child *Resource, parentID int64) *web.Response {
+func (p *Panel) relatedDestroyThrough(r *web.Request, res *Resource, rel *RelationTab, child *Resource, parentKey any) *web.Response {
 	if !child.Policy.AllowsDelete(r) {
 		return web.Abort(http.StatusForbidden)
 	}
@@ -407,7 +474,7 @@ func (p *Panel) relatedDestroyThrough(r *web.Request, res *Resource, rel *Relati
 	if !ok {
 		return web.Abort(http.StatusNotFound)
 	}
-	if resp := p.relatedChildRecord(r, child, p.relatedOthers(res, rel, child), rel, key, parentID, "delete"); resp != nil {
+	if resp := p.relatedChildRecord(r, child, p.relatedOthers(res, rel, child), rel, key, parentKey, "delete"); resp != nil {
 		return resp
 	}
 	if child.Hooks.BeforeDelete != nil {
@@ -418,7 +485,9 @@ func (p *Panel) relatedDestroyThrough(r *web.Request, res *Resource, rel *Relati
 	summary := fmt.Sprintf("Deleted %s #%v", child.SingularLabel, key)
 	if child.Model != nil {
 		p.primeActivity(r)
-		if err := child.Model.delete(r, key, p.modelScope(r, child), child.SoftDeletes, p.modelAudit(child, key, "deleted", summary)); err != nil {
+		if err := p.deleteRoleUsers(r, child, []any{key}, !child.SoftDeletes, func(ctx context.Context) error {
+			return child.Model.delete(ctx, key, p.modelScope(r, child), child.SoftDeletes, p.modelAudit(child, key, "deleted", summary))
+		}); err != nil {
 			return modelFailure(p.tr(r), err, true)
 		}
 	} else if err := p.deleteRawChild(r, child, key); err != nil {
@@ -427,7 +496,7 @@ func (p *Panel) relatedDestroyThrough(r *web.Request, res *Resource, rel *Relati
 	if child.Hooks.AfterDelete != nil {
 		_ = child.Hooks.AfterDelete(r, hookID(key))
 	}
-	p.recordActivity(r, res.Slug, &parentID, "related_deleted", fmt.Sprintf("Deleted %s #%v from %s #%d", rel.Label, key, res.SingularLabel, parentID))
+	p.recordActivityKey(r, res.Slug, parentKey, "related_deleted", fmt.Sprintf("Deleted %s #%v from %s #%v", rel.Label, key, res.SingularLabel, parentKey), nil)
 	return web.JSON(map[string]any{"ok": true})
 }
 
@@ -446,11 +515,16 @@ func (p *Panel) deleteRawChild(r *web.Request, child *Resource, key any) error {
 		q = fmt.Sprintf(`DELETE FROM %s WHERE %s`, quoteIdent(child.Table), strings.Join(where, " AND "))
 	}
 	q, args = p.Dialect.RewriteSQLWithArgs(q, args...)
-	res, err := db.From(r).ExecContext(r, q, args...)
+	var result sql.Result
+	err := p.deleteRoleUsers(r, child, []any{key}, !child.SoftDeletes, func(ctx context.Context) error {
+		var err error
+		result, err = db.From(ctx).ExecContext(ctx, q, args...)
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	if n, err := res.RowsAffected(); err == nil && n == 0 {
+	if n, err := result.RowsAffected(); err == nil && n == 0 {
 		return errChildNotFound
 	}
 	p.recordActivityKey(r, child.Slug, key, "deleted", fmt.Sprintf("Deleted %s #%v", child.SingularLabel, key), nil)
@@ -459,7 +533,7 @@ func (p *Panel) deleteRawChild(r *web.Request, child *Resource, key any) error {
 
 // handleRelatedDissociate sets the foreign key of a has_many child to NULL.
 // It is its own permission (CanDissociate) and is not a delete.
-func (p *Panel) handleRelatedDissociate(r *web.Request, res *Resource, rel *RelationTab, parentID int64) *web.Response {
+func (p *Panel) handleRelatedDissociate(r *web.Request, res *Resource, rel *RelationTab, parentKey any) *web.Response {
 	if !rel.CanDissociate {
 		return web.Abort(http.StatusForbidden)
 	}
@@ -473,7 +547,7 @@ func (p *Panel) handleRelatedDissociate(r *web.Request, res *Resource, rel *Rela
 		if gapChild != nil {
 			// A tab with a gap clears the key by SQL, after its Resource has read the row.
 			var resp *web.Response
-			if key, resp = p.relatedRawGuard(r, res, rel, gapChild, parentID, "update"); resp != nil {
+			if key, resp = p.relatedRawGuard(r, res, rel, gapChild, parentKey, "update"); resp != nil {
 				return resp
 			}
 			tenantRes = gapChild
@@ -485,20 +559,20 @@ func (p *Panel) handleRelatedDissociate(r *web.Request, res *Resource, rel *Rela
 			}
 		} else {
 			var ok bool
-			if key, ok = (&Resource{}).routeKey(childID); !ok {
+			if key, ok = p.parseRelatedChildKey(r, res, rel, childID); !ok {
 				return web.Abort(http.StatusNotFound)
 			}
 		}
-		if err := p.dissociateRaw(r, tenantRes, rel, key, parentID); err != nil {
+		if err := p.dissociateRaw(r, tenantRes, rel, key, parentKey); err != nil {
 			return relatedFailure(p.tr(r), err)
 		}
 		if gapChild != nil {
-			p.recordActivityKey(r, gapChild.Slug, key, "dissociated", fmt.Sprintf("Removed %s #%v from %s #%d", gapChild.SingularLabel, key, res.SingularLabel, parentID), nil)
+			p.recordActivityKey(r, gapChild.Slug, key, "dissociated", fmt.Sprintf("Removed %s #%v from %s #%v", gapChild.SingularLabel, key, res.SingularLabel, parentKey), nil)
 			if gapChild.Hooks.AfterUpdate != nil {
 				_ = gapChild.Hooks.AfterUpdate(r, hookID(key), payload)
 			}
 		}
-		p.recordActivity(r, res.Slug, &parentID, "related_dissociated", fmt.Sprintf("Removed %s #%v from %s #%d", rel.Label, key, res.SingularLabel, parentID))
+		p.recordActivityKey(r, res.Slug, parentKey, "related_dissociated", fmt.Sprintf("Removed %s #%v from %s #%v", rel.Label, key, res.SingularLabel, parentKey), nil)
 		return web.JSON(map[string]any{"ok": true})
 	}
 	if !child.Policy.AllowsUpdate(r) {
@@ -508,7 +582,7 @@ func (p *Panel) handleRelatedDissociate(r *web.Request, res *Resource, rel *Rela
 	if !ok {
 		return web.Abort(http.StatusNotFound)
 	}
-	if resp := p.relatedChildRecord(r, child, p.relatedOthers(res, rel, child), rel, key, parentID, "update"); resp != nil {
+	if resp := p.relatedChildRecord(r, child, p.relatedOthers(res, rel, child), rel, key, parentKey, "update"); resp != nil {
 		return resp
 	}
 	payload := map[string]any{rel.ForeignKey: nil}
@@ -518,22 +592,22 @@ func (p *Panel) handleRelatedDissociate(r *web.Request, res *Resource, rel *Rela
 			return web.Fail(err)
 		}
 	}
-	summary := fmt.Sprintf("Removed %s #%v from %s #%d", child.SingularLabel, key, res.SingularLabel, parentID)
+	summary := fmt.Sprintf("Removed %s #%v from %s #%v", child.SingularLabel, key, res.SingularLabel, parentKey)
 	if err := p.updateChild(r, child, key, map[string]any{rel.ForeignKey: nil}, "dissociated", summary); err != nil {
 		return relatedFailure(p.tr(r), err)
 	}
 	if child.Hooks.AfterUpdate != nil {
 		_ = child.Hooks.AfterUpdate(r, hookID(key), payload)
 	}
-	p.recordActivity(r, res.Slug, &parentID, "related_dissociated", fmt.Sprintf("Removed %s #%v from %s #%d", rel.Label, key, res.SingularLabel, parentID))
+	p.recordActivityKey(r, res.Slug, parentKey, "related_dissociated", fmt.Sprintf("Removed %s #%v from %s #%v", rel.Label, key, res.SingularLabel, parentKey), nil)
 	return web.JSON(map[string]any{"ok": true})
 }
 
-func (p *Panel) dissociateRaw(r *web.Request, res *Resource, rel *RelationTab, key any, parentID int64) error {
+func (p *Panel) dissociateRaw(r *web.Request, res *Resource, rel *RelationTab, key any, parentKey any) error {
 	where := []string{`"id" = $1`, fmt.Sprintf(`%s = $2`, quoteIdent(rel.ForeignKey))}
-	args := []any{sqlKey(key), parentID}
+	args := []any{sqlKey(key), sqlKey(parentKey)}
 	where, args, _ = p.appendTenantWhere(r, res, "", where, args, 3)
-	q := fmt.Sprintf(`UPDATE %s SET %s = NULL WHERE %s`, quoteIdent(rel.Table), quoteIdent(rel.ForeignKey), strings.Join(where, " AND "))
+	q := fmt.Sprintf(`UPDATE %s SET %s = NULL WHERE %s`, quoteIdent(rel.tableName()), quoteIdent(rel.ForeignKey), strings.Join(where, " AND "))
 	q, args = p.Dialect.RewriteSQLWithArgs(q, args...)
 	result, err := db.From(r).ExecContext(r, q, args...)
 	if err != nil {
@@ -548,14 +622,15 @@ func (p *Panel) dissociateRaw(r *web.Request, res *Resource, rel *RelationTab, k
 // relatedTargetExists reports whether id is a row that the user may attach: it
 // is inside the tenant and the Scope of the Resource that owns the table. A
 // table that no Resource owns is taken as it is.
-func (p *Panel) relatedTargetExists(r *web.Request, res *Resource, rel *RelationTab, id int64) (bool, error) {
-	all := p.resourcesForTable(rel.Table, "")
+func (p *Panel) relatedTargetExists(r *web.Request, res *Resource, rel *RelationTab, id any) (bool, error) {
+	table := rel.tableName()
+	all := p.resourcesForTable(table, "")
 	if len(all) == 0 {
 		return true, nil
 	}
 	where := []string{`"id" = $1`}
-	where, args, _ := p.appendTargetWhere(r, all, "", where, []any{id}, 2)
-	q := fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE %s`, quoteIdent(rel.Table), strings.Join(where, " AND "))
+	where, args, _ := p.appendTargetWhere(r, all, "", where, []any{sqlKey(id)}, 2)
+	q := fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE %s`, quoteIdent(table), strings.Join(where, " AND "))
 	q, args = p.Dialect.RewriteSQLWithArgs(q, args...)
 	var n int64
 	if err := db.From(r).QueryRowContext(r, q, args...).Scan(&n); err != nil {
@@ -567,7 +642,7 @@ func (p *Panel) relatedTargetExists(r *web.Request, res *Resource, rel *Relation
 // relatedCreateThrough is handleRelatedCreate for a table that a Resource
 // owns: its CanCreate, hooks, Model and tenant apply, and the foreign key is
 // the parent.
-func (p *Panel) relatedCreateThrough(r *web.Request, res *Resource, rel *RelationTab, child *Resource, parentID int64) *web.Response {
+func (p *Panel) relatedCreateThrough(r *web.Request, res *Resource, rel *RelationTab, child *Resource, parentKey any) *web.Response {
 	if !child.Policy.AllowsCreate(r) {
 		return web.Abort(http.StatusForbidden)
 	}
@@ -592,12 +667,12 @@ func (p *Panel) relatedCreateThrough(r *web.Request, res *Resource, rel *Relatio
 	if resp != nil {
 		return resp
 	}
-	values[rel.ForeignKey] = parentID
+	values[rel.ForeignKey] = sqlKey(parentKey)
 	if tCol, tVal, ok := p.tenantScope(r, child); ok {
 		values[tCol] = tVal
 	}
 
-	var childID int64
+	var createdKey any
 	if child.Model != nil {
 		p.primeActivity(r)
 		key, fieldErrs, err := child.Model.create(r, values, func(ctx context.Context, key any) error {
@@ -610,7 +685,7 @@ func (p *Panel) relatedCreateThrough(r *web.Request, res *Resource, rel *Relatio
 		if len(fieldErrs) > 0 {
 			return fieldErrorsResponse(fieldErrs, true)
 		}
-		childID = hookID(key)
+		createdKey = key
 	} else {
 		names := make([]string, 0, len(values)+2)
 		args := make([]any, 0, len(values)+2)
@@ -625,15 +700,40 @@ func (p *Panel) relatedCreateThrough(r *web.Request, res *Resource, rel *Relatio
 		args = append(args, now, now)
 		holders = append(holders, fmt.Sprintf("$%d", len(args)-1), fmt.Sprintf("$%d", len(args)))
 		q := fmt.Sprintf(`INSERT INTO %s (%s) VALUES (%s)`, quoteIdent(child.Table), strings.Join(names, ", "), strings.Join(holders, ", "))
+		var childID int64
 		if childID, err = insertReturningID(r, db.From(r), p.Dialect, q, args...); err != nil {
 			return web.Fail(err)
 		}
+		createdKey = childID
 	}
 	if child.Hooks.AfterCreate != nil {
-		_ = child.Hooks.AfterCreate(r, childID, payload)
+		_ = child.Hooks.AfterCreate(r, hookID(createdKey), payload)
 	}
-	p.recordActivity(r, res.Slug, &parentID, "related_created", fmt.Sprintf("Added %s #%d to %s #%d", rel.Label, childID, res.SingularLabel, parentID))
-	return web.JSON(map[string]any{"ok": true, "id": childID}).WithStatus(http.StatusCreated)
+	p.recordActivityKey(r, res.Slug, parentKey, "related_created", fmt.Sprintf("Added %s #%v to %s #%v", rel.Label, createdKey, res.SingularLabel, parentKey), nil)
+	out := map[string]any{"ok": true, "id": sqlKey(createdKey)}
+	if v, err := p.recordVersion(r, child, createdKey); err == nil && v != "" {
+		out["version"] = v
+	}
+	return web.JSON(out).WithStatus(http.StatusCreated)
+}
+
+// parseRelatedChildKey parses a child record key from a route param or JSON value
+// according to the child Resource/Model key type, falling back to int64 or non-empty string.
+func (p *Panel) parseRelatedChildKey(r *web.Request, res *Resource, rel *RelationTab, raw string) (any, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, false
+	}
+	if child := p.relatedChildOf(r, res, rel); child != nil {
+		return child.routeKey(raw)
+	}
+	if rel.Model != nil {
+		return rel.Model.parseKey(raw)
+	}
+	if n, err := strconv.ParseInt(raw, 10, 64); err == nil {
+		return n, true
+	}
+	return raw, true
 }
 
 // resourceOr is child, or res when the tab has no Resource of its table.

@@ -7,14 +7,20 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func (m *mcpRequest) addActionRunTools(s *mcp.Server) {
+func (m *mcpRequest) addActionRunTools() {
 	if !m.p.hasQueuedAPIActions() {
 		return
 	}
+	outputSchema := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"run": map[string]any{"type": "object"},
+		},
+	}
 	for _, cancel := range []bool{false, true} {
-		name, description := "action_runs_get", "Read the status of your queued action run."
+		name, title, description := "action_runs_get", "Get Action Run", "Read the status of your queued action run."
 		if cancel {
-			name, description = "action_runs_cancel", "Request cancellation of your queued action run."
+			name, title, description = "action_runs_cancel", "Cancel Action Run", "Request cancellation of your queued action run."
 		}
 		schema := objectSchema(map[string]any{"id": map[string]any{"type": "string", "pattern": "^[a-f0-9]{32}$"}}, "id")
 		resolved, err := resolveMCPSchema(schema)
@@ -41,6 +47,21 @@ func (m *mcpRequest) addActionRunTools(s *mcp.Server) {
 		}
 		m.tools[name] = assistantBinding{tool: AssistantTool{Name: name, Description: description, InputSchema: schema}, operation: name, call: handler}
 		destructive := false
-		s.AddTool(&mcp.Tool{Name: name, Description: description, InputSchema: schema, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: !cancel, DestructiveHint: &destructive}}, handler)
+		openWorld := false
+		annotations := &mcp.ToolAnnotations{
+			Title:           title,
+			ReadOnlyHint:    !cancel,
+			DestructiveHint: &destructive,
+			IdempotentHint:  cancel,
+			OpenWorldHint:   &openWorld,
+		}
+		m.addCatalogTool(&mcp.Tool{
+			Name:         name,
+			Title:        title,
+			Description:  description,
+			InputSchema:  schema,
+			OutputSchema: outputSchema,
+			Annotations:  annotations,
+		}, handler, nil, "action_runs", "queue")
 	}
 }

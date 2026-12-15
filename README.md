@@ -23,6 +23,14 @@ Built for Go from day one — not ported from PHP abstractions. Declare a resour
 - **Built for AI-assisted development**: Flat Go struct schemas, fast Go rebuilds, an embedded version-matched Agent Skill (`asaka install` / `asaka skill` / `laravel asaka:skill`), `--from-model` Go AST resource generation, startup operator/model validation, 3-DB `asaka:doctor --json`, and one-line `asakatest.VerifyApp` contract checks let coding agents build and self-verify complete panels in one pass.
 - **Drop-in React ecosystem**: Declare 90% of your admin in Go, and plug any React component (shadcn/ui, TanStack, Recharts, WarpUI) into fields, widgets, or custom pages in 10 lines via `registerAsakaField` / `registerAsakaWidget`.
 
+## Business Operations, Client-Work Primitives & Plugins
+
+- **Atomic `HasManySync` (`Resource.HasManySyncs`)**: Sync normalized child tables inside the parent create/update transaction with optional child `Model` hooks, `OrderColumn`, `BeforeSync` server-side recalculation, `_version` optimistic locking, partial-update preservation, IDOR rejection (`422`), and View/Edit/API hydration.
+- **Document Numbering & Period Closing Lock**: Declare `Resource.Numbering` (`asaka_sequences`, yearly/monthly/daily resets, `ReadOnly` guard) and `Resource.PeriodLock` (blocks CUD on closed dates with `422` `period_locked`, sets `record_meta.period_locked`, and audits `CanBypass` overrides).
+- **Typed Settings & External Notifications**: Store tenant-scoped settings via `LoadSettings[T]` / `SaveSettings[T]` / `RegisterSettings[T]` (`asaka_settings`), and dispatch `ApprovalFlow` and `BusinessDoctor` alerts to Slack (`SlackWebhook`), Chatwork (`ChatworkNotifier`), and LINE (`LineMessagingNotifier`) via `Panel.WithExternalNotifiers`.
+- **Governance, Partner Links & Staging Safety**: Export Resource × Role matrices (`GET {prefix}/permissions-matrix?format=markdown|csv`), audit admin impersonation (`Panel.WithImpersonation`), share allowlisted single records via HMAC-signed magic links (`Resource.MagicLink`), anonymize PII in staging dumps (`Field.MakeSensitive()` + `GET {prefix}/backup.sql.gz?mask=1`), generate operations manuals (`laravel asaka:manual` / `GET {prefix}/manual.md`), and scaffold prototypes from client CSVs (`asaka from-csv <table> <file.csv>`).
+- **Panel Plugin API (`Panel.Plugin`)**: Register reusable `asaka.Plugin` / `asaka.RoutePlugin` extensions in one call with duplicate-ID protection and automatic route mounting.
+
 ## Product Tour & `Panel.WithProductTour`
 
 Call `panel.WithProductTour(asaka.TourConfig{Enabled: true})` to enable a zero-dependency spotlight **Product Tour** that automatically generates permission-aware steps from your panel layout and visible resources (`welcome`, `sidebar`, `tenant-switcher`, `global-search`, `notifications`, `theme`, `resource:create`, `resource:search`). Tune it with `Version`, `DisableAutoStart`, `DisableAutoSteps`, `HideReplayButton`, `Include`/`Exclude`, custom `Steps` (matching IDs override auto steps; `Route` jumps across Inertia pages), and typography options (`TitleFontSizePx`, `BodyFontSizePx`, `MaxWidthPx`). Users can replay anytime from the header compass button or force-start any page with `?tour=1`.
@@ -353,7 +361,8 @@ It is stored like `asaka.Notify(...).SendToDatabase(ctx, recipient)`: a row in `
 | Force delete | `model.Delete` | `Deleting` | `model.Deleted` |
 | CSV import (sync and async) | `model.Create` per row | `Creating` | none by default; set `ImportDispatchesEvents: true` to dispatch `Created` |
 | Drag-and-drop reordering | plain SQL | none | none |
-| Relation manager create, edit, attach | plain SQL | none | none |
+| Relation manager create, edit, delete | `model.Create` / `Update` / `Delete` when child has a Resource or `RelationTab.Model` (with optional `_version` optimistic lock) | `Creating` / `Updating` / `Deleting` | `model.Created` / `Updated` / `Deleted` |
+| `HasManySync` child rows | `model.Create` / `Update` / `Delete` (or SQL) in the parent's transaction | `Creating` / `Updating` / `Deleting` | `model.Created` / `Updated` / `Deleted` |
 | Row and bulk actions | your own function | whatever it calls | whatever it calls |
 
 - Only the columns declared in the resource's `Fields` are written, plus the tenant column. Form values are converted to the struct's field types (`date.Date`, `numeric.Decimal`, `uuid.UUID`, `db.JSON[T]`, pointers for nullable columns); a value that does not convert is a validation error on that field.
@@ -361,7 +370,7 @@ It is stored like `asaka.Notify(...).SendToDatabase(ctx, recipient)`: a row in `
 - A hook that returns an error stops the write. The panel shows the error above the form (HTTP 422), unless the error has a `StatusCode() int` method, which then decides the status.
 - The tenant scope and the record lookup are one query (`model.Query[T]().WhereEq(tenantColumn, tenant).Find(ctx, id)`), so another tenant's id is a 404 on the model path too. Per-record policies run as before.
 - With `EnableActivityLog`, edits, deletes and restores write the activity log in the same transaction as the change. If your `activity_logs` table has a `changes` column (text or JSON), each entry also stores the changed columns with their old and new values (`updated_at` is left out).
-- Primary keys: integer keys work everywhere. UUID (`uuid.UUID`) and string keys (`db:",uuid"`, `db:",ulid"`) work for the list, view, create, edit, delete, bulk delete, soft delete, restore and cursor pagination. On those resources `Register` panics if you also use the `int64`-based `Hooks` (`AfterCreate`, `BeforeUpdate`, `AfterUpdate`, `BeforeDelete`, `AfterDelete`), `RowActions`, `BulkActions`, `Relations` or `ReorderColumn`; use the model's hooks and events instead.
+- Primary keys: integer keys work everywhere. UUID (`uuid.UUID`) and string keys (`db:",uuid"`, `db:",ulid"`) work across CRUD, bulk delete, soft delete, restore, cursor pagination, `ReorderColumn`, `Relations`, `HasManySyncs`, and row/bulk actions using `WithEach`, `WithRunKeys`, or `WithRunFormKeys`. On non-integer models `Register` only panics for `int64`-typed `Hooks` (`AfterCreate`, `BeforeUpdate`, `AfterUpdate`, `BeforeDelete`, `AfterDelete`) or actions using `WithRun` / `WithRunForm`.
 - The key column must be named `id` (the framework's default for the `ID` field).
 - `asaka:doctor` lists the resources without a `Model` as information, not as errors.
 
@@ -386,6 +395,62 @@ p.Mount(route)
 ```
 
 `Mount` panics unless the panel has `WithAccounts(...)`, `WithAuthGuard(...)` or an enabled `WithAuth(...)`. For demos and local development only, `WithoutAuth()` mounts the panel publicly (every route, including CRUD, import, bulk delete, uploads and backup, is open to anyone).
+
+### RBAC setup: assigning roles to users
+
+1. Enable RBAC and the built-in Access Control › Roles resource on an authenticated panel:
+
+```go
+panel := asaka.New("Admin", "/admin").
+    WithAuthGuard(requireAuth).
+    WithRBAC(asaka.RBACConfig{RegisterRolesResource: true})
+```
+
+`RegisterRolesResource` defaults to `false`; set it to `true` to register the Roles screen.
+
+2. Seed the first super admin before opening the panel. Use the application's existing user ID as a string:
+
+```go
+roleID, err := asaka.EnsureRole(ctx, "super_admin", "Owner", nil)
+if err != nil {
+    return err
+}
+return asaka.AssignRole(ctx, fmt.Sprint(user.ID), roleID)
+```
+
+Without an initial role assignment, all users receive 403 responses for resource access.
+
+3. Add the built-in Roles relation tab to the application's User resource:
+
+```go
+panel.Register(&asaka.Resource{
+    Slug: "users", Table: "users", Label: "Users", SingularLabel: "User",
+    Columns: []asaka.Column{
+        asaka.TextColumn("name", "Name"),
+        asaka.TextColumn("email", "Email"),
+    },
+    HasViewPage: true,
+    Relations: []asaka.RelationTab{asaka.UserRolesTab()},
+})
+```
+
+The Roles tab on user detail and edit screens lists, attaches, and detaches roles. Assignment user IDs are stored as strings, including when the users table uses integer IDs.
+
+4. The parent resource's permissions, record policies, and tenant scope still apply. Listing assignments requires parent view access. Attaching and detaching also require parent update access and either the configured super admin role or an explicit `"roles": {"update": true}` grant (`"roles": {"*": true}` also grants update). Resource `"*"` grants do not authorize role management. Attachable options require parent view access and the same role management permission. Only super admins may attach or detach the configured super admin role; other role managers never see it in attachable options. The final super admin assignment cannot be removed (422). When `RegisterRolesResource` is enabled, the configured super admin role cannot be deleted and its role key cannot be changed (422); its label and permissions remain editable. `SuperAdminRole` defaults to `"super_admin"`.
+
+A resource using `UserRolesTab()` requires `WithRBAC`; both `Mount` and `asaka.Package` reject a panel missing it at startup.
+
+Treat a role with `"roles": {"update": true}` as an administrator: it can assign any role except super_admin to anyone and change role permissions.
+
+## Editing permissions with the matrix
+
+The built-in Roles form uses `PermissionMatrixInput(name, label string)` (default `{}`) to render a checkbox table of every resource on the current panel, grouped by navigation group. The table has five columns: **View** (`view`), **Create** (`create`), **Update** (`update`), **Delete** (`delete`), and **All (\*)** (`*`).
+
+- **Wildcard row and inheritance:** The first row, **All resources (\*)**, excludes the `roles` resource. Cells inherited from a wildcard are checked and disabled.
+- **Table / JSON toggle:** Switches between the checkbox table and raw JSON editing using the same JSON object string.
+- **Saving and cross-panel slugs:** Only `true` grants are saved. Unknown resource slugs from other panels are retained unless edited.
+- **System pages:** When `WithSystemPages` is on, Workflows, Failed jobs and Feature flags get their own rows under System, with their extra abilities (`cancel`, `retry`, `forget`, `payload`, `update`) as checkboxes. The All resources row does not cover them, matching the server.
+- **Validation and storage:** The server accepts only `view`, `create`, `update`, `delete`, and `*` as ability keys (plus the system page abilities on `system.*` slugs) and rejects unknown ability keys. Unknown resource slugs are allowed so roles can be shared across panels. Empty input is normalized to `{}`. Database storage in `permissions_json` is unchanged.
 
 ## Using your app's policies
 
@@ -965,8 +1030,13 @@ Enabling MCP mounts the endpoint at `/api/admin/mcp` (under the panel's API pref
 Only resources and actions opted in with `API: true` are registered as MCP tools. Tool names follow `<resource>_list`, `<resource>_get`, and `<resource>_<action>` — for example `orders_list`, `orders_get`, and `orders_approve`.
 
 - **`list` tools** support search, filters, sorting, and `page`/`cursor` pagination (maximum page size `100`).
-- **Input schemas** are generated from resource `describe` metadata and `Form` / `ActionInput` definitions.
-- **Tool annotations** advertise `readOnlyHint` and `destructiveHint` so clients can distinguish reads from destructive mutations.
+- **Input and output schemas** are generated from resource `describe` metadata and `Form` / `ActionInput` definitions.
+- **Tool annotations** advertise `title`, `readOnlyHint`, `destructiveHint`, `idempotentHint` (via `Action.WithIdempotent()`), and `openWorldHint: false`.
+- **Searchable Tool Catalogs**: set `MCPConfig.CatalogMode: true` or `CatalogMinTools: N` (with optional `MaxCatalogCalls`) to collapse large tool sets into `search_tools` and `execute_tools` while keeping full permissions, tenant isolation, optimistic locking, and confirmations.
+- **Resources & Templates**: every MCP panel automatically exposes `asaka://panel/schema`, `asaka://schema/{slug}`, and `asaka://resources/{slug}/{id}` scoped to the authenticated user and tenant.
+- **Prompts**: declare reusable business-rule or workflow prompts on `MCPConfig.Prompts` or `Resource.MCPPrompts` (static `{{arg}}` templates or dynamic `Build` callbacks).
+- **Server Composition**: call `panel.RegisterMCP(r, server)` to attach Asaka's request-scoped tools, resources, templates, and prompts onto an existing `*mcp.Server` alongside your application's custom tools.
+- **Testing**: use `asakatest.NewMCPPanel(t, panel)` (or `asakatest.NewMCP(t, handler, endpoint)`) for fluent `.WithToken(...).CallTool(...).AssertOK().AssertStructuredPath(...)` assertions.
 
 ### Connecting a Client
 
