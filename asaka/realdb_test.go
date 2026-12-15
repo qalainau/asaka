@@ -193,6 +193,9 @@ func realDBSetup(t *testing.T, configure ...func(*asaka.Panel)) *realDBEnv {
 
 	p := asaka.New("CI Admin", "/admin").WithDialect(dialect)
 	p.Guard = func(*web.Request) *web.Response { return nil }
+	// A guarded panel hides broadcast rows unless it opts in; the notification
+	// subtests send one with SendToDatabase(ctx, "").
+	p.WithBroadcastNotifications()
 	p.Register(&asaka.Resource{
 		Slug:          "widgets",
 		Table:         "asaka_ci_widgets",
@@ -410,7 +413,7 @@ func TestRealDB(t *testing.T) {
 		}
 	})
 
-	t.Run("notifications read-all and delete", func(t *testing.T) {
+	t.Run("notifications read-all and broadcast delete refused", func(t *testing.T) {
 		if rec := e.do(http.MethodPost, "/admin/notifications/read-all", nil); rec.Code != http.StatusOK {
 			t.Fatalf("read-all: status %d: %s", rec.Code, rec.Body.String())
 		}
@@ -432,8 +435,9 @@ func TestRealDB(t *testing.T) {
 		if err := e.conn.QueryRowContext(e.ctx, `SELECT COUNT(*) FROM asaka_notifications`).Scan(&left); err != nil {
 			t.Fatal(err)
 		}
-		if left != 0 {
-			t.Fatalf("expected 0 notifications after delete, got %d", left)
+		// A signed-in panel never deletes a broadcast row: it is everyone's.
+		if left != 1 {
+			t.Fatalf("expected the broadcast notification to survive delete, got %d rows", left)
 		}
 	})
 }
