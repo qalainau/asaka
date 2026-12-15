@@ -14,6 +14,15 @@ Built for Go from day one — not ported from PHP abstractions. Declare a resour
 
 ![Asaka Orders Table](docs/screenshot.png)
 
+## Documentation Guides
+
+| Guide | What it covers |
+| --- | --- |
+| **[Online Docs (`asakago.com/docs`)](https://asakago.com/docs)** | Full searchable documentation organized by topic (Getting Started, Resources, Auth/RBAC, API, MCP, Workflows, Collaboration). |
+| **[Business Operations, Governance & Plugins (v0.56+)](docs/business-operations-and-plugins.md)** | `HasManySync`, UUID/ULID keys, `DocumentNumbering`, `PeriodLock`, typed `Settings`, Slack/Chatwork/LINE alerts, Permission Matrix export, Impersonation, Magic Links, `?mask=1` staging backups, `asaka:manual`, `asaka from-csv`, and `Panel.Plugin`. |
+| **[Enterprise Operations & Governance (v0.55+)](docs/enterprise-operations.md)** | Multi-stage `ApprovalFlow` with delegation, transactional `dry_run=true`, Natural Language Saved Views, Channel-Aware Audit Trace, and declarative `BusinessDoctor`. |
+| **[Reactive Forms, Typed Binding & Contracts (v0.53–0.54+)](docs/reactive-forms-and-contracts.md)** | Shared `Expression` AST, typed `FillUsing`/`SubmitUsing`, `lock-resolution`, `saved_without_reload`, stable-key Repeaters, `HiddenSchemaComponent`, and JSON Schema conformance. |
+
 ## Why Asaka?
 
 - **Your model's hooks and events run when someone edits in the panel**: Bind a resource to a Laravel for Go model (`Model: asaka.Model[models.Order]()`) and every create, edit, inline edit, delete, bulk delete, soft delete and restore goes through `model.Create` / `model.Update` / `model.Delete`. Your `Creating` / `Updating` / `Deleting` hooks run and your `model.Created` / `Updated` / `Deleted` listeners fire, just as they do for writes in your own handlers. Integer, UUID and ULID primary keys work. See [Models, hooks and events](#models-hooks-and-events) for the writes that do not dispatch events.
@@ -23,7 +32,9 @@ Built for Go from day one — not ported from PHP abstractions. Declare a resour
 - **Built for AI-assisted development**: Flat Go struct schemas, fast Go rebuilds, an embedded version-matched Agent Skill (`asaka install` / `asaka skill` / `laravel asaka:skill`), `--from-model` Go AST resource generation, startup operator/model validation, 3-DB `asaka:doctor --json`, and one-line `asakatest.VerifyApp` contract checks let coding agents build and self-verify complete panels in one pass.
 - **Drop-in React ecosystem**: Declare 90% of your admin in Go, and plug any React component (shadcn/ui, TanStack, Recharts, WarpUI) into fields, widgets, or custom pages in 10 lines via `registerAsakaField` / `registerAsakaWidget`.
 
-## Business Operations, Client-Work Primitives & Plugins
+## Business Operations, Client-Work Primitives & Plugins (v0.56.0+)
+
+See the full guide with copy-paste Go examples: **[docs/business-operations-and-plugins.md](docs/business-operations-and-plugins.md)**.
 
 - **Atomic `HasManySync` (`Resource.HasManySyncs`)**: Sync normalized child tables inside the parent create/update transaction with optional child `Model` hooks, `OrderColumn`, `BeforeSync` server-side recalculation, `_version` optimistic locking, partial-update preservation, IDOR rejection (`422`), and View/Edit/API hydration.
 - **Document Numbering & Period Closing Lock**: Declare `Resource.Numbering` (`asaka_sequences`, yearly/monthly/daily resets, `ReadOnly` guard) and `Resource.PeriodLock` (blocks CUD on closed dates with `422` `period_locked`, sets `record_meta.period_locked`, and audits `CanBypass` overrides).
@@ -45,7 +56,7 @@ Call `panel.WithCollaboration(asaka.CollaborationConfig{Presence: true, Comments
 
 ## Upload field validation (v0.45)
 
-Starting in v0.45.0, `file_upload` fields enforce `Accept` and `MaxSizeKB` at form save for panel upload URLs (`/uploads/asaka/<basename>`) only, closing the gap where a hand-made request could upload a panel-permitted file and persist its URL despite field-specific type or size restrictions. Non-panel URLs remain unchanged, and the upload endpoint keeps its existing panel-wide extension/content checks and 20 MB cap on the client-supplied size limit. `Accept` matches comma-separated extensions, exact MIME types, MIME wildcards, and `*/*` using the extension table without reading files, while `MaxSizeKB` reads storage `Size` metadata or local `stat` (allowing missing or unreadable files while surfacing bad disk configuration errors). Validation runs across resource create/update (including model-backed writes), inline edits, action forms, page submits and page actions, related record create/update, pivot attach, and create-option forms; nested repeater and builder child validation was added in v0.51.0.
+Starting in v0.45.0, `file_upload` fields enforce `Accept` and `MaxSizeKB` at form save for panel upload URLs (`{prefix}/uploads/<basename>`, as well as legacy `/uploads/asaka/<basename>` URLs) only, closing the gap where a hand-made request could upload a panel-permitted file and persist its URL despite field-specific type or size restrictions. Non-panel URLs remain unchanged, and the upload endpoint keeps its existing panel-wide extension/content checks and 20 MB cap on the client-supplied size limit. `Accept` matches comma-separated extensions, exact MIME types, MIME wildcards, and `*/*` using the extension table without reading files, while `MaxSizeKB` reads storage `Size` metadata or local `stat` (allowing missing or unreadable files while surfacing bad disk configuration errors). Validation runs across resource create/update (including model-backed writes), inline edits, action forms, page submits and page actions, related record create/update, pivot attach, and create-option forms; nested repeater and builder child validation was added in v0.51.0.
 
 Starting in v0.51.0, `belongs_to` and `file_upload` child fields inside repeater rows and builder blocks are validated at save too. Unknown or out-of-scope relation IDs are refused, and panel upload URLs must satisfy the child field's `Accept` and `MaxSizeKB`. Previously, a hand-made request could save any relation ID or any panel-uploaded file in those children. Errors are keyed on the parent field and include the row number, builder block label where applicable, and child label.
 
@@ -83,9 +94,9 @@ Asaka is young: the first public release was on 2026-12-03, so expect rough edge
 
 **Not yet run on a real MySQL or SQLite database.** Features that are not in the list above (for example approvals with workflows, queued actions, MCP, the assistant, and charts) have no real-database tests on MySQL or SQLite yet. They use the same dialect layer, but report a problem if you find one. Before v0.38, the Auth and Profile pages, RBAC, relation managers, the query builder, dashboard widgets, global search, option creation, reorder, restore and searched PDF export still used PostgreSQL-only SQL; they now run on all three databases.
 
-**Backup (experimental, opt-in).** `WithBackupEnabled(true)` exposes `GET {prefix}/backup.sql.gz`, a gzipped data-only INSERT dump of your registered resource tables (no schema, sequences, indexes or other tables). It is not a replacement for `pg_dump` / `mysqldump`. With tenancy configured the dump contains only the current tenant's rows and `SkipTenant` (shared) resources are excluded; with RBAC enabled only the super-admin role can download it. Reads run in one read-only transaction; if anything fails the archive is left truncated and has no `-- Asaka backup complete` line. Its tests run on SQLite only.
+**Backup (experimental, opt-in).** `WithBackupEnabled(true)` exposes `GET {prefix}/backup.sql.gz`, a gzipped data-only INSERT dump of your registered resource tables (no schema, sequences, indexes or other tables). Pass `?mask=1` to anonymize columns marked with `Field.MakeSensitive()` or `Field.WithMask(fn)` for safe staging imports. It is not a replacement for `pg_dump` / `mysqldump`. With tenancy configured the dump contains only the current tenant's rows and `SkipTenant` (shared) resources are excluded; with RBAC enabled only the super-admin role can download it. Reads run in one read-only transaction; if anything fails the archive is left truncated and has no `-- Asaka backup complete` line. Its tests run on SQLite only.
 
-**Access control.** Export downloads and per-user jobs (`panel.StartJob`) are visible only to the user and tenant that created them. Users are told apart by `WithNotificationRecipient`, else RBAC `ResolveUserID`, else the built-in Auth user; a panel that cannot tell users apart shares them. Uploaded files are public to anyone who has the (unguessable) URL, and fully public if your web server serves `public/` directly.
+**Access control.** Export downloads and per-user jobs (`panel.StartJob`) are visible only to the user and tenant that created them. Users are told apart by `WithNotificationRecipient`, else RBAC `ResolveUserID`, else the built-in Auth user; a panel that cannot tell users apart shares them. Uploaded files are stored per panel under `storage/app/private/asaka/uploads/<panel-id>/` (or `asaka/uploads/<panel-id>/` on a private storage disk) and served at `{prefix}/uploads/{filename}` behind each panel's own auth guard.
 
 ## Highlights
 
@@ -288,29 +299,26 @@ laravel.Options{
 
 ## Uploads on a storage disk
 
-Custom fields (`Type: "custom"`) and custom `Page.Component` components may upload; keep their panels ordered with guarded panels first and matching explicit upload disks, as for file-upload fields.
-
-By default the upload route (`POST {prefix}/upload`, used by `FileUploadInput`) writes to `public/uploads/asaka` of the machine that got the request, so a second web server does not have the file. With `WithUploadDisk` (v0.19+) the files go to a Laravel for Go storage disk, such as `s3`:
+By default the upload route (`POST {prefix}/upload`, used by `FileUploadInput`) writes to a private, panel-scoped local folder (`storage/app/private/asaka/uploads/<panel-id>/`) on the machine that handled the request, so a second web server does not have the file. With `WithUploadDisk` (v0.19+), files go to a Laravel for Go storage disk, such as `s3`:
 
 ```go
 asaka.New("Admin", "/admin").WithUploadDisk("s3") // a name from config.Filesystems.Disks
 ```
 
-The file is stored at `asaka/uploads/<name>` on that disk. **The URL does not change**: the route still returns `/uploads/asaka/<name>`, so records and front ends made before the switch keep working, and so does a later change of disk. Files are still served by the same route, behind the panel guard, so a visitor who is not logged in gets neither the file nor a redirect.
+The file is stored at `asaka/uploads/<panel-id>/<name>` on that disk and returned as `{prefix}/uploads/<name>`. Each panel serves its own `{prefix}/uploads/{filename}` route behind its own auth guard, so a visitor who is not signed in to that panel gets neither the file nor a redirect (and files from one panel cannot be fetched through another panel's route).
 
 | What | Served how | Why |
 | --- | --- | --- |
 | Images and PDF (png, jpg, jpeg, gif, webp, pdf) on a bucket (S3, Laravel Cloud) | `302` to `Disk.TemporaryURL`, valid for 5 minutes | The bytes go straight from the bucket, not through your app |
 | Images and PDF on a local disk | Streamed by the app, no CSP | The framework serves a local disk's temporary URL with a `sandbox` policy, which stops a PDF from showing |
-| SVG, CSV, txt, json | Streamed by the app, never redirected, with `attachment`, `Content-Security-Policy: sandbox` and `nosniff` | A bucket cannot send those headers, and an SVG that a browser showed from the bucket would run its script there |
+| SVG, CSV, txt, json | Streamed by the app, never redirected, with `attachment`, `Content-Security-Policy: sandbox` and `nosniff` | A bucket cannot send those headers, and an SVG served inline from a bucket could execute scripts; uploaded SVGs are also XML-sanitized |
 | A bucket whose `TemporaryURL` fails | Streamed by the app, images and PDF too | There is nothing to redirect to |
-| A file that is not on the disk, or a disk that cannot say (S3 `403` without `ListBucket`) | Looked for in `public/uploads/asaka` | Files uploaded before the switch |
+| A file not found on the disk (or S3 `403` without `ListBucket`) | Falls back to `storage/app/private/asaka/uploads/<panel-id>/` | Serves files uploaded locally before switching to a disk |
 
-- **One disk per app.** Panels share one uploads route, and the first panel serves it with its own guard and disk. Every later panel that may upload must use the same disk when explicitly configured and cannot be guarded if a preceding panel is public. Panels without file-upload fields (including nested forms), custom fields, or custom page components are exempt from both checks. `POST <prefix>/upload` remains registered for compatibility with custom upload code, except on guarded panels after public panels that `Package` validation exempts; exempted panels skip `POST` registration while shared downloads retain the first panel's guard. With `Mount` nothing checks this: use the same upload disk on every panel that uploads.
+- **Per-panel isolation:** Each panel mounts its own `POST {prefix}/upload` and `GET {prefix}/uploads/{filename}` routes behind its own guard and can configure its own private disk via `WithUploadDisk`.
 - **The disk must be private.** A public local disk (`Public: true`, such as the default `public`) serves its files at its mount with no guard and no signature, so `asaka.Package` refuses it. Use `local` or a disk of your own with `Public: false`.
 - `asaka.Package` also refuses a disk name that `config.Filesystems.Disks` does not have. With `Mount` there is no config to check, so the first upload or download fails with an error that names `WithUploadDisk`.
 - The route takes a form of up to 21 MiB (a file is at most 20 MB, so Asaka's own size check answers `422`); a bigger one gets `413` from the framework, and the upload field shows "the file is too large".
-- Old local files are served until you copy `public/uploads/asaka/*` to `asaka/uploads/` on the disk. Nothing is moved for you.
 - A temporary URL of a bucket lets whoever holds it fetch the file for 5 minutes.
 
 ## Sending to the bell from your notifications
@@ -1504,6 +1512,9 @@ Asaka is designed so coding agents (Claude Code, Codex, Antigravity, Cursor) can
 5. **3-DB `asaka:doctor [--json]` & one-line `asakatest.VerifyApp`**:
    - `go run . asaka:doctor` (and `asaka:doctor --json`) validates live database schemas on PostgreSQL, MySQL, and SQLite alongside `ValidateModels()`.
    - `asakatest.VerifyApp(t, admin.Panel, client, asakatest.ContractWrites())` runs `Doctor` + `CheckContract` against a standard Laravel for Go `tests.New(t)` client in one line.
+6. **CSV Prototype Scaffolding & Auto-Generated Operations Manual (v0.56+)**:
+   - `go run github.com/qalainau/asaka/cmd/asaka from-csv <table> <file.csv> [--write]` infers column types from a client CSV and generates a migration, Go model, Asaka resource, and sample seeder.
+   - `go run . asaka:manual` (and `GET {prefix}/manual.md`) outputs a Markdown operations manual directly from your live panel definitions.
 
 ---
 
@@ -1544,3 +1555,13 @@ See the full guide with Go examples: [docs/enterprise-operations.md](docs/enterp
 4. **Channel-Aware Audit Trace & Declarative Business Doctor**:
    - Automatically records `channel` (`ui` | `api` | `mcp` | `csv_import` | `job` | `approval`), `source_detail`, `request_id`, `actor_id`, and `actor_name` in `activity_logs`, with `?channel=` filtering and channel filter pills in `RecordHistory.tsx`.
    - Register declarative `BusinessRule` checks on Resources (`Resource.BusinessRules`) or Panels (`panel.WithBusinessRules(...)`) to detect domain anomalies (with automatic tenant & soft-delete scoping) via `GET/POST {prefix}/business-doctor`, scheduled `panel.RunBusinessDoctor(ctx)`, notifications, and `asaka:doctor`.
+
+---
+
+## Business Operations, Governance & Plugins (v0.56.0+)
+
+See the full guide with copy-paste Go examples: [docs/business-operations-and-plugins.md](docs/business-operations-and-plugins.md).
+
+- **Data Modeling**: Atomic `HasManySync` (`Resource.HasManySyncs`), UUID/ULID key support (`WithRunKeys` / `WithRunFormKeys`), and `RelationTab.Model` with `_version` optimistic locking.
+- **Back-Office Primitives**: `Resource.Numbering` (`asaka_sequences`), `Resource.PeriodLock` (blocks closed-date CUD with `422` `period_locked` + `CanBypass` audit), typed tenant-scoped `RegisterSettings[T]` (`asaka_settings`), and `Panel.WithExternalNotifiers` (Slack, Chatwork, LINE).
+- **Governance & Delivery**: `GET {prefix}/permissions-matrix?format=markdown|csv`, audited `Panel.WithImpersonation`, HMAC-signed `Resource.MagicLink`, PII-masked staging dumps (`?mask=1` + `Field.MakeSensitive`), `laravel asaka:manual`, `asaka from-csv`, and `Panel.Plugin` / `RoutePlugin`.
