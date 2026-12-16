@@ -239,6 +239,7 @@ asaka.WithAccounts(admin, asaka.Accounts[models.User]{
     AccountFailureWindow: time.Hour,
     RequireTwoFactor: true, // optional; session pages only, API/MCP tokens unaffected
     TwoFactorIssuer: "Example Admin", // defaults to panel title
+    TwoFactorAllowed: refuseSharedAccounts, // optional: func(ctx, *User) error, e.g. for a shared demo login
 })
 admin.WithExternalNotifiers(notifier).WithLoginAttackAlerts(asaka.LoginAttackAlerts{
     Window: 10 * time.Minute,

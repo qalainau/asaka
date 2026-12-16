@@ -1,11 +1,14 @@
 package asaka_test
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha1"
+	"database/sql"
 	"encoding/base32"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go.laravel.com/auth"
 	"go.laravel.com/mailtest"
@@ -152,4 +155,29 @@ func TestTwoFactorChallengeCountsAcrossIPs(t *testing.T) {
 	// The rate limiter replenishes one account attempt during the three-minute travel.
 	c.PostJSON("/accounts/two-factor-challenge", map[string]any{"code": "wrong"}).AssertStatus(429)
 	c.PostJSON("/accounts/two-factor-challenge", map[string]any{"code": "wrong"}).AssertStatus(429).AssertSee("Too many failed sign-ins for this account")
+}
+
+func TestTwoFactorAllowedCanRefuseConfirming(t *testing.T) {
+	c, _, u := acSetup(t, false, func(p *asaka.Panel) {
+		asaka.WithAccounts(p, asaka.Accounts[AcUser]{TwoFactorAllowed: func(context.Context, *AcUser) error {
+			return errors.New("The demo account cannot turn on two-factor authentication.")
+		}})
+	})
+	acLogin(c, u.Email, "password")
+	res := c.PostJSON("/accounts/profile/two-factor", map[string]any{"action": "enable"}).AssertOK()
+	var setup struct{ Secret string }
+	if err := json.Unmarshal([]byte(res.Body), &setup); err != nil {
+		t.Fatal(err)
+	}
+	refused := c.PostJSON("/accounts/profile/two-factor", map[string]any{"action": "confirm", "code": tfCode(setup.Secret, date.Now(c.Context()))}).AssertStatus(422)
+	if !strings.Contains(refused.Body, "cannot turn on two-factor") {
+		t.Fatalf("refusal message missing: %s", refused.Body)
+	}
+	var confirmed sql.NullTime
+	if err := db.From(c.Context()).QueryRowContext(c.Context(), `SELECT confirmed_at FROM asaka_two_factor WHERE user_id=?`, u.AuthIdentifier()).Scan(&confirmed); err != nil {
+		t.Fatal(err)
+	}
+	if confirmed.Valid {
+		t.Fatal("two-factor was confirmed despite TwoFactorAllowed refusing it")
+	}
 }

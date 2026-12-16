@@ -21,6 +21,13 @@ asaka.WithAccounts(admin, asaka.Accounts[models.User]{
     AccountFailureWindow: time.Hour, // zero: default
     RequireTwoFactor: true, // optional
     TwoFactorIssuer: "Example Admin", // optional; default: panel title
+    // optional: refuse confirming 2FA for some users, such as a shared demo account
+    TwoFactorAllowed: func(ctx context.Context, u *models.User) error {
+        if u.Email == "demo@example.com" {
+            return errors.New("The demo account cannot turn on two-factor authentication.")
+        }
+        return nil
+    },
 })
 ```
 
@@ -56,7 +63,7 @@ When building copied UI stubs with your own Vite setup, install the MIT QR depen
 
 In Profile → Security, choose Enable, scan the QR code in an authenticator
 (or enter the displayed secret), and confirm a current code. An unfinished
-setup is not enforced. Secrets are encrypted through Laravel for Go's `crypt`.
+setup is not enforced. `TwoFactorAllowed`, when set, is asked before a setup is confirmed; its error is shown under the code field and the setup stays unconfirmed. Secrets are encrypted through Laravel for Go's `crypt`.
 TOTP uses SHA1, six digits, thirty-second steps and one step of clock tolerance
 in either direction. Used steps cannot be reused; synchronize server clocks.
 

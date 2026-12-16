@@ -38,6 +38,9 @@ type Accounts[U auth.MustVerifyEmail] struct {
 	AccountFailureWindow time.Duration
 	RequireTwoFactor     bool
 	TwoFactorIssuer      string
+	// TwoFactorAllowed may refuse confirming two-factor for a user (such as a shared
+	// demo account); its error message is shown on the code field.
+	TwoFactorAllowed func(context.Context, *U) error
 	RequireVerifiedEmail bool
 	NameColumn           string
 	EmailColumn          string

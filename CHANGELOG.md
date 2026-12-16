@@ -8,7 +8,12 @@ All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in
 - Cross-IP account failure limits with password-reset recovery, and opt-in password spraying alerts through external notifiers.
 - TOTP two-factor enrollment with QR codes, replay protection, eight hashed single-use recovery codes, and optional required enrollment for account panel sessions.
 - New package migration `2026_12_16_000002_create_asaka_two_factor_table`; run migrations when upgrading. Secrets use Laravel for Go encryption.
+- `Accounts.TwoFactorAllowed` can refuse confirming two-factor for some users (such as a shared demo login).
 - Sign-in protection guide covering configuration, recovery and deployment limits.
+
+### Changed
+- Account login now uses `auth.Validate` + `auth.Login` so a correct password can lead to the two-factor challenge instead of a session.
+- Security updates page: no empty findings table when there is nothing to fix; "—" for unknown versions.
 
 ## [v0.58.0] - 2026-12-16
 

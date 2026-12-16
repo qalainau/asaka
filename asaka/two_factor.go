@@ -199,6 +199,11 @@ func (a *accounts[U, P]) twoFactorManage(r *web.Request) *web.Response {
 			if v.confirmed.Valid {
 				return invalid()
 			}
+			if a.cfg.TwoFactorAllowed != nil {
+				if e := a.cfg.TwoFactorAllowed(r, auth.User[U](r)); e != nil {
+					return accountError("code", e.Error(), 422)
+				}
+			}
 			secret, e := crypt.DecryptString(r, v.secret)
 			if e != nil {
 				return web.Fail(e)
