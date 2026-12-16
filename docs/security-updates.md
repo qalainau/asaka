@@ -79,7 +79,7 @@ updates:
 
 - **Go**: join [golang-announce](https://groups.google.com/g/golang-announce). Security releases are usually pre-announced a few days ahead, so you can plan a rebuild.
 - **Laravel for Go**: on [github.com/laravel/go-framework](https://github.com/laravel/go-framework), choose **Watch → Custom → Releases** and **Security alerts**.
-- **Asaka**: do the same on [github.com/qalainau/asaka](https://github.com/qalainau/asaka). Releases that only fix vulnerabilities say so in the [CHANGELOG](../CHANGELOG.md).
+- **Asaka**: do the same on [github.com/qalainau/asaka](https://github.com/qalainau/asaka). Releases that only fix vulnerabilities say so in the [CHANGELOG](https://github.com/qalainau/asaka/blob/main/CHANGELOG.md).
 
 ## Applying a fix
 
