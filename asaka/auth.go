@@ -171,11 +171,14 @@ func (p *Panel) handleLoginSubmit(r *web.Request) *web.Response {
 
 	keys := []string{p.accountRateKey(r, "login", email), "asaka:" + p.Prefix + ":login-ip|" + r.IP()}
 	if res := p.accountLimit(r, keys[0], 5); res != nil {
+		p.logAuthEvent(r, LoginEventRateLimited, "", email, "rate_limited")
 		return res
 	}
 	if res := p.accountLimit(r, keys[1], 60); res != nil {
+		p.logAuthEvent(r, LoginEventRateLimited, "", email, "rate_limited")
 		return res
 	}
+	var knownUserID string
 	// Count known database users before checking their password, including aliases
 	// that compare equal under the database collation.
 	if p.Auth.Authenticate == nil {
@@ -187,8 +190,10 @@ func (p *Panel) handleLoginSubmit(r *web.Request) *web.Response {
 			return web.Fail(lookupErr)
 		}
 		if lookupErr == nil {
-			keys = append(keys, "asaka:"+p.Prefix+":login-user|"+strconv.FormatInt(id, 10)+"|"+r.IP())
+			knownUserID = strconv.FormatInt(id, 10)
+			keys = append(keys, "asaka:"+p.Prefix+":login-user|"+knownUserID+"|"+r.IP())
 			if res := p.accountLimit(r, keys[2], 5); res != nil {
+				p.logAuthEvent(r, LoginEventRateLimited, knownUserID, email, "rate_limited")
 				return res
 			}
 		}
@@ -204,12 +209,15 @@ func (p *Panel) handleLoginSubmit(r *web.Request) *web.Response {
 	}
 	// A custom authenticator may return an identity without using AuthConfig.Table.
 	if user != nil && len(keys) == 2 {
-		keys = append(keys, "asaka:"+p.Prefix+":login-user|"+strconv.FormatInt(user.ID, 10)+"|"+r.IP())
+		knownUserID = strconv.FormatInt(user.ID, 10)
+		keys = append(keys, "asaka:"+p.Prefix+":login-user|"+knownUserID+"|"+r.IP())
 		if res := p.accountLimit(r, keys[2], 5); res != nil {
+			p.logAuthEvent(r, LoginEventRateLimited, knownUserID, user.Email, "rate_limited")
 			return res
 		}
 	}
 	if err != nil || user == nil {
+		p.logAuthEvent(r, LoginEventFailed, knownUserID, email, "invalid_credentials")
 		return web.JSON(map[string]any{"errors": map[string]string{"email": p.tr(r).T("authInvalid")}}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
@@ -224,6 +232,7 @@ func (p *Panel) handleLoginSubmit(r *web.Request) *web.Response {
 	}
 	r.Session().Regenerate()
 	r.Session().Put(p.authSessionKey(), user.ID)
+	p.logAuthEvent(r, LoginEventSucceeded, strconv.FormatInt(user.ID, 10), user.Email, "")
 	Notify(p.tr(r).T("authWelcome", "name", user.Name)).Success().Send(r)
 	return accountRedirect(r, p.Prefix)
 }
@@ -248,9 +257,13 @@ func (p *Panel) defaultAuthenticate(r *web.Request, email, password string) (*Au
 }
 
 func (p *Panel) handleLogout(r *web.Request) *web.Response {
+	user := p.CurrentUser(r)
 	if r.Session() != nil {
 		r.Session().Forget(p.authSessionKey(), p.tenantSessionKey())
 		r.Session().Regenerate()
+	}
+	if user != nil {
+		p.logAuthEvent(r, LoginEventLogout, strconv.FormatInt(user.ID, 10), user.Email, "")
 	}
 	return accountRedirect(r, p.Prefix+"/login")
 }

@@ -248,9 +248,16 @@ func (a *accounts[U, P]) mount(rt *routing.Router) {
 	named(login, "login")
 	rt.Post(p.Prefix+"/login", local(a.login))
 	rt.Post(p.Prefix+"/logout", protected(func(r *web.Request) *web.Response {
+		var uid, email string
+		if u := auth.User[U](r); u != nil {
+			v := a.view(u)
+			uid = fmt.Sprint(v["id"])
+			email = fmt.Sprint(v["email"])
+		}
 		if err := auth.Logout(r); err != nil {
 			return web.Fail(err)
 		}
+		p.logAuthEvent(r, LoginEventLogout, uid, email, "")
 		return accountRedirect(r, p.Prefix+"/login")
 	}))
 	rt.Get(p.Prefix+"/forgot-password", local(func(r *web.Request) *web.Response { return a.page(r, "ForgotPassword", nil) }))
@@ -350,19 +357,25 @@ func (a *accounts[U, P]) login(r *web.Request) *web.Response {
 	email, password := strings.ToLower(strings.TrimSpace(payloadText(in, "email"))), payloadText(in, "password")
 	keys := []string{a.p.accountRateKey(r, "login", email), "asaka:" + a.p.Prefix + ":login-ip|" + r.IP()}
 	if res := a.p.accountLimit(r, keys[0], 5); res != nil {
+		a.p.logAuthEvent(r, LoginEventRateLimited, "", email, "rate_limited")
 		return res
 	}
 	if res := a.p.accountLimit(r, keys[1], 60); res != nil {
+		a.p.logAuthEvent(r, LoginEventRateLimited, "", email, "rate_limited")
 		return res
 	}
 	u, err := a.findEmail(r, email)
 	if err != nil {
 		return web.Fail(err)
 	}
+	var knownUserID string
 	if u != nil {
-		email = a.view(u)["email"].(string)
-		keys = append(keys, "asaka:"+a.p.Prefix+":login-user|"+a.view(u)["id"].(string)+"|"+r.IP())
+		v := a.view(u)
+		email = v["email"].(string)
+		knownUserID = v["id"].(string)
+		keys = append(keys, "asaka:"+a.p.Prefix+":login-user|"+knownUserID+"|"+r.IP())
 		if res := a.p.accountLimit(r, keys[2], 5); res != nil {
+			a.p.logAuthEvent(r, LoginEventRateLimited, knownUserID, email, "rate_limited")
 			return res
 		}
 	}
@@ -372,6 +385,7 @@ func (a *accounts[U, P]) login(r *web.Request) *web.Response {
 		if !errors.As(err, &input) {
 			return web.Fail(err)
 		}
+		a.p.logAuthEvent(r, LoginEventFailed, knownUserID, email, "invalid_credentials")
 		return accountError("email", a.p.tr(r).T("authInvalid"), 422)
 	}
 	for i, key := range keys {
@@ -383,6 +397,12 @@ func (a *accounts[U, P]) login(r *web.Request) *web.Response {
 			return web.Fail(err)
 		}
 	}
+	if loggedIn := auth.User[U](r); loggedIn != nil {
+		v := a.view(loggedIn)
+		knownUserID = fmt.Sprint(v["id"])
+		email = fmt.Sprint(v["email"])
+	}
+	a.p.logAuthEvent(r, LoginEventSucceeded, knownUserID, email, "")
 	return accountIntended(r, a.p.Prefix)
 }
 func (a *accounts[U, P]) forgot(r *web.Request) *web.Response {
@@ -432,8 +452,11 @@ func (a *accounts[U, P]) reset(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	var resetUserID string
 	if u != nil {
-		email = a.view(u)["email"].(string)
+		v := a.view(u)
+		email = v["email"].(string)
+		resetUserID = v["id"].(string)
 	}
 	if _, err := auth.ResetPassword[U](r, email, payloadText(in, "token"), password); err != nil {
 		var input *web.InputError
@@ -442,6 +465,7 @@ func (a *accounts[U, P]) reset(r *web.Request) *web.Response {
 		}
 		return web.Fail(err)
 	}
+	a.p.logAuthEvent(r, LoginEventPasswordReset, resetUserID, email, "")
 	return accountRedirect(r, a.p.Prefix+"/login")
 }
 func (a *accounts[U, P]) resend(r *web.Request) *web.Response {

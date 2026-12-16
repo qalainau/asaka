@@ -2,6 +2,11 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Authentication Audit Logs (`Panel.WithLoginLogs` / `asaka_login_logs`)**: Automatically records login successes, failures, rate-limited attempts (with per-IP log write capping), logouts, and password resets across `WithAccounts` and `WithAuth`, capturing `ip_address`, `user_agent`, `request_id`, `email`, `user_id`, `reason`, `panel`, and `created_at` (never passwords). Includes `2026_12_16_000001_create_asaka_login_logs_table` in `asaka.Package`, `RecordLoginLog`, `PruneLoginLogs`, `OnEvent` hook, and the read-only `BuildLoginLogsResource()` (`RegisterResource: true`).
+
 ## [v0.56.1] - 2026-12-15
 
 ### Fixed

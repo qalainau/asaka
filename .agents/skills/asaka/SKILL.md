@@ -79,6 +79,10 @@ When `RBACConfig.Enabled` is `false` (default), Asaka runs zero RBAC queries and
 - Users with `SuperAdminRole` (default `"super_admin"`) bypass all checks.
 - Set `RegisterRolesResource: true` to expose a built-in Roles management UI in the panel.
 
+### Authentication Audit Logs (`WithLoginLogs`)
+
+Call `panel.WithLoginLogs(asaka.LoginLogConfig{RegisterResource: true})` to record `login_succeeded`, `login_failed`, `login_rate_limited`, `logout`, and `password_reset` events into `asaka_login_logs` (migrated by `asaka.Package`) with `ip_address`, `user_agent`, `request_id`, `email`, `user_id`, and `reason`. Pass `OnEvent` for external alerts/SIEM, call `panel.RecordLoginLog(r, entry)` from custom guards, and call `panel.PruneLoginLogs(ctx, olderThan)` to purge old rows.
+
 ### SQLite Dialect (`WithDialect`)
 
 Default dialect is `asaka.DialectPostgres`. Call `panel.WithDialect(asaka.DialectSQLite)` for zero-setup local development or fast SQLite-backed tests; Asaka automatically rewrites PostgreSQL constructs (`ILIKE`, `BIGSERIAL`, `TIMESTAMPTZ`, `JSONB`, `NOW()`, `::text` / `::float8` / `::jsonb` casts) to SQLite-compatible SQL.

@@ -64,6 +64,7 @@ type Panel struct {
 	accounts              *accountRoutes
 	logoutURL             string
 	Auth                  *AuthConfig
+	LoginLogs             *LoginLogConfig
 	Tenancy               *TenantConfig
 	TenantColumn          string
 	TenantResolver        func(context.Context) (any, bool)
@@ -387,6 +388,35 @@ func (p *Panel) WithRBAC(cfg RBACConfig) *Panel {
 		}
 		if !hasRoles {
 			res := BuildRolesResource()
+			p.Register(res)
+		}
+	}
+	return p
+}
+
+// WithLoginLogs enables authentication audit logging into asaka_login_logs.
+// Set RegisterResource: true to also mount the read-only Login Logs resource in the panel.
+func (p *Panel) WithLoginLogs(cfg LoginLogConfig) *Panel {
+	cfg.Enabled = true
+	p.LoginLogs = &cfg
+	if cfg.RegisterResource {
+		hasLoginLogs := false
+		for _, res := range p.Resources {
+			if res.Slug == "login-logs" {
+				hasLoginLogs = true
+				break
+			}
+		}
+		if !hasLoginLogs {
+			res := BuildLoginLogsResource()
+			customCanView := cfg.CanView
+			res.Policy.CanView = func(r *web.Request) bool {
+				if customCanView != nil && !customCanView(r) {
+					return false
+				}
+				_ = p.ensureLoginLogsTable(r)
+				return true
+			}
 			p.Register(res)
 		}
 	}
