@@ -19,6 +19,7 @@ Built for Go from day one — not ported from PHP abstractions. Declare a resour
 | Guide | What it covers |
 | --- | --- |
 | **[Online Docs (`asakago.com/docs`)](https://asakago.com/docs)** | Full searchable documentation organized by topic (Getting Started, Resources, Auth/RBAC, API, MCP, Workflows, Collaboration). |
+| **[Staying on Top of Security Releases](docs/security-updates.md)** | Daily `govulncheck` in CI, checking the deployed binary, Dependabot, which announcements to watch (Go, Laravel for Go, Asaka), and how to apply a fix (`toolchain` line, `go get`, npm, redeploy). |
 | **[Business Operations, Governance & Plugins (v0.56+)](docs/business-operations-and-plugins.md)** | `HasManySync`, UUID/ULID keys, `DocumentNumbering`, `PeriodLock`, typed `Settings`, Slack/Chatwork/LINE alerts, Permission Matrix export, Impersonation, Magic Links, `?mask=1` staging backups, `asaka:manual`, `asaka from-csv`, and `Panel.Plugin`. |
 | **[Enterprise Operations & Governance (v0.55+)](docs/enterprise-operations.md)** | Multi-stage `ApprovalFlow` with delegation, transactional `dry_run=true`, Natural Language Saved Views, Channel-Aware Audit Trace, and declarative `BusinessDoctor`. |
 | **[Reactive Forms, Typed Binding & Contracts (v0.53–0.54+)](docs/reactive-forms-and-contracts.md)** | Shared `Expression` AST, typed `FillUsing`/`SubmitUsing`, `lock-resolution`, `saved_without_reload`, stable-key Repeaters, `HiddenSchemaComponent`, and JSON Schema conformance. |
@@ -871,6 +872,10 @@ go test -race ./...
 ```
 
 Use `github.com/qalainau/asaka/asaka/asakatest` to assert panel registration, route wiring, and policy enforcement in Go tests without booting a full server.
+
+## Security updates
+
+Asaka's CI runs `govulncheck` on every push and once a day, and Dependabot watches the Go modules, the UI's npm packages and the GitHub Actions. Your app needs the same checks of its own: the `toolchain` line in Asaka's `go.mod` does not apply to your module, and a Go binary keeps the standard library it was built with until you rebuild it. See **[Staying on Top of Security Releases](docs/security-updates.md)** for the workflow to copy and the announcements to watch.
 
 ## Project Structure
 
