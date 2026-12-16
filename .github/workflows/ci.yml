@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Go
         uses: actions/setup-go@v7
@@ -58,7 +58,7 @@ jobs:
       ASAKA_TEST_DSN: postgres://asaka:asaka@127.0.0.1:5432/asaka_ci_test?sslmode=disable
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Go
         uses: actions/setup-go@v7
@@ -90,7 +90,7 @@ jobs:
       ASAKA_TEST_DSN: mysql://root:asaka@127.0.0.1:3306/asaka_ci_test
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Go
         uses: actions/setup-go@v7
@@ -108,7 +108,7 @@ jobs:
       ASAKA_TEST_DRIVER: sqlite
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Go
         uses: actions/setup-go@v7
