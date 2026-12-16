@@ -5,14 +5,14 @@ go 1.27
 toolchain go1.27.5
 
 require (
-	github.com/anthropics/anthropic-sdk-go/v2 v2.18.0
-	github.com/google/jsonschema-go v0.4.3
-	github.com/jackc/pgx/v5 v5.12.0
-	github.com/modelcontextprotocol/go-sdk v1.9.0
-	github.com/signintech/gopdf v0.38.7
+	github.com/anthropics/anthropic-sdk-go/v2 v2.21.0
+	github.com/google/jsonschema-go v0.4.4
+	github.com/jackc/pgx/v5 v5.13.0
+	github.com/modelcontextprotocol/go-sdk v1.9.1
+	github.com/signintech/gopdf v0.39.1
 	go.laravel.com v0.3.0
-	golang.org/x/crypto v0.60.0
-	golang.org/x/mod v0.42.0
+	golang.org/x/crypto v0.61.0
+	golang.org/x/mod v0.43.0
 )
 
 require (
@@ -65,9 +65,9 @@ require (
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.36.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/term v0.48.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/term v0.49.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20260928230214-8a89bd6388cc // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260928230214-8a89bd6388cc // indirect
