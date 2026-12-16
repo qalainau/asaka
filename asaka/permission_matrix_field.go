@@ -47,6 +47,9 @@ func (p *Panel) permissionMatrixSchema(r *web.Request, s ResourceSchema) Resourc
 			}
 		}
 	}
+	if p.securityUpdates != nil {
+		options = append(options, Option{Value: "system.security", Label: t.T("secTitle"), Group: t.L("System")})
+	}
 	var fields func([]Field) []Field
 	fields = func(original []Field) []Field {
 		out := append([]Field(nil), original...)

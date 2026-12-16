@@ -98,6 +98,9 @@ const (
 
 // systemPagesError reports a SystemPages that Register and Mount refuse.
 func (p *Panel) systemPagesError() error {
+	if p.securityUpdates != nil && p.securityUpdates.config.Authorize == nil {
+		return fmt.Errorf("asaka: panel %q: SecurityUpdates needs Authorize", p.Prefix)
+	}
 	s := p.systemPages
 	if s == nil {
 		return nil

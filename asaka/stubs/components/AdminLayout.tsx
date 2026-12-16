@@ -1,3 +1,4 @@
+import SecurityNotice from '@/components/SecurityNotice';
 import AssistantChat from '@/components/AssistantChat';
 import { Link, router } from '@inertiajs/react';
 import {
@@ -1197,7 +1198,7 @@ export default function AdminLayout({
                                     </div>
                                 </div>
                             )}
-                            {headerLeft}
+                            {headerLeft}<SecurityNotice />
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
@@ -1610,7 +1611,7 @@ export default function AdminLayout({
                         </div>
                     )}
 
-                    <main className="mx-auto w-full max-w-7xl flex-1 p-5 sm:p-6">{tenantError && <p role="alert">{tenantError}</p>}{children}</main>
+                    <main className="mx-auto w-full max-w-7xl flex-1 p-5 sm:p-6">{tenantError && <p role="alert">{tenantError}</p>}<SecurityNotice banner />{children}</main>
                 </div>
             </div>
 

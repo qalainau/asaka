@@ -92,6 +92,7 @@ type Panel struct {
 	columnKinds        sync.Map // table + "\x00" + column -> columnKind, for the group aggregates
 	jobs               *JobRunner
 	systemPages        *SystemPages
+	securityUpdates    *securityState
 	bundledUI          *bundledUI
 	Contract           *ContractConfig
 	BusinessRules      []BusinessRule
@@ -675,6 +676,7 @@ func (p *Panel) mount(route *routing.Router) {
 	}
 
 	p.mountSystemPages(route)
+	p.mountSecurityUpdates(route)
 	p.mountContract(route)
 	p.mountCollaboration(route)
 
@@ -822,6 +824,9 @@ func (p *Panel) panelMeta(r *web.Request) map[string]any {
 	}
 	if tourMeta := p.tourMeta(r, meta["tenancy"] != nil); tourMeta != nil {
 		meta["tour"] = tourMeta
+	}
+	if v := p.securityProps(r); v != nil {
+		meta["security_updates"] = v
 	}
 	return meta
 }

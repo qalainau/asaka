@@ -409,9 +409,13 @@ var systemRoleAbilities = map[string][]string{
 	"system.workflows": {"cancel", "retry"},
 	"system.jobs":      {"retry", "forget", "payload"},
 	"system.features":  {"update"},
+	"system.security":  {},
 }
 
 func roleAbilityAllowed(slug, ability string) bool {
+	if slug == "system.security" {
+		return ability == "view" || ability == "*"
+	}
 	switch ability {
 	case "view", "create", "update", "delete", "*":
 		return true

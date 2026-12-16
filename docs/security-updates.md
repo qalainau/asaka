@@ -81,6 +81,39 @@ updates:
 - **Laravel for Go**: on [github.com/laravel/go-framework](https://github.com/laravel/go-framework), choose **Watch → Custom → Releases** and **Security alerts**.
 - **Asaka**: do the same on [github.com/qalainau/asaka](https://github.com/qalainau/asaka). Releases that only fix vulnerabilities say so in the [CHANGELOG](https://github.com/qalainau/asaka/blob/main/CHANGELOG.md).
 
+## 4. Show the status in the panel (v0.58+)
+
+Turn it on for the people who run the system, typically the customer's administrators after handover:
+
+```go
+admin.WithSecurityUpdates(asaka.SecurityUpdates{
+    Authorize: func(r *web.Request) bool { return isAdministrator(r) }, // required
+    // OnlyWhenAffected: true, // show nothing in the panel while no vulnerability is known
+})
+```
+
+What authorized users see:
+
+| State | In the panel |
+| --- | --- |
+| No known vulnerabilities | A small green "No known vulnerabilities" in the top bar (hover for the check time). Hidden with `OnlyWhenAffected: true`. |
+| Vulnerabilities found | An amber banner on every page, "2 known vulnerabilities in this build · See how to fix". |
+| The check failed | A grey "Couldn't check for vulnerabilities" in the top bar; the last successful findings stay listed. Hidden with `OnlyWhenAffected: true`. |
+
+The banner links to `{prefix}/system/security`: the Go and Asaka versions of the running binary, each advisory (ID, CVE aliases, module, installed and fixed version), the command that fixes it (`go get toolchain@go1.27.5`, `go get golang.org/x/net@v0.64.0`), a newer Asaka release if there is one, and **Check now** (once a minute). The page stays available with `OnlyWhenAffected: true`.
+
+How it works:
+
+- **Off by default.** Nothing is fetched unless you call `WithSecurityUpdates`.
+- **Nothing about your app is sent.** The binary's own build information (`runtime/debug.ReadBuildInfo`) is compared with public files: the [Go vulnerability database](https://pkg.go.dev/vuln/) index, the advisories that match a module in the binary, and `proxy.golang.org`'s latest Asaka version.
+- **No work at startup.** A check starts in the background when an authorized user opens a panel page and the last check is older than `Interval` (24 hours by default). Requests never wait for it.
+- **Who sees it**: users for whom `Authorize` returns true and, on an RBAC panel, whose role has `system.security` → `view` (a row in the permission matrix).
+- **`laravel asaka:doctor`** runs the same check and reports each finding as an error with its fix command, so a deploy script can stop on it. An unreachable database is a note, not an error.
+- **It does not update anything.** A Go binary is fixed by rebuilding and redeploying it.
+- **Module versions, not reachability.** The list comes from the versions in the binary, so it can include code your app never calls. Run `govulncheck` in CI for the precise answer.
+
+`Interval`, `DatabaseURL`, `ProxyURL` (mirrors or air-gapped copies), `HTTPClient` and `BuildInfo` (tests) can be set.
+
 ## Applying a fix
 
 ### Standard library: add a `toolchain` line to your own `go.mod`

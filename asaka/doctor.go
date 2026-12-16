@@ -51,6 +51,12 @@ func (p *Panel) Doctor(ctx context.Context) ([]DoctorIssue, error) {
 			}
 		}
 	}
+	if s := p.securityUpdates; s != nil {
+		s.refresh(ctx)
+		for _, f := range s.snapshot().Findings {
+			issues = append(issues, DoctorIssue{Severity: "error", Resource: "system.security", Location: f.ID, Message: f.Summary + " " + f.Command})
+		}
+	}
 	return issues, nil
 }
 
@@ -444,6 +450,11 @@ func (p *Panel) DoctorNotes(ctx context.Context) []string {
 		}()
 	}
 	notes := modelNotes(p, logs, changes)
+	if s := p.securityUpdates; s != nil {
+		if v := s.snapshot(); v.Error != "" {
+			notes = append(notes, "Security updates: "+v.Error)
+		}
+	}
 	if p.recordHistory && !changes {
 		notes = append(notes, `WithRecordHistory is enabled but activity_logs has no "changes" column; record history is unavailable`)
 	}

@@ -11,9 +11,10 @@ const systemAbilities: Record<string, string[]> = {
     'system.workflows': ['cancel', 'retry'],
     'system.jobs': ['retry', 'forget', 'payload'],
     'system.features': ['update'],
+    'system.security': [],
 };
 const allowed = (slug: string, ability: string) =>
-    abilities.includes(ability as (typeof abilities)[number]) || (systemAbilities[slug] ?? []).includes(ability);
+    slug === 'system.security' ? ['view', '*'].includes(ability) : abilities.includes(ability as (typeof abilities)[number]) || (systemAbilities[slug] ?? []).includes(ability);
 
 export default function PermissionMatrixField({
     id,
@@ -143,7 +144,7 @@ export default function PermissionMatrixField({
                                 aria-label={`${label}: ${ability === '*' ? t('permissionAll') : t(`permission${ability}`)}`}
                                 title={title}
                                 checked={inherited || permissions[slug]?.[ability] === true}
-                                disabled={disabled || inherited}
+                                disabled={disabled || inherited || !allowed(slug, ability)}
                                 onChange={(event) => change(slug, ability, event.target.checked)}
                                 className={`h-4 w-4 rounded border-slate-300 accent-cyan-600 focus-visible:outline-2 focus-visible:outline-cyan-500 dark:border-slate-600 ${inherited ? 'opacity-60' : ''}`}
                             />

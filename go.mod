@@ -12,6 +12,7 @@ require (
 	github.com/signintech/gopdf v0.38.7
 	go.laravel.com v0.3.0
 	golang.org/x/crypto v0.60.0
+	golang.org/x/mod v0.42.0
 )
 
 require (

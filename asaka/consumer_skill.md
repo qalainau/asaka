@@ -267,3 +267,7 @@ Stable hooks added: `data-asaka-search-option`, `data-asaka-custom-missing`, `da
 - **PII-Masked Staging Backups**: Tag fields with `.MakeSensitive()` or `.WithMask(fn)` and download `GET {prefix}/backup.sql.gz?mask=1`.
 - **Operations Manual & CSV Prototype Scaffold**: `laravel asaka:manual [--out=docs/manual.md]` / `GET {prefix}/manual.md` and `asaka from-csv <table> <file.csv> [--out=.] [--force]` (`asaka.ScaffoldFromCSV`).
 - **Panel Plugin API (`Panel.Plugin`)**: Implement `asaka.Plugin` (and optional `asaka.RoutePlugin`) to bundle resources, pages, settings, widgets, and routes into a single `panel.Plugin(...)` call.
+
+### Security update notice (v0.58+)
+
+Use `panel.WithSecurityUpdates(asaka.SecurityUpdates{Authorize: func(r *web.Request) bool { return isAdministrator(r) }})` to check the running binary against the Go vulnerability database. RBAC needs `system.security.view`. `OnlyWhenAffected` hides healthy notices; `/system/security` stays available. Checks are asynchronous on authorized visits; doctor checks synchronously. Rebuild and redeploy after fixes; use govulncheck in CI for reachability.

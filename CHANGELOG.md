@@ -2,6 +2,13 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.58.0] - 2026-12-16
+
+### Added
+
+- **Security update notice (`Panel.WithSecurityUpdates`)**: Off by default. Compares the running binary's Go version and module versions (`runtime/debug.ReadBuildInfo`) with the public Go vulnerability database and shows authorized users a green "No known vulnerabilities" indicator, an amber banner when vulnerabilities are found, or a grey indicator when the check failed (`OnlyWhenAffected: true` shows only the banner). `{prefix}/system/security` lists each advisory with its fix command (`go get toolchain@go…` / `go get <module>@<fixed>`), a newer Asaka release, and **Check now**. Checks run in the background on authorized visits at most once per `Interval` (24h); nothing about the app is sent. RBAC permission `system.security` → `view`. `asaka:doctor` reports findings as errors with fix commands.
+- CI runs `govulncheck` daily and Dependabot watches Go modules, the UI's npm packages and GitHub Actions; new guide [Staying on Top of Security Releases](docs/security-updates.md).
+
 ## [v0.57.0] - 2026-12-16
 
 ### Added
