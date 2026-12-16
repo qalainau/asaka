@@ -24,9 +24,9 @@ const (
 // LoginLogConfig enables automatic authentication audit logging into asaka_login_logs.
 type LoginLogConfig struct {
 	Enabled          bool
-	RegisterResource bool                                        // true registers Access Control › Login Logs read-only resource
-	SkipRateLimited  bool                                        // true skips recording rate-limited login attempts
-	CanView          func(r *web.Request) bool                   // optional view policy override for the built-in resource
+	RegisterResource bool                                           // true registers Access Control › Login Logs read-only resource
+	SkipRateLimited  bool                                           // true skips recording rate-limited login attempts
+	CanView          func(r *web.Request) bool                      // optional view policy override for the built-in resource
 	OnEvent          func(ctx context.Context, entry LoginLogEntry) // optional hook for external alerting/SIEM
 }
 
@@ -200,6 +200,9 @@ func (p *Panel) RecordLoginLog(r *web.Request, entry LoginLogEntry) error {
 }
 
 func (p *Panel) logAuthEvent(r *web.Request, event, userID, email, reason string) {
+	if p != nil && r != nil && (event == LoginEventFailed || event == LoginEventRateLimited) {
+		p.recordLoginAttack(r, email)
+	}
 	if p == nil || p.LoginLogs == nil || !p.LoginLogs.Enabled {
 		return
 	}

@@ -15,7 +15,7 @@ export default defineConfig({
         alias: [
             { find: /^@\//, replacement: path.resolve(here, '../stubs') + '/' },
             // The stubs sit outside this folder, so name where their packages are installed.
-            { find: /^(react|react-dom|lucide-react|@inertiajs\/react)(\/|$)/, replacement: path.resolve(here, 'node_modules') + '/$1$2' },
+            { find: /^(qrcode-generator|react|react-dom|lucide-react|@inertiajs\/react)(\/|$)/, replacement: path.resolve(here, 'node_modules') + '/$1$2' },
         ],
     },
     plugins: [react(), tailwindcss()],

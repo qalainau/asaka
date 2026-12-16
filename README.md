@@ -19,6 +19,7 @@ Built for Go from day one — not ported from PHP abstractions. Declare a resour
 | Guide | What it covers |
 | --- | --- |
 | **[Online Docs (`asakago.com/docs`)](https://asakago.com/docs)** | Full searchable documentation organized by topic (Getting Started, Resources, Auth/RBAC, API, MCP, Workflows, Collaboration). |
+| **[Sign-in Protection](docs/sign-in-protection.md)** | Account limits across IPs, password spraying alerts, TOTP setup and recovery (v0.59). |
 | **[Staying on Top of Security Releases](docs/security-updates.md)** | Daily `govulncheck` in CI, checking the deployed binary, Dependabot, which announcements to watch (Go, Laravel for Go, Asaka), how to apply a fix (`toolchain` line, `go get`, npm, redeploy), and the in-panel notice `WithSecurityUpdates` (v0.58+). |
 | **[Business Operations, Governance & Plugins (v0.56+)](docs/business-operations-and-plugins.md)** | `HasManySync`, UUID/ULID keys, `DocumentNumbering`, `PeriodLock`, typed `Settings`, Slack/Chatwork/LINE alerts, Permission Matrix export, Impersonation, Magic Links, `?mask=1` staging backups, `asaka:manual`, `asaka from-csv`, and `Panel.Plugin`. |
 | **[Enterprise Operations & Governance (v0.55+)](docs/enterprise-operations.md)** | Multi-stage `ApprovalFlow` with delegation, transactional `dry_run=true`, Natural Language Saved Views, Channel-Aware Audit Trace, and declarative `BusinessDoctor`. |
@@ -224,6 +225,36 @@ Registration routes are mounted only when `Accounts.Register` (`func(context.Con
 - A newly created tenant must be returned by `ListTenants` before it can be selected; otherwise selection returns `403`.
 - When `ListTenants` returns an empty list, the panel displays a create/invitation page.
 - Switching tenants navigates to the current resource's list view and displays translated notifications.
+
+
+## Sign-in protection: account limits, spraying alerts and two-factor (v0.59)
+
+Panels using `WithAccounts` limit failed passwords across IPs to 20 per account per hour.
+Owners can reset their password by email to clear the counter; successful sign-ins also clear it.
+Unknown emails receive the same limit message. Existing IP limits remain active.
+
+```go
+asaka.WithAccounts(admin, asaka.Accounts[models.User]{
+    AccountFailureLimit: 20, // zero = default, negative = disabled
+    AccountFailureWindow: time.Hour,
+    RequireTwoFactor: true, // optional; session pages only, API/MCP tokens unaffected
+    TwoFactorIssuer: "Example Admin", // defaults to panel title
+})
+admin.WithExternalNotifiers(notifier).WithLoginAttackAlerts(asaka.LoginAttackAlerts{
+    Window: 10 * time.Minute,
+    Failures: 50,
+    DistinctAccounts: 10,
+    Cooldown: time.Hour,
+})
+```
+
+Run the package migrations to create `asaka_two_factor`. Users enable TOTP in Profile → Security,
+scan the QR code and confirm a code, then save the eight single-use recovery codes.
+Password resets keep 2FA enabled. If the authenticator is lost, use a recovery code;
+after verifying the owner's identity, an administrator can delete that user's
+`asaka_two_factor` row to allow enrollment again.
+See [Sign-in protection](docs/sign-in-protection.md) for deployment limits and recovery details.
+
 
 ## System pages
 

@@ -2,6 +2,14 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.59.0] - 2026-12-16
+
+### Added
+- Cross-IP account failure limits with password-reset recovery, and opt-in password spraying alerts through external notifiers.
+- TOTP two-factor enrollment with QR codes, replay protection, eight hashed single-use recovery codes, and optional required enrollment for account panel sessions.
+- New package migration `2026_12_16_000002_create_asaka_two_factor_table`; run migrations when upgrading. Secrets use Laravel for Go encryption.
+- Sign-in protection guide covering configuration, recovery and deployment limits.
+
 ## [v0.58.0] - 2026-12-16
 
 ### Added

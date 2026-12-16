@@ -2,6 +2,7 @@ package asaka
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/mail"
@@ -30,6 +32,12 @@ type ProfileChange struct{ Name, Email string }
 
 // Accounts configures pages backed by the application's auth.Session[U].
 type Accounts[U auth.MustVerifyEmail] struct {
+	// AccountFailureLimit defaults to 20; negative disables the cross-IP limit.
+	AccountFailureLimit int
+	// AccountFailureWindow defaults to one hour.
+	AccountFailureWindow time.Duration
+	RequireTwoFactor     bool
+	TwoFactorIssuer      string
 	RequireVerifiedEmail bool
 	NameColumn           string
 	EmailColumn          string
@@ -194,6 +202,15 @@ func (a *accounts[U, P]) guard(r *web.Request, verified bool) *web.Response {
 		}
 		return accountRedirect(r, a.p.Prefix+"/login")
 	}
+	if a.cfg.RequireTwoFactor && r.URL.Path != a.p.Prefix+"/profile" && !strings.HasPrefix(r.URL.Path, a.p.Prefix+"/profile/two-factor") && r.URL.Path != a.p.Prefix+"/logout" {
+		v, err := loadTwoFactor(r, auth.ID(r))
+		if err != nil {
+			return web.Fail(err)
+		}
+		if v == nil || !v.confirmed.Valid {
+			return accountRedirect(r, a.p.Prefix+"/profile#security")
+		}
+	}
 	if verified && a.cfg.RequireVerifiedEmail {
 		res := (auth.RequireVerifiedEmail{}).Handle(r, func(*web.Request) *web.Response { return nil })
 		if res != nil {
@@ -308,9 +325,17 @@ func (a *accounts[U, P]) mount(rt *routing.Router) {
 	rt.Get(p.Prefix+"/profile", protected(func(r *web.Request) *web.Response {
 		props := p.sharedPageProps(r)
 		props["user"] = a.view(auth.User[U](r))
+		v, err := loadTwoFactor(r, auth.ID(r))
+		if err != nil {
+			return web.Fail(err)
+		}
+		props["two_factor_enabled"] = v != nil && v.confirmed.Valid
 		return inertia.Render("Admin/Auth/Profile", inertia.Props(props))
 	}))
 	rt.Put(p.Prefix+"/profile", protected(a.profile))
+	rt.Post(p.Prefix+"/profile/two-factor", protected(a.twoFactorManage))
+	rt.Get(p.Prefix+"/two-factor-challenge", local(a.twoFactorChallenge))
+	rt.Post(p.Prefix+"/two-factor-challenge", local(a.twoFactorChallenge))
 }
 func (a *accounts[U, P]) page(r *web.Request, name string, props inertia.Props) *web.Response {
 	if props == nil {
@@ -350,11 +375,32 @@ func (p *Panel) accountLimit(r *web.Request, key string, limit int) *web.Respons
 	return web.Fail(err)
 }
 func (a *accounts[U, P]) login(r *web.Request) *web.Response {
+	r.Session().Forget(a.pendingKey())
 	in, err := readAccountBody(r)
 	if err != nil {
 		return a.p.accountBodyError(r)
 	}
 	email, password := strings.ToLower(strings.TrimSpace(payloadText(in, "email"))), payloadText(in, "password")
+	u, err := a.findEmail(r, email)
+	if err != nil {
+		return web.Fail(err)
+	}
+	uid := ""
+	if u != nil {
+		uid = a.view(u)["id"].(string)
+	}
+	failureKey := a.failureKey(uid, email)
+	if a.cfg.AccountFailureLimit >= 0 {
+		if _, err := rate.Check(r, failureKey, a.failureLimit()); err != nil {
+			var over *rate.TooManyAttemptsError
+			if !errors.As(err, &over) {
+				return web.Fail(err)
+			}
+			a.p.logAuthEvent(r, LoginEventRateLimited, uid, email, "account_limit")
+			return accountError("email", a.p.tr(r).T("authAccountThrottled"), 429).
+				WithHeader("Retry-After", strconv.Itoa(max(1, int(over.RetryAfter.Seconds()))))
+		}
+	}
 	keys := []string{a.p.accountRateKey(r, "login", email), "asaka:" + a.p.Prefix + ":login-ip|" + r.IP()}
 	if res := a.p.accountLimit(r, keys[0], 5); res != nil {
 		a.p.logAuthEvent(r, LoginEventRateLimited, "", email, "rate_limited")
@@ -363,10 +409,6 @@ func (a *accounts[U, P]) login(r *web.Request) *web.Response {
 	if res := a.p.accountLimit(r, keys[1], 60); res != nil {
 		a.p.logAuthEvent(r, LoginEventRateLimited, "", email, "rate_limited")
 		return res
-	}
-	u, err := a.findEmail(r, email)
-	if err != nil {
-		return web.Fail(err)
 	}
 	var knownUserID string
 	if u != nil {
@@ -380,13 +422,38 @@ func (a *accounts[U, P]) login(r *web.Request) *web.Response {
 		}
 	}
 	remember, _ := in["remember"].(bool)
-	if err := auth.Attempt(r, email, password, remember); err != nil {
-		var input *web.InputError
-		if !errors.As(err, &input) {
-			return web.Fail(err)
+	validated, err := auth.Validate[U](r, email, password)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if validated == nil {
+		if a.cfg.AccountFailureLimit >= 0 {
+			if err := rate.Hit(r, failureKey, a.failureLimit()); err != nil {
+				return web.Fail(err)
+			}
 		}
 		a.p.logAuthEvent(r, LoginEventFailed, knownUserID, email, "invalid_credentials")
 		return accountError("email", a.p.tr(r).T("authInvalid"), 422)
+	}
+	v, err := loadTwoFactor(r, a.view(validated)["id"].(string))
+	if err != nil {
+		return web.Fail(err)
+	}
+	if v != nil && v.confirmed.Valid {
+		b, _ := json.Marshal(struct {
+			ID       string
+			Remember bool
+			Expires  int64
+			Keys     []string
+		}{a.view(validated)["id"].(string), remember, date.Now(r).Add(5 * time.Minute).Unix(), keys})
+		r.Session().Put(a.pendingKey(), string(b))
+		return accountRedirect(r, a.p.Prefix+"/two-factor-challenge")
+	}
+	if err := auth.Login(r, validated, remember); err != nil {
+		return web.Fail(err)
+	}
+	if err := rate.Clear(r, failureKey); err != nil {
+		return web.Fail(err)
 	}
 	for i, key := range keys {
 		// Successful logins still count toward the IP-wide limit.
@@ -463,6 +530,9 @@ func (a *accounts[U, P]) reset(r *web.Request) *web.Response {
 		if errors.As(err, &input) {
 			return accountError("email", a.p.tr(r).T("authResetInvalid"), 422)
 		}
+		return web.Fail(err)
+	}
+	if err := rate.Clear(r, a.failureKey(resetUserID, email)); err != nil {
 		return web.Fail(err)
 	}
 	a.p.logAuthEvent(r, LoginEventPasswordReset, resetUserID, email, "")
@@ -586,4 +656,23 @@ func (a *accounts[U, P]) profile(r *web.Request) *web.Response {
 		}
 	}
 	return accountRedirect(r, a.p.Prefix+"/profile")
+}
+
+func (a *accounts[U, P]) failureKey(uid, email string) string {
+	identity := "email:" + strings.ToLower(strings.TrimSpace(email))
+	if uid != "" {
+		identity = "user:" + uid
+	}
+	return "asaka:" + a.p.Prefix + ":account-failures:" + identity
+}
+func (a *accounts[U, P]) failureLimit() rate.Limit {
+	n := a.cfg.AccountFailureLimit
+	if n <= 0 {
+		n = 20
+	}
+	window := a.cfg.AccountFailureWindow
+	if window <= 0 {
+		window = time.Hour
+	}
+	return rate.Per(n, window)
 }

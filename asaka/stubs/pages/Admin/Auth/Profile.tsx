@@ -1,3 +1,4 @@
+import TwoFactorSettings from './TwoFactorSettings';
 import { Head } from '@inertiajs/react';
 import { Loader2, Save } from 'lucide-react';
 import { useState } from 'react';
@@ -6,9 +7,9 @@ import type { AsakaNotification } from '@/components/NotificationCenter';
 import { usePanelI18n } from '@/lib/i18n';
 import { accountInputClass, useAccountSubmit } from './AccountForm';
 
-export default function Profile({ panel, nav, user, flash, notifications }: {
+export default function Profile({ panel, nav, user, flash, notifications, two_factor_enabled }: {
     panel: PanelMeta; nav: NavItemDef[]; user: { id: number | string; name: string; email: string };
-    flash?: string | null; notifications?: AsakaNotification[] | null;
+    two_factor_enabled?: boolean; flash?: string | null; notifications?: AsakaNotification[] | null;
 }) {
     const { t } = usePanelI18n(panel);
     const [values, setValues] = useState<Record<string, string>>({ name: user.name, email: user.email, password: '', current_password: '' });
@@ -36,6 +37,7 @@ export default function Profile({ panel, nav, user, flash, notifications }: {
                     {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{t('saveProfile')}
                 </button></div>
             </form>
+            <TwoFactorSettings panel={panel} enabled={!!two_factor_enabled} />
         </div>
     </AdminLayout>;
 }

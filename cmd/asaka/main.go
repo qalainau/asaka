@@ -327,6 +327,10 @@ func installPublishedUI(force, mount, noSkill bool) error {
 		fmt.Printf("  %d. Install the icon package:\n       npm install lucide-react\n\n", step)
 		step++
 	}
+	if !hasPackageDependency("package.json", "qrcode-generator") {
+		fmt.Printf("  %d. Install the authenticator QR package:\n       npm install qrcode-generator\n\n", step)
+		step++
+	}
 	if !cssUpdated && !fileContains(filepath.Join("resources", "css", "app.css"), "@custom-variant dark") {
 		fmt.Printf("  %d. Enable class-based dark mode in resources/css/app.css:\n       @custom-variant dark (&:where(.dark, .dark *));\n\n", step)
 		step++

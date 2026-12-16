@@ -100,6 +100,7 @@ type Panel struct {
 
 	broadcastNotifications bool
 	externalNotifiers      []ExternalNotifier
+	loginAttackAlerts      *loginAttackState
 	impersonation          *ImpersonationConfig
 	plugins                []Plugin
 	pluginErrs             []error
@@ -538,6 +539,9 @@ func (p *Panel) WithGuard(next func(*web.Request) *web.Response) func(*web.Reque
 // accessControlError reports a panel that has no Guard, no enabled Auth and no
 // WithoutAuth, which Mount refuses to serve.
 func (p *Panel) accessControlError() error {
+	if p.loginAttackAlerts != nil && (len(p.externalNotifiers) == 0 || p.accounts == nil) {
+		return fmt.Errorf("asaka: WithLoginAttackAlerts requires WithAccounts and external notifiers")
+	}
 	if p.accounts == nil && p.Guard == nil && !(p.Auth != nil && p.Auth.Enabled) && !p.anonymous {
 		return fmt.Errorf("asaka: panel %q has no access control; call WithAuthGuard(...) or WithAuth(...), or WithoutAuth() to mount it publicly on purpose", p.Prefix)
 	}

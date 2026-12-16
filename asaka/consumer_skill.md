@@ -271,3 +271,9 @@ Stable hooks added: `data-asaka-search-option`, `data-asaka-custom-missing`, `da
 ### Security update notice (v0.58+)
 
 Use `panel.WithSecurityUpdates(asaka.SecurityUpdates{Authorize: func(r *web.Request) bool { return isAdministrator(r) }})` to check the running binary against the Go vulnerability database. RBAC needs `system.security.view`. `OnlyWhenAffected` hides healthy notices; `/system/security` stays available. Checks are asynchronous on authorized visits; doctor checks synchronously. Rebuild and redeploy after fixes; use govulncheck in CI for reachability.
+
+### Sign-in protection (v0.59)
+`Accounts.AccountFailureLimit` defaults to 20 failures across IPs per hour; zero uses defaults, negative disables it. `AccountFailureWindow` sets the window. Password reset and successful login clear the counter.
+`WithLoginAttackAlerts(LoginAttackAlerts{Window, Failures, DistinctAccounts, Cooldown})` requires external notifiers and detects panel-wide spraying in process memory.
+`Accounts.RequireTwoFactor` requires confirmed TOTP for panel sessions, with setup at Profile → Security. API/MCP tokens are unaffected. `TwoFactorIssuer` defaults to panel title.
+Run package migrations for `asaka_two_factor`. Password reset preserves 2FA; use a single-use recovery code or ask an administrator to verify identity and delete the user's 2FA row.
