@@ -10,7 +10,7 @@ require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/signintech/gopdf v0.39.1
-	go.laravel.com v0.3.0
+	go.laravel.com v0.4.0
 	golang.org/x/crypto v0.61.0
 	golang.org/x/mod v0.43.0
 )

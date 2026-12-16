@@ -69,7 +69,7 @@ type bkRun struct {
 	mu        sync.Mutex
 	runs      [][]int64
 	each      []int64
-	afterEach func(id int64)
+	afterEach func(ctx context.Context, id int64)
 }
 
 func (b *bkRun) ran() [][]int64 {
@@ -91,7 +91,7 @@ func (b *bkRun) reset() {
 }
 
 func (b *bkRun) actions() []asaka.Action {
-	each := func(_ context.Context, rec map[string]any, _ map[string]any) error {
+	each := func(ctx context.Context, rec map[string]any, _ map[string]any) error {
 		b.mu.Lock()
 		b.each = append(b.each, asaka.RecordInt(rec, "id"))
 		b.mu.Unlock()
@@ -99,7 +99,7 @@ func (b *bkRun) actions() []asaka.Action {
 		hook := b.afterEach
 		b.mu.Unlock()
 		if hook != nil {
-			hook(asaka.RecordInt(rec, "id"))
+			hook(ctx, asaka.RecordInt(rec, "id"))
 		}
 		switch fmt.Sprint(rec["title"]) {
 		case "shipped":
@@ -859,9 +859,14 @@ func TestWithEachStopsWhenTheRequestEnds(t *testing.T) {
 		ctx, cancel = context.WithCancel(ctx)
 		return ctx
 	})
-	e.run.afterEach = func(id int64) {
+	e.run.afterEach = func(ctx context.Context, id int64) {
 		if id == ids[1] {
 			cancel()
+			// v0.4.0's HTTP/1.1 connBody propagates parent cancellation via context.AfterFunc.
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Second):
+			}
 		}
 	}
 	as.PostJSON("/admin/bk-plain/actions/each", bkIDs(ids)).AssertFound()

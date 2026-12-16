@@ -524,7 +524,7 @@ func (p *Panel) systemWorkflowRetry(r *web.Request) *web.Response {
 	if info.Status != workflow.Failed {
 		return systemError(http.StatusUnprocessableEntity, p.tr(r).T("sysRetryFailedOnly"))
 	}
-	retried, err := workflow.From(r).Retry(r, info.ID)
+	retried, err := workflow.Retry(r, info.ID)
 	if err != nil {
 		return web.Fail(err)
 	}

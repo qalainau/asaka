@@ -101,7 +101,7 @@ func (p *Panel) requestTenants(r *web.Request) tenantChoice {
 		}
 	}
 	p.tenantChoice.Store(r, c)
-	r.OnFinish(func() { p.tenantChoice.Delete(r) })
+	r.AfterResponse(func() { p.tenantChoice.Delete(r) })
 	return c
 }
 
