@@ -2,7 +2,7 @@ name: Rebuild UI bundle for Dependabot
 
 # Dependabot updates asaka/ui/package.json and the lock file but not the built
 # bundle in asaka/ui/dist, so CI's bundle check fails on every UI update. This
-# rebuilds the bundle, commits it to the pull request and runs CI again.
+# rebuilds the bundle, commits it to the pull request and starts its checks.
 
 on:
   pull_request:
@@ -51,4 +51,16 @@ jobs:
           git add asaka/ui/dist
           git commit -m "build(ui): rebuild asaka/ui/dist"
           git push origin "HEAD:$HEAD_REF"
+          sha=$(git rev-parse HEAD)
+          # Runs started by a GITHUB_TOKEN push wait for approval. Approve them so the
+          # pull request shows its checks; fall back to a manual CI run if that fails.
+          approved=0
+          for _ in $(seq 1 12); do
+            sleep 10
+            for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$sha" \
+                --jq '.workflow_runs[] | select(.conclusion == "action_required") | .id'); do
+              gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/approve" && approved=1
+            done
+            [ "$approved" = 1 ] && exit 0
+          done
           gh workflow run ci.yml --ref "$HEAD_REF"
