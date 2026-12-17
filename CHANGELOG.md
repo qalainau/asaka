@@ -2,6 +2,11 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.60.3] - 2026-12-17
+
+### Fixed
+- The two-factor challenge (second sign-in step) said "The code or current password is invalid" although it has no password field. It now says "The code is invalid or has already been used." (new key `authTwoFactorCodeInvalid`, en/ja/ar). Checked in a browser: enabling with a QR code, the challenge, a wrong code, a reused code and a recovery code.
+
 ## [v0.60.2] - 2026-12-17
 
 ### Fixed

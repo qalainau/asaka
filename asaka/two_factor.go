@@ -308,7 +308,7 @@ func (a *accounts[U, P]) twoFactorChallenge(r *web.Request) *web.Response {
 			}
 		}
 		a.p.logAuthEvent(r, LoginEventFailed, pending.ID, email, "two_factor_invalid")
-		return accountError("code", a.p.tr(r).T("authTwoFactorInvalid"), 422)
+		return accountError("code", a.p.tr(r).T("authTwoFactorCodeInvalid"), 422)
 	}
 	if err = auth.Login(r, &u, pending.Remember); err != nil {
 		return web.Fail(err)

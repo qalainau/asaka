@@ -78,7 +78,7 @@ func TestTwoFactorLoginRecoveryAndReplay(t *testing.T) {
 		t.Fatal("pending login rotated session")
 	}
 	c.GetJSON("/accounts").AssertUnauthorized()
-	c.PostJSON("/accounts/two-factor-challenge", map[string]any{"code": "wrong"}).AssertStatus(422)
+	c.PostJSON("/accounts/two-factor-challenge", map[string]any{"code": "wrong"}).AssertStatus(422).AssertSee("The code is invalid or has already been used.").AssertDontSee("current password")
 	c.PostJSON("/accounts/two-factor-challenge", map[string]any{"code": tfCode(secret, date.Now(c.Context()))}).AssertStatus(422)
 	c.Travel(30 * time.Second)
 	c.PostJSON("/accounts/two-factor-challenge", map[string]any{"code": tfCode(secret, date.Now(c.Context()))}).AssertOK()
