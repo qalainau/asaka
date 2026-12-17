@@ -100,7 +100,7 @@ func accountEventFlows(t *testing.T, exact bool) {
 				login()
 				got = []string{}
 				c.PostJSON("/accounts/logout", nil).AssertOK()
-				check(flow, "UserAuthenticated", "LoggedOut")
+				check(flow, "UserAuthenticated", "CurrentDeviceLoggedOut")
 			case "register":
 				mailtest.New(c)
 				c.PostJSON("/accounts/register", map[string]any{"name": "New", "email": "new@example.com", "password": "password"}).AssertOK()

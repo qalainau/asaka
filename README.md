@@ -78,6 +78,8 @@ Asaka v0.60 requires Laravel for Go `v0.4.0`. Go uses the highest version any mo
 
 ## Status and tested databases
 
+
+
 Asaka is young: the first public release was on 2026-12-03, so expect rough edges and API changes between minor versions.
 
 **What CI runs** on every push to `main` and every pull request:
@@ -280,7 +282,9 @@ after verifying the owner's identity, an administrator can delete that user's
 `asaka_two_factor` row to allow enrollment again.
 See [Sign-in protection](docs/sign-in-protection.md) for deployment limits and recovery details.
 
-**Authentication events (v0.61).** `WithAccounts` dispatches Laravel for Go's auth events, so your listeners see sign-ins to the panel like any other. Laravel for Go dispatches `CredentialsValidated`, `LoggedIn`, `LoggedOut`, `PasswordResetLinkSent`, `PasswordReset`, `EmailVerified` and `OtherDevicesLoggedOut`; Asaka adds `LoginFailed` (wrong password, unknown email or wrong two-factor code), `LoginThrottled` (per-IP, per-email and account failure limits) and `Registered`. With two-factor on, `LoggedIn` fires after the code is accepted, not after the password. A listener's error or panic is reported and never blocks sign-in.
+Signing out of a `WithAccounts` panel signs out only this device. Other devices’ remember cookies keep working. Profile → Security also offers “Sign out of other devices”, requiring the current password. It keeps the current session and invalidates other sessions and remember cookies. Set `Accounts.OtherDevicesAllowed func(context.Context, *U) error` to refuse this action for a shared login; its error message is shown to the user.
+
+**Authentication events (v0.61).** `WithAccounts` dispatches Laravel for Go's auth events, so your listeners see sign-ins to the panel like any other. Laravel for Go dispatches `CredentialsValidated`, `LoggedIn`, `CurrentDeviceLoggedOut`, `PasswordResetLinkSent`, `PasswordReset`, `EmailVerified` and `OtherDevicesLoggedOut`; Asaka adds `LoginFailed` (wrong password, unknown email or wrong two-factor code), `LoginThrottled` (per-IP, per-email and account failure limits) and `Registered`. With two-factor on, `LoggedIn` fires after the code is accepted, not after the password. A listener's error or panic is reported and never blocks sign-in.
 
 ```go
 laravel.Listen(func(ctx context.Context, e auth.LoginFailed[models.User]) error {
@@ -327,6 +331,8 @@ RowActions: []asaka.Action{
 The button appears on the record's View and Edit pages only while a run waits for that token. Pressing it checks the tenant, the record policy, `Authorize` and that the run still waits, then calls `workflow.Resume`. Wait for each token once in your workflow (or put `run.ID()` in it): with an asynchronous queue, two quick presses can deliver two values. Production needs `workflow.CreateTables` in a migration and a queue worker.
 
 ## Queued CSV import & export
+
+Laravel for Go v0.4.0 ends a request when its body stops arriving for 60 seconds. Large CSV uploads on slow connections can be cut off. Raise the limit with `SERVER_BODY_TIMEOUT=300` (seconds), and keep nginx `client_body_timeout` in line. See [limiting connections](https://go.laravel.com/docs/deployment#limiting-connections).
 
 By default the asynchronous CSV import and export run in a goroutine of the web process, so a restart loses them. With `WithQueuedCSV` (v0.18+) they run as jobs of the Laravel for Go queue (`asaka.import_csv`, `asaka.export_csv`):
 
@@ -930,6 +936,8 @@ go run .
 Open `http://127.0.0.1:8000/admin`.
 
 ## Testing
+
+`asakatest.LiveCheck(client, method, path, field, payload)` sends a Precognition request for one field and returns the framework's `*webtest.Response`. `AssertLiveValid(t, client, method, path, field, payload)` requires 204 and `Precognition-Success`. `AssertLiveInvalid` takes the same arguments and requires 422 with an error on exactly that field. `AssertIndexRows(t, client, path, n)` checks the current Inertia index page's record count.
 
 ```bash
 # Go unit tests, asakatest helpers, CLI tests, and embedded stub verification

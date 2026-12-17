@@ -41,7 +41,9 @@ type Accounts[U auth.MustVerifyEmail] struct {
 	TwoFactorIssuer      string
 	// TwoFactorAllowed may refuse confirming two-factor for a user (such as a shared
 	// demo account); its error message is shown on the code field.
-	TwoFactorAllowed     func(context.Context, *U) error
+	TwoFactorAllowed func(context.Context, *U) error
+	// OtherDevicesAllowed may refuse signing out other devices for shared accounts.
+	OtherDevicesAllowed  func(context.Context, *U) error
 	RequireVerifiedEmail bool
 	NameColumn           string
 	EmailColumn          string
@@ -275,7 +277,7 @@ func (a *accounts[U, P]) mount(rt *routing.Router) {
 			uid = fmt.Sprint(v["id"])
 			email = fmt.Sprint(v["email"])
 		}
-		if err := auth.Logout(r); err != nil {
+		if err := auth.LogoutCurrentDevice(r); err != nil {
 			return web.Fail(err)
 		}
 		p.logAuthEvent(r, LoginEventLogout, uid, email, "")
@@ -334,10 +336,12 @@ func (a *accounts[U, P]) mount(rt *routing.Router) {
 			return web.Fail(err)
 		}
 		props["two_factor_enabled"] = v != nil && v.confirmed.Valid
+		props["other_devices_enabled"] = true
 		return inertia.Render("Admin/Auth/Profile", inertia.Props(props))
 	}))
 	rt.Put(p.Prefix+"/profile", protected(a.profile))
 	rt.Post(p.Prefix+"/profile/two-factor", protected(a.twoFactorManage))
+	rt.Post(p.Prefix+"/profile/other-devices", protected(a.otherDevices))
 	rt.Get(p.Prefix+"/two-factor-challenge", local(a.twoFactorChallenge))
 	rt.Post(p.Prefix+"/two-factor-challenge", local(a.twoFactorChallenge))
 }
@@ -707,4 +711,29 @@ func (a *accounts[U, P]) failureLimit() rate.Limit {
 		window = time.Hour
 	}
 	return rate.Per(n, window)
+}
+
+func (a *accounts[U, P]) otherDevices(r *web.Request) *web.Response {
+	in, err := readAccountBody(r)
+	if err != nil {
+		return a.p.accountBodyError(r)
+	}
+	if res := a.p.accountLimit(r, "asaka:"+a.p.Prefix+":other-devices:"+auth.ID(r), 5); res != nil {
+		return res
+	}
+	if a.cfg.OtherDevicesAllowed != nil {
+		if err := a.cfg.OtherDevicesAllowed(r, auth.User[U](r)); err != nil {
+			return accountError("current_password", err.Error(), 422)
+		}
+	}
+	password := payloadText(in, "current_password")
+	if !auth.CheckPassword(r, password) {
+		return accountError("current_password", a.p.tr(r).T("authCurrentPassword"), 422)
+	}
+	if err := auth.UpdatePassword(r, password); err != nil {
+		return web.Fail(err)
+	}
+	v := a.view(auth.User[U](r))
+	a.p.logAuthEvent(r, LoginEventLogout, auth.ID(r), fmt.Sprint(v["email"]), "other_devices")
+	return web.JSON(map[string]any{"status": a.p.tr(r).T("authOtherDevicesSignedOut")})
 }

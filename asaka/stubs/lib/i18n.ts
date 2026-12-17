@@ -78,6 +78,8 @@ export function registerPanelI18n(cfg?: PanelI18nConfig | null) {
 
 const MESSAGES: Record<string, Record<string, string>> = {
     en: {
+        otherDevicesTitle: "Sign out of other devices",
+        authOtherDevicesSignedOut: "Signed out of your other devices.",
 		"twoFactorTitle": "Two-factor authentication",
 		"twoFactorCode": "Authentication code",
 		"twoFactorRecovery": "Recovery code",
@@ -722,6 +724,8 @@ const MESSAGES: Record<string, Record<string, string>> = {
         commentsMentionHint: 'Mention teammate',
     },
     ja: {
+        otherDevicesTitle: "ほかの端末からサインアウト",
+        authOtherDevicesSignedOut: "ほかの端末からサインアウトしました。",
 		"twoFactorTitle": "二要素認証",
 		"twoFactorCode": "認証コード",
 		"twoFactorRecovery": "復旧コード",
@@ -1366,6 +1370,8 @@ const MESSAGES: Record<string, Record<string, string>> = {
         customFieldMissing: 'カスタムフィールド {name} が登録されていません。registerAsakaField(...) を呼び出してください。',
     },
     ar: {
+        otherDevicesTitle: "تسجيل الخروج من الأجهزة الأخرى",
+        authOtherDevicesSignedOut: "تم تسجيل الخروج من أجهزتك الأخرى.",
 		"twoFactorTitle": "المصادقة الثنائية",
 		"twoFactorCode": "رمز المصادقة",
 		"twoFactorRecovery": "رمز الاسترداد",

@@ -83,6 +83,12 @@ func TestVerifyAppOneLineOnSQLiteWithoutPriorWithContract(t *testing.T) {
 	}
 	client := laraveltest.New(t, opts, laraveltest.RefreshDatabase, laraveltest.Env(env))
 
+	asakatest.AssertIndexRows(t, client, "/admin/orders", 0)
+	asakatest.LiveCheck(client, "POST", "/admin/orders", "title", map[string]any{"title": "Valid"}).AssertStatus(204)
+	asakatest.AssertLiveValid(t, client, "POST", "/admin/orders", "title", map[string]any{"title": "Valid"})
+	asakatest.AssertLiveInvalid(t, client, "POST", "/admin/orders", "title", map[string]any{"title": ""})
+	asakatest.AssertIndexRows(t, client, "/admin/orders", 0)
+
 	// One-line verification runs SQLite Doctor + Form Contract + Valid Create + SavedViews isolation!
 	asakatest.VerifyApp(t, panel, client, asakatest.ContractWrites(), asakatest.ContractSavedViews(nil))
 

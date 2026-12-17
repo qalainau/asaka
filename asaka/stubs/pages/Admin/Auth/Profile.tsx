@@ -1,3 +1,4 @@
+import OtherDevicesSettings from './OtherDevicesSettings';
 import TwoFactorSettings from './TwoFactorSettings';
 import { Head } from '@inertiajs/react';
 import { Loader2, Save } from 'lucide-react';
@@ -7,9 +8,9 @@ import type { AsakaNotification } from '@/components/NotificationCenter';
 import { usePanelI18n } from '@/lib/i18n';
 import { accountInputClass, useAccountSubmit } from './AccountForm';
 
-export default function Profile({ panel, nav, user, flash, notifications, two_factor_enabled }: {
+export default function Profile({ panel, nav, user, flash, notifications, two_factor_enabled, other_devices_enabled }: {
     panel: PanelMeta; nav: NavItemDef[]; user: { id: number | string; name: string; email: string };
-    two_factor_enabled?: boolean; flash?: string | null; notifications?: AsakaNotification[] | null;
+    other_devices_enabled?: boolean; two_factor_enabled?: boolean; flash?: string | null; notifications?: AsakaNotification[] | null;
 }) {
     const { t } = usePanelI18n(panel);
     const [values, setValues] = useState<Record<string, string>>({ name: user.name, email: user.email, password: '', current_password: '' });
@@ -38,6 +39,7 @@ export default function Profile({ panel, nav, user, flash, notifications, two_fa
                 </button></div>
             </form>
             <TwoFactorSettings panel={panel} enabled={!!two_factor_enabled} />
+            {other_devices_enabled && <OtherDevicesSettings panel={panel} />}
         </div>
     </AdminLayout>;
 }

@@ -2,6 +2,18 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.62.0] - 2026-12-17
+
+### Added
+- Profile action to sign out of other devices with the current password, plus the `Accounts.OtherDevicesAllowed` hook for shared logins.
+- `asakatest.LiveCheck`, `AssertLiveValid`, `AssertLiveInvalid` and `AssertIndexRows` helpers.
+
+### Changed
+- Signing out keeps other devices' remember cookies working.
+
+### Docs
+- Explain `SERVER_BODY_TIMEOUT` for CSV uploads over slow connections.
+
 ## [v0.61.0] - 2026-12-17
 
 ### Added

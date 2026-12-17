@@ -285,7 +285,7 @@ func (m *mcpRequest) server() *mcp.Server {
 	if name == "" {
 		name = m.p.Title
 	}
-	server := mcp.NewServer(&mcp.Implementation{Name: name, Version: "0.61.0"}, &mcp.ServerOptions{Instructions: cfg.Instructions})
+	server := mcp.NewServer(&mcp.Implementation{Name: name, Version: "0.62.0"}, &mcp.ServerOptions{Instructions: cfg.Instructions})
 	m.register(server)
 	return server
 }
