@@ -1,0 +1,54 @@
+name: Rebuild UI bundle for Dependabot
+
+# Dependabot updates asaka/ui/package.json and the lock file but not the built
+# bundle in asaka/ui/dist, so CI's bundle check fails on every UI update. This
+# rebuilds the bundle, commits it to the pull request and runs CI again.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - asaka/ui/package.json
+      - asaka/ui/package-lock.json
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  rebuild:
+    if: github.actor == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.head_ref }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: asaka/ui/package-lock.json
+
+      - name: Build
+        run: |
+          npm ci --prefix asaka/ui
+          npm run build:asaka-ui --prefix asaka/ui
+
+      - name: Commit and rerun CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          if git diff --quiet -- asaka/ui/dist; then
+            echo "Bundle already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add asaka/ui/dist
+          git commit -m "build(ui): rebuild asaka/ui/dist"
+          git push origin "HEAD:$HEAD_REF"
+          gh workflow run ci.yml --ref "$HEAD_REF"
