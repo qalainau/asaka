@@ -119,7 +119,7 @@ func (p *Panel) handleRelatedList(r *web.Request, res *Resource) *web.Response {
 		}
 		if len(searchOr) > 0 {
 			whereParts = append(whereParts, "("+strings.Join(searchOr, " OR ")+")")
-			args = append(args, "%"+search+"%")
+			args = append(args, "%"+escapeLike(search)+"%")
 		}
 	}
 
@@ -203,7 +203,7 @@ func (p *Panel) handleRelatedManyToManyList(
 		}
 		if len(searchOr) > 0 {
 			whereParts = append(whereParts, "("+strings.Join(searchOr, " OR ")+")")
-			args = append(args, "%"+search+"%")
+			args = append(args, "%"+escapeLike(search)+"%")
 		}
 	}
 	// The rows of the target are read as its own Resources read them: their
@@ -744,7 +744,7 @@ func (p *Panel) handleRelatedAttachableOptions(r *web.Request, res *Resource) *w
 	argIdx := 1
 	if q != "" {
 		whereParts = append(whereParts, p.Dialect.ILIKE(quoteIdent(titleCol), fmt.Sprintf("$%d", argIdx)))
-		args = append(args, "%"+q+"%")
+		args = append(args, "%"+escapeLike(q)+"%")
 		argIdx++
 	}
 	if rel.userRoles && !p.isUserRolesSuperAdmin(r) {

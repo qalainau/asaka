@@ -165,6 +165,20 @@ func OrdersResource() *asaka.Resource {
 }
 ```
 
+## Live validation (v0.61)
+
+Create and edit forms check a field against the server as soon as the user leaves it, before they press Save. The check runs the same rules as a save: required, formats, `MakeUnique`, period locks, schema locks and `HasManySync` rows. Only the field the user left is reported, and only when its value changed, so tabbing through an empty form shows nothing.
+
+A check never saves. It skips `Hooks.BeforeCreate` / `BeforeUpdate` and the after hooks, document numbering, model events, record history and notifications, because your code there may have side effects; the real save still runs all of them. File fields are not sent and are not required during a check. The check uses Laravel for Go's Precognition headers (`Precognition: true`, `Precognition-Validate-Only`), so authorization, tenant scope and record policies apply as they do on save.
+
+Live validation is on for every resource. Turn it off for one resource:
+
+```go
+asaka.Resource{Slug: "orders", DisableLiveValidation: true /* … */}
+```
+
+Search boxes, filters, Cmd+K and relation search treat `%` and `_` as plain characters (since v0.61): searching `100%` finds `100% cotton`, not `1000 units`.
+
 ## Accounts: sign in, reset, verify, profile
 
 After upgrading from v0.27, run `asaka install --force` to re-copy `resources/js/pages/Admin/Auth/` and `resources/js/components/AdminLayout.tsx` (back up and reapply application customizations). The new Auth pages include `current_password`, required to change email or password in both auth modes; `WithAccounts` requires the new pages and layout.
@@ -265,6 +279,15 @@ Password resets keep 2FA enabled. If the authenticator is lost, use a recovery c
 after verifying the owner's identity, an administrator can delete that user's
 `asaka_two_factor` row to allow enrollment again.
 See [Sign-in protection](docs/sign-in-protection.md) for deployment limits and recovery details.
+
+**Authentication events (v0.61).** `WithAccounts` dispatches Laravel for Go's auth events, so your listeners see sign-ins to the panel like any other. Laravel for Go dispatches `CredentialsValidated`, `LoggedIn`, `LoggedOut`, `PasswordResetLinkSent`, `PasswordReset`, `EmailVerified` and `OtherDevicesLoggedOut`; Asaka adds `LoginFailed` (wrong password, unknown email or wrong two-factor code), `LoginThrottled` (per-IP, per-email and account failure limits) and `Registered`. With two-factor on, `LoggedIn` fires after the code is accepted, not after the password. A listener's error or panic is reported and never blocks sign-in.
+
+```go
+laravel.Listen(func(ctx context.Context, e auth.LoginFailed[models.User]) error {
+    slog.WarnContext(ctx, "panel sign-in failed", "login", e.Login)
+    return nil
+}),
+```
 
 
 ## System pages

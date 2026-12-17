@@ -96,3 +96,24 @@ These layers do not provide breached-password checks, phishing-resistant
 authentication, upstream identity-provider protection, or network-level abuse
 filtering. Protect mail accounts and external notification destinations, use
 TLS, and choose cache and session stores appropriate for your deployment.
+
+## Listening to sign-in events (v0.61)
+
+`WithAccounts` dispatches Laravel for Go's auth events, so you can log or alert on panel sign-ins with an ordinary listener:
+
+| Event | When |
+| --- | --- |
+| `auth.LoginFailed[U]` | Wrong password, unknown email (`User` is nil) or wrong two-factor code. |
+| `auth.LoginThrottled` | The IP limit, the per-email limit or the account failure limit refused an attempt. `RetryAfter` says how long. |
+| `auth.CredentialsValidated[U]` | The password was correct (before the two-factor step, if any). |
+| `auth.LoggedIn[U]` | A session was created: after the password, or after the two-factor code when two-factor is on. |
+| `auth.Registered[U]` | Self-registration created an account. |
+
+Laravel for Go also dispatches `LoggedOut`, `PasswordResetLinkSent`, `PasswordReset`, `EmailVerified` and `OtherDevicesLoggedOut` from the calls Asaka makes. A listener's error or panic is reported and never blocks sign-in. Events never carry the password.
+
+```go
+laravel.Listen(func(ctx context.Context, e auth.LoginThrottled) error {
+    slog.WarnContext(ctx, "panel sign-in throttled", "login", e.Login, "ip", e.IP, "retry_after", e.RetryAfter)
+    return nil
+}),
+```

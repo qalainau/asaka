@@ -264,6 +264,9 @@ func (p *Panel) redirectToIndex(res *Resource) *web.Response {
 }
 
 func (p *Panel) handleStoreModel(r *web.Request, res *Resource) *web.Response {
+	if r.IsAttemptingPrecognition() {
+		return p.liveValidation(r, res, false)
+	}
 	if !res.Policy.AllowsCreate(r) {
 		return web.Abort(http.StatusForbidden)
 	}
@@ -392,6 +395,9 @@ func (p *Panel) authorizeRecord(r *web.Request, res *Resource, key any, allowed 
 }
 
 func (p *Panel) handleUpdateModel(r *web.Request, res *Resource) *web.Response {
+	if r.IsAttemptingPrecognition() {
+		return p.liveValidation(r, res, true)
+	}
 	if !res.Policy.AllowsUpdate(r) {
 		return web.Abort(http.StatusForbidden)
 	}

@@ -100,12 +100,12 @@ func TestBuildQueryBuilderClause_TextOperators(t *testing.T) {
 		wantSQL  string
 		wantArgs []any
 	}{
-		{"contains", "ORD", `(CAST(base."order_number" AS TEXT) ILIKE $1)`, []any{"%ORD%"}},
-		{"not_contains", "TEST", `(CAST(base."order_number" AS TEXT) NOT ILIKE $1)`, []any{"%TEST%"}},
+		{"contains", "ORD", `(CAST(base."order_number" AS TEXT) ILIKE $1 ESCAPE '\')`, []any{"%ORD%"}},
+		{"not_contains", "TEST", `(CAST(base."order_number" AS TEXT) NOT ILIKE $1 ESCAPE '\')`, []any{"%TEST%"}},
 		{"=", "ORD-1", `(base."order_number" = $1)`, []any{"ORD-1"}},
 		{"!=", "ORD-2", `(base."order_number" != $1)`, []any{"ORD-2"}},
-		{"starts_with", "ORD-", `(CAST(base."order_number" AS TEXT) ILIKE $1)`, []any{"ORD-%"}},
-		{"ends_with", "-99", `(CAST(base."order_number" AS TEXT) ILIKE $1)`, []any{"%-99"}},
+		{"starts_with", "ORD-", `(CAST(base."order_number" AS TEXT) ILIKE $1 ESCAPE '\')`, []any{"ORD-%"}},
+		{"ends_with", "-99", `(CAST(base."order_number" AS TEXT) ILIKE $1 ESCAPE '\')`, []any{"%-99"}},
 		{"is_blank", "", `((base."order_number" IS NULL OR base."order_number" = ''))`, nil},
 		{"is_not_blank", "", `((base."order_number" IS NOT NULL AND base."order_number" != ''))`, nil},
 		{"contains", "   ", "", nil},
@@ -271,7 +271,7 @@ func TestBuildFilterWhere_QueryBuilderIntegration(t *testing.T) {
 	wantWhere := []string{
 		"1=1",
 		`base."status" = $1`,
-		`(CAST(base."order_number" AS TEXT) ILIKE $2 OR base."amount" >= $3)`,
+		`(CAST(base."order_number" AS TEXT) ILIKE $2 ESCAPE '\' OR base."amount" >= $3)`,
 	}
 	if !reflect.DeepEqual(where, wantWhere) {
 		t.Errorf("where = %#v, want %#v", where, wantWhere)

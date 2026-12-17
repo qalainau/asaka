@@ -105,7 +105,7 @@ func buildQueryBuilderClause(f Filter, rawJSON string, argIdx int, d Dialect) (s
 					continue
 				}
 				parts = append(parts, d.ILIKE(col, fmt.Sprintf("$%d", nextIdx)))
-				args = append(args, "%"+val+"%")
+				args = append(args, "%"+escapeLike(val)+"%")
 				nextIdx++
 			case "not_contains":
 				if val == "" {
@@ -118,7 +118,7 @@ func buildQueryBuilderClause(f Filter, rawJSON string, argIdx int, d Dialect) (s
 					match = "NOT (" + match + ")"
 				}
 				parts = append(parts, match)
-				args = append(args, "%"+val+"%")
+				args = append(args, "%"+escapeLike(val)+"%")
 				nextIdx++
 			case "=", "!=":
 				if val == "" {
@@ -132,14 +132,14 @@ func buildQueryBuilderClause(f Filter, rawJSON string, argIdx int, d Dialect) (s
 					continue
 				}
 				parts = append(parts, d.ILIKE(col, fmt.Sprintf("$%d", nextIdx)))
-				args = append(args, val+"%")
+				args = append(args, escapeLike(val)+"%")
 				nextIdx++
 			case "ends_with":
 				if val == "" {
 					continue
 				}
 				parts = append(parts, d.ILIKE(col, fmt.Sprintf("$%d", nextIdx)))
-				args = append(args, "%"+val)
+				args = append(args, "%"+escapeLike(val))
 				nextIdx++
 			case "is_blank":
 				parts = append(parts, fmt.Sprintf(`(%s IS NULL OR %s = '')`, col, col))

@@ -13,7 +13,9 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/crypt"
@@ -280,10 +282,16 @@ func (a *accounts[U, P]) twoFactorChallenge(r *web.Request) *web.Response {
 	email := a.view(&u)["email"].(string)
 	if a.cfg.AccountFailureLimit >= 0 {
 		if _, e := rate.Check(r, a.failureKey(pending.ID, email), a.failureLimit()); e != nil {
-			return accountError("code", a.p.tr(r).T("authAccountThrottled"), 429)
+			var over *rate.TooManyAttemptsError
+			if !errors.As(e, &over) {
+				return web.Fail(e)
+			}
+			dispatchAccountEvent(r, auth.LoginThrottled{Login: email, IP: r.IP(), RetryAfter: over.RetryAfter})
+			return accountError("code", a.p.tr(r).T("authAccountThrottled"), 429).WithHeader("Retry-After", strconv.Itoa(max(1, int((over.RetryAfter+time.Second-1)/time.Second))))
 		}
 	}
 	if res := a.p.accountLimit(r, "asaka:"+a.p.Prefix+":two-factor:"+pending.ID, 5); res != nil {
+		loginThrottled(r, email, res)
 		if a.cfg.AccountFailureLimit >= 0 {
 			if err := rate.Hit(r, a.failureKey(pending.ID, email), a.failureLimit()); err != nil {
 				return web.Fail(err)
@@ -302,6 +310,7 @@ func (a *accounts[U, P]) twoFactorChallenge(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if !ok {
+		dispatchAccountEvent(r, auth.LoginFailed[U]{User: &u, Login: email})
 		if a.cfg.AccountFailureLimit >= 0 {
 			if err = rate.Hit(r, a.failureKey(pending.ID, email), a.failureLimit()); err != nil {
 				return web.Fail(err)

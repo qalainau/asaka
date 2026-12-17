@@ -2,6 +2,16 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.61.0] - 2026-12-17
+
+### Added
+- **Live validation** on create and edit forms (Laravel for Go Precognition). Leaving a changed field checks it against the server's rules (required, formats, unique, period and schema locks, `HasManySync` rows) and shows that field's error before Save. A check never saves and never runs hooks, numbering, model events, history or notifications. On by default; `Resource.DisableLiveValidation` turns it off. New resource prop `live_validation`.
+- `WithAccounts` dispatches Laravel for Go auth events that its own steps skipped: `LoginFailed` (wrong password, unknown email, wrong two-factor code), `LoginThrottled` (IP, email and account failure limits) and `Registered`. Listener errors and panics are reported and do not block sign-in.
+
+### Fixed
+- Search, filters (contains, starts with, ends with, not contains), Cmd+K, relation search, exports and PDFs treated `%` and `_` in the search text as wildcards. They now match literally on PostgreSQL, MySQL and SQLite.
+- The two-factor account limit returns `Retry-After`, and a cache failure there is reported as an error instead of a 429.
+
 ## [v0.60.3] - 2026-12-17
 
 ### Fixed

@@ -75,7 +75,7 @@ func (p *Panel) handleGlobalSearch(r *web.Request) *web.Response {
 		conn := db.From(r)
 		qctx, cancel := p.queryCtx(r)
 		defer cancel()
-		pattern := "%" + q + "%"
+		pattern := "%" + escapeLike(q) + "%"
 
 		for _, res := range p.Resources {
 			if !res.Policy.AllowsView(r) {

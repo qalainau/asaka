@@ -82,7 +82,7 @@ func TestDialectNormalizationAndCapabilities(t *testing.T) {
 func TestDialectExpressionHelpers(t *testing.T) {
 	t.Run("postgres", func(t *testing.T) {
 		d := DialectPostgres
-		if got, want := d.ILIKE(`base."name"`, "$1"), `CAST(base."name" AS TEXT) ILIKE $1`; got != want {
+		if got, want := d.ILIKE(`base."name"`, "$1"), `CAST(base."name" AS TEXT) ILIKE $1 ESCAPE '\'`; got != want {
 			t.Errorf("ILIKE() = %q, want %q", got, want)
 		}
 		if got, want := d.CastFloat(`COALESCE(SUM(base."amount"), 0)`), `(COALESCE(SUM(base."amount"), 0))::float8`; got != want {
@@ -98,7 +98,7 @@ func TestDialectExpressionHelpers(t *testing.T) {
 
 	t.Run("default zero value behaves like postgres", func(t *testing.T) {
 		var d Dialect
-		if got, want := d.ILIKE(`base."name"`, "$1"), `CAST(base."name" AS TEXT) ILIKE $1`; got != want {
+		if got, want := d.ILIKE(`base."name"`, "$1"), `CAST(base."name" AS TEXT) ILIKE $1 ESCAPE '\'`; got != want {
 			t.Errorf("ILIKE() = %q, want %q", got, want)
 		}
 		if got, want := d.CastFloat(`base."amount"`), `(base."amount")::float8`; got != want {
@@ -114,7 +114,7 @@ func TestDialectExpressionHelpers(t *testing.T) {
 
 	t.Run("sqlite", func(t *testing.T) {
 		d := DialectSQLite
-		if got, want := d.ILIKE(`base."name"`, "$1"), `LOWER(CAST(base."name" AS TEXT)) LIKE LOWER($1)`; got != want {
+		if got, want := d.ILIKE(`base."name"`, "$1"), `LOWER(CAST(base."name" AS TEXT)) LIKE LOWER($1) ESCAPE '\'`; got != want {
 			t.Errorf("ILIKE() = %q, want %q", got, want)
 		}
 		if got, want := d.CastFloat(`COALESCE(SUM(base."amount"), 0)`), `CAST(COALESCE(SUM(base."amount"), 0) AS REAL)`; got != want {

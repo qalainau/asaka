@@ -177,7 +177,7 @@ func (p *Panel) fieldOptions(r *web.Request, res *Resource, field Field, q strin
 	argIdx := 1
 	if q != "" {
 		whereParts = append(whereParts, p.Dialect.ILIKE(quoteIdent(target.RelationLabelCol), fmt.Sprintf("$%d", argIdx)))
-		args = append(args, "%"+q+"%")
+		args = append(args, "%"+escapeLike(q)+"%")
 		argIdx++
 	}
 	whereParts, args, _ = p.appendTargetOptionWhere(r, res, target.RelationTable, whereParts, args, argIdx)

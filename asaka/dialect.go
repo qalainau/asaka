@@ -56,15 +56,20 @@ func (d Dialect) Placeholder(index int) string {
 	return fmt.Sprintf("$%d", index)
 }
 
+// escapeLike makes user input literal inside a LIKE pattern.
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s)
+}
+
 // ILIKE returns a dialect-appropriate case-insensitive pattern match expression.
 func (d Dialect) ILIKE(expr, placeholder string) string {
 	switch d.Normalized() {
 	case DialectSQLite:
-		return fmt.Sprintf("LOWER(CAST(%s AS TEXT)) LIKE LOWER(%s)", expr, placeholder)
+		return fmt.Sprintf("LOWER(CAST(%s AS TEXT)) LIKE LOWER(%s) ESCAPE '\\'", expr, placeholder)
 	case DialectMySQL:
-		return fmt.Sprintf("LOWER(CAST(%s AS CHAR)) LIKE LOWER(%s)", expr, placeholder)
+		return fmt.Sprintf("LOWER(CAST(%s AS CHAR)) LIKE LOWER(%s) ESCAPE '\\\\'", expr, placeholder)
 	default:
-		return fmt.Sprintf("CAST(%s AS TEXT) ILIKE %s", expr, placeholder)
+		return fmt.Sprintf("CAST(%s AS TEXT) ILIKE %s ESCAPE '\\'", expr, placeholder)
 	}
 }
 

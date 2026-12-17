@@ -1,3 +1,4 @@
+import { useLiveValidation } from '@/lib/liveValidation';
 import { Head, Link, router } from '@inertiajs/react';
 import { ArrowLeft, Loader2, Save } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -19,6 +20,7 @@ import { applyNodePatches } from '@/lib/schemaPatch';
 import { useUnsavedChanges } from '@/lib/unsaved';
 
 type ResourceSchemaProp = {
+    live_validation?: boolean;
     slug: string;
     label: string;
     singular_label: string;
@@ -76,6 +78,8 @@ export default function ResourceCreate({
             : (resource.fields ?? []).map((f) => ({ kind: 'field', field: f })),
     );
 
+    const validation = useLiveValidation(`${panel.prefix}/${resource.slug}`, "POST", resource.live_validation !== false && !saving, formData, setErrors, nodes);
+
     const handleFieldChange = async (name: string, value: unknown) => {
         const prevState = formData;
         const nextState = { ...formData, [name]: value };
@@ -111,6 +115,7 @@ export default function ResourceCreate({
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        validation.cancel();
         setSaving(true);
         setErrors({});
         try {
@@ -183,7 +188,7 @@ export default function ResourceCreate({
                     </div>
                 )}
 
-                <form data-asaka-form="record" data-asaka-live={liveResponses} data-asaka-live-error={liveError ? 'true' : undefined} onSubmit={handleSubmit} className="space-y-5">
+                <form onFocus={validation.onFocus} onBlur={validation.onBlur} data-asaka-form="record" data-asaka-live={liveResponses} data-asaka-live-error={liveError ? 'true' : undefined} onSubmit={handleSubmit} className="space-y-5">
                     <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
                         {errors._form && (
                             <div

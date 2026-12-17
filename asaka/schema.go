@@ -1187,6 +1187,8 @@ type Resource struct {
 	DisablePresence   bool
 	DisableComments   bool
 	DisableLiveFields bool
+	// DisableLiveValidation disables blur validation; Precognition requests still never save.
+	DisableLiveValidation bool
 	// Approval defines a declarative multi-stage approval flow for this Resource.
 	Approval *ApprovalFlow
 	// BusinessRules defines declarative business-anomaly checks for this Resource.

@@ -14,6 +14,7 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/inertia"
 	"go.laravel.com/mail"
 	"go.laravel.com/model"
@@ -40,7 +41,7 @@ type Accounts[U auth.MustVerifyEmail] struct {
 	TwoFactorIssuer      string
 	// TwoFactorAllowed may refuse confirming two-factor for a user (such as a shared
 	// demo account); its error message is shown on the code field.
-	TwoFactorAllowed func(context.Context, *U) error
+	TwoFactorAllowed     func(context.Context, *U) error
 	RequireVerifiedEmail bool
 	NameColumn           string
 	EmailColumn          string
@@ -377,6 +378,28 @@ func (p *Panel) accountLimit(r *web.Request, key string, limit int) *web.Respons
 	}
 	return web.Fail(err)
 }
+
+// Auth observers must not interrupt account operations. The framework uses an
+// internal dispatch-and-report helper; report errors and recover listener panics
+// around the public dispatcher for these account operations.
+func dispatchAccountEvent(r *web.Request, e any) {
+	defer func() {
+		if p := recover(); p != nil {
+			r.Report(fmt.Errorf("asaka: listener of %T panicked: %v", e, p))
+		}
+	}()
+	if err := event.Dispatch(r, e); err != nil {
+		r.Report(err)
+	}
+}
+func loginThrottled(r *web.Request, login string, res *web.Response) {
+	if res.Status != http.StatusTooManyRequests {
+		return
+	}
+	// accountLimit's Retry-After is rounded up to seconds for HTTP clients.
+	seconds, _ := strconv.Atoi(res.Header.Get("Retry-After"))
+	dispatchAccountEvent(r, auth.LoginThrottled{Login: login, IP: r.IP(), RetryAfter: time.Duration(seconds) * time.Second})
+}
 func (a *accounts[U, P]) login(r *web.Request) *web.Response {
 	r.Session().Forget(a.pendingKey())
 	in, err := readAccountBody(r)
@@ -399,6 +422,7 @@ func (a *accounts[U, P]) login(r *web.Request) *web.Response {
 			if !errors.As(err, &over) {
 				return web.Fail(err)
 			}
+			dispatchAccountEvent(r, auth.LoginThrottled{Login: email, IP: r.IP(), RetryAfter: over.RetryAfter})
 			a.p.logAuthEvent(r, LoginEventRateLimited, uid, email, "account_limit")
 			return accountError("email", a.p.tr(r).T("authAccountThrottled"), 429).
 				WithHeader("Retry-After", strconv.Itoa(max(1, int(over.RetryAfter.Seconds()))))
@@ -406,10 +430,12 @@ func (a *accounts[U, P]) login(r *web.Request) *web.Response {
 	}
 	keys := []string{a.p.accountRateKey(r, "login", email), "asaka:" + a.p.Prefix + ":login-ip|" + r.IP()}
 	if res := a.p.accountLimit(r, keys[0], 5); res != nil {
+		loginThrottled(r, email, res)
 		a.p.logAuthEvent(r, LoginEventRateLimited, "", email, "rate_limited")
 		return res
 	}
 	if res := a.p.accountLimit(r, keys[1], 60); res != nil {
+		loginThrottled(r, email, res)
 		a.p.logAuthEvent(r, LoginEventRateLimited, "", email, "rate_limited")
 		return res
 	}
@@ -420,6 +446,7 @@ func (a *accounts[U, P]) login(r *web.Request) *web.Response {
 		knownUserID = v["id"].(string)
 		keys = append(keys, "asaka:"+a.p.Prefix+":login-user|"+knownUserID+"|"+r.IP())
 		if res := a.p.accountLimit(r, keys[2], 5); res != nil {
+			loginThrottled(r, email, res)
 			a.p.logAuthEvent(r, LoginEventRateLimited, knownUserID, email, "rate_limited")
 			return res
 		}
@@ -430,6 +457,7 @@ func (a *accounts[U, P]) login(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if validated == nil {
+		dispatchAccountEvent(r, auth.LoginFailed[U]{User: u, Login: email})
 		if a.cfg.AccountFailureLimit >= 0 {
 			if err := rate.Hit(r, failureKey, a.failureLimit()); err != nil {
 				return web.Fail(err)
@@ -579,6 +607,7 @@ func (a *accounts[U, P]) register(r *web.Request) *web.Response {
 	if u == nil {
 		return web.Fail(fmt.Errorf("asaka: Accounts.Register returned a nil user"))
 	}
+	dispatchAccountEvent(r, auth.Registered[U]{User: *u})
 	if err := auth.Login(r, u, false); err != nil {
 		return web.Fail(err)
 	}

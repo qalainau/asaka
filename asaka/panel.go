@@ -728,7 +728,7 @@ func (p *Panel) mount(route *routing.Router) {
 		route.Post(base+"/_api/options/{field}/create", p.withGuard(forRes(p.handleCreateOption)))
 		route.Post(base+"/_api/restore/{id}", p.withGuard(forRes(p.handleRestore)))
 		route.Delete(base+"/_api/force-delete/{id}", p.withGuard(forRes(p.handleForceDelete)))
-		route.Post(base, p.withGuard(forRes(p.handleStore)))
+		route.Post(base, p.withGuard(forRes(p.handleStore))).Precognitive()
 		route.Get(base+"/{id}", p.withGuard(forRes(p.handleViewPage)))
 		if res.Approval != nil {
 			route.Get(base+"/{id}/approval", p.withGuard(forRes(p.handleApprovalShow)))
@@ -738,7 +738,7 @@ func (p *Panel) mount(route *routing.Router) {
 		route.Post(base+"/{id}/history/{entry}/restore", p.withGuard(forHistory(p.handleHistoryRestore)))
 		route.Get(base+"/{id}/pdf", p.withGuard(forRes(p.handleRecordPDF)))
 		route.Get(base+"/{id}/edit", p.withGuard(forRes(p.handleEditPage)))
-		route.Put(base+"/{id}", p.withGuard(forRes(p.handleUpdate)))
+		route.Put(base+"/{id}", p.withGuard(forRes(p.handleUpdate))).Precognitive()
 		route.Patch(base+"/{id}/inline", p.withGuard(forRes(p.handleInlineUpdate)))
 		route.Get(base+"/{id}/related/{relSlug}", p.withGuard(forRes(p.handleRelatedList)))
 		route.Get(base+"/{id}/related/{relSlug}/attachable", p.withGuard(forRes(p.handleRelatedAttachableOptions)))

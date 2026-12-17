@@ -1074,7 +1074,7 @@ func (p *Panel) handleExportPDF(r *web.Request, res *Resource) *web.Response {
 		}
 		if len(searchCols) > 0 {
 			whereParts = append(whereParts, "("+strings.Join(searchCols, " OR ")+")")
-			args = append(args, "%"+search+"%")
+			args = append(args, "%"+escapeLike(search)+"%")
 			argIdx++
 		}
 	}

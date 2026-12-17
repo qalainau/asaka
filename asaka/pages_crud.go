@@ -109,6 +109,7 @@ func (res *Resource) toSchema() ResourceSchema {
 		DisablePresence:   res.DisablePresence,
 		DisableComments:   res.DisableComments,
 		DisableLiveFields: res.DisableLiveFields,
+		LiveValidation:    !res.DisableLiveValidation,
 	}
 }
 

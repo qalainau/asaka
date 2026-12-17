@@ -1,3 +1,4 @@
+import { useLiveValidation } from '@/lib/liveValidation';
 import { Head, Link, router } from '@inertiajs/react';
 import { ArrowLeft, Eye, Loader2, Save, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -64,6 +65,7 @@ function showValue(value: unknown, empty: string): string {
 }
 
 type ResourceSchemaProp = {
+    live_validation?: boolean;
     slug: string;
     label: string;
     singular_label: string;
@@ -260,6 +262,8 @@ export default function ResourceEdit({
         return out;
     }, [rawConflicts]);
 
+    const validation = useLiveValidation(`${panel.prefix}/${resource.slug}/${id}`, "PUT", resource.live_validation !== false && !saving && !savingSection, formData, setErrors, nodes);
+
     const handleFieldChange = async (name: string, value: unknown) => {
         const prevState = formData;
         const nextState = { ...formData, [name]: value };
@@ -373,6 +377,7 @@ export default function ResourceEdit({
 
     const save = async (version: string | undefined) => {
         if (saving || savedWithoutReload) return;
+        validation.cancel();
         setSaving(true);
         setErrors({});
         try {
@@ -432,6 +437,7 @@ export default function ResourceEdit({
         const editable = withoutReadOnly(formData, node.children);
         const names = collectFieldsFromSchema(node.children).map((f) => f.name);
         const values = Object.fromEntries(Object.entries(editable).filter(([name]) => names.includes(name)));
+        validation.cancel();
         setSavingSection(node.key);
         setSectionToast(null);
         setStale(null);
@@ -727,7 +733,7 @@ export default function ResourceEdit({
                     </div>
                 )}
 
-                <form data-asaka-form="record" data-asaka-live={liveResponses} data-asaka-live-error={liveError ? 'true' : undefined} onSubmit={handleSubmit} className="space-y-5">
+                <form onFocus={validation.onFocus} onBlur={validation.onBlur} data-asaka-form="record" data-asaka-live={liveResponses} data-asaka-live-error={liveError ? 'true' : undefined} onSubmit={handleSubmit} className="space-y-5">
                     <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
                         {savedWithoutReload && (
                             <div

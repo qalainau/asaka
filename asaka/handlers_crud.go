@@ -16,6 +16,9 @@ import (
 )
 
 func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
+	if r.IsAttemptingPrecognition() {
+		return p.liveValidation(r, res, false)
+	}
 	if res.Model != nil {
 		return p.handleStoreModel(r, res)
 	}
@@ -152,6 +155,9 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 }
 
 func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
+	if r.IsAttemptingPrecognition() {
+		return p.liveValidation(r, res, true)
+	}
 	if res.Model != nil {
 		return p.handleUpdateModel(r, res)
 	}

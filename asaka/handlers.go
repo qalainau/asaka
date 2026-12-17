@@ -16,6 +16,7 @@ import (
 )
 
 type ResourceSchema struct {
+	LiveValidation    bool           `json:"live_validation"`
 	Slug              string         `json:"slug"`
 	Label             string         `json:"label"`
 	SingularLabel     string         `json:"singular_label"`
@@ -146,15 +147,15 @@ func (p *Panel) buildListFilter(ctx context.Context, res *Resource, q url.Values
 		for _, c := range res.Columns {
 			if c.Searchable {
 				if rj, ok := joinMap[c.Name]; ok {
-					searchCols = append(searchCols, fmt.Sprintf(`CAST(%s."%s" AS TEXT) ILIKE $%d`, rj.alias, rj.labelCol, argIdx))
+					searchCols = append(searchCols, p.Dialect.ILIKE(fmt.Sprintf("%s.%s", rj.alias, quoteIdent(rj.labelCol)), fmt.Sprintf("$%d", argIdx)))
 				} else {
-					searchCols = append(searchCols, fmt.Sprintf(`CAST(base."%s" AS TEXT) ILIKE $%d`, c.Name, argIdx))
+					searchCols = append(searchCols, p.Dialect.ILIKE("base."+quoteIdent(c.Name), fmt.Sprintf("$%d", argIdx)))
 				}
 			}
 		}
 		if len(searchCols) > 0 {
 			whereParts = append(whereParts, "("+strings.Join(searchCols, " OR ")+")")
-			args = append(args, "%"+search+"%")
+			args = append(args, "%"+escapeLike(search)+"%")
 			argIdx++
 		}
 	}
