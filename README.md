@@ -66,6 +66,16 @@ Starting in v0.51.0, `belongs_to` and `file_upload` child fields inside repeater
 
 Controls in Asaka operate with `Tab` and `Enter`. Press `Cmd+K` or `Ctrl+K` to open search, use `ArrowUp` and `ArrowDown` to choose a result, and press `Enter` to navigate. Modal dialogs move focus inside when opened, trap `Tab` and `Shift+Tab`, close on `Escape`, and restore focus afterward. In the code editor, `Tab` inserts two spaces; `Shift+Tab` moves focus backward, and `Escape` followed by `Tab` moves focus forward. Menus use plain links and buttons, and pressing `Escape` returns focus to the triggering control. Projects with previously copied pages need to run `asaka install --force` to receive these changes. This overwrites local edits: back them up and reapply them afterward. For a partial re-copy under `resources/js/`, include `components/ActionModal.tsx`, `components/AdminLayout.tsx`, `components/GlobalSearchModal.tsx`, `components/InfolistRenderer.tsx`, `components/NotificationCenter.tsx`, `components/QueryBuilderBar.tsx`, `components/RelationManagerPanel.tsx`, `components/SchemaRenderer.tsx`, `pages/Admin/ResourceIndex.tsx`, `pages/Admin/Auth/AccountForm.tsx`, `pages/Admin/Dashboard.tsx`, `pages/Admin/ResourceEdit.tsx`, `pages/Admin/ResourceView.tsx`, `lib/i18n.ts`, and the new `lib/useDialogFocus.ts`. Both library files are required when copying components or pages.
 
+## Upgrading to v0.60: Laravel for Go v0.4.0
+
+Asaka v0.60 requires Laravel for Go `v0.4.0`. Go uses the highest version any module asks for, so `go get github.com/qalainau/asaka@v0.60.0` also moves your app to `v0.4.0`. Asaka's own code and pages need no changes from you, but your code may: follow Laravel for Go's [upgrade guide](https://github.com/laravel/go-framework/blob/0.x/docs/upgrade.md#v0-4-0). Calls that most often need changing:
+
+- `r.OnFinish` on `*web.Request` is now `r.AfterResponse`.
+- Relationship callbacks take a `Where` suffix (`WithWhere`, `HasWhere`), and relationship names move to the last argument. `r.ValidateInInto` is now `r.ValidateIntoBag`.
+- `workflow.From(r).Retry(r, id)` is now `workflow.Retry(r, id)`.
+- New ULIDs are lowercase. Existing uppercase IDs stay as they are, so check comparisons on case-sensitive databases.
+- A custom user provider must implement `FindByEmail`.
+
 ## Status and tested databases
 
 Asaka is young: the first public release was on 2026-12-03, so expect rough edges and API changes between minor versions.

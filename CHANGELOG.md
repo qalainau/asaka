@@ -2,6 +2,13 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.60.0] - 2026-12-17
+
+### Changed
+- Requires Laravel for Go `v0.4.0` (was `v0.3.0`). **Breaking for your app's own code:** upgrading Asaka moves your module to `v0.4.0` too, so follow Laravel for Go's [upgrade guide](https://github.com/laravel/go-framework/blob/0.x/docs/upgrade.md#v0-4-0) (`r.OnFinish` → `r.AfterResponse`, relationship `Where` callbacks and names, lowercase ULIDs, `FindByEmail` for custom user providers). See [Upgrading to v0.60](README.md#upgrading-to-v060-laravel-for-go-v040). Asaka's pages, routes and migrations are unchanged.
+- Workflow retries on the system pages use `workflow.Retry`; per-request tenant cleanup uses `r.AfterResponse`.
+- Dependency updates: `golang.org/x/crypto` 0.61.0, `pgx` 5.13.0, `anthropic-sdk-go` 2.21.0, `modelcontextprotocol/go-sdk` 1.9.1, `gopdf` 0.39.1, `lucide-react` 1.91.0, `vite`; GitHub Actions `checkout`, `setup-go` and `setup-node` v7. The UI bundle is rebuilt.
+
 ## [v0.59.0] - 2026-12-16
 
 ### Added
