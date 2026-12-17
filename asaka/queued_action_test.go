@@ -236,6 +236,7 @@ func TestQueuedActionSessionAndConfirm(t *testing.T) {
 	c.WithHeader("X-User", "one").PostJSON(url+"/cancel", map[string]any{}).AssertStatus(404)
 	c.PostJSON("/admin/tenant/switch", map[string]any{"tenant_id": "1"})
 	c.WithHeader("X-User", "one").PostJSON(url+"/cancel", map[string]any{}).AssertOK()
+	c.Attempt(pushed[0].Job).AssertSucceeded() // Cancellation becomes final when the worker observes it.
 	version := mcpGetVersion(t, c.WithToken("test"), 1)
 	input := json.RawMessage(fmt.Sprintf(`{"ids":[1],"versions":{"1":%q},"data":{"note":"ok"}}`, version))
 	model.replies = []asaka.AssistantReply{{ToolCalls: []asaka.AssistantToolCall{{ID: "q", Name: "docs_touch", Input: input}}}}

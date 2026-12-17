@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -169,9 +170,62 @@ func (p *Panel) queueAction(b *bulkRun, a *Action, data map[string]any) *web.Res
 	if err != nil {
 		return web.Fail(err)
 	}
-	q, args := p.Dialect.RewriteSQLWithArgs(`INSERT INTO "asaka_action_runs" ("id","panel","resource","action","owner","tenant","tenant_kind","locale","status","total","done","rejected","failed","skipped","entries","form_data","created_at","recipient") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,CURRENT_TIMESTAMP,$17)`, v.ID, v.Panel, v.Resource, v.Action, v.Owner, v.Tenant, v.TenantKind, v.Locale, v.Status, v.Total, v.Done, v.Rejected, v.Failed, v.Skipped, string(entries), string(form), v.Recipient)
+	keys := make([]string, len(v.stored.Pending))
+	for i, key := range v.stored.Pending {
+		keys[i] = key.Key
+	}
+	sort.Strings(keys)
+	fp := workFingerprint(v.Panel, v.Resource, v.Action, v.Owner, v.Tenant.String, v.TenantKind, keys)
+	lockKey := "asaka:action-run:" + fp
+	added, lockErr := addWorkLock(b.r, lockKey, 30*time.Second)
+	if added {
+		defer func() {
+			if !db.InTransaction(b.r) {
+				forgetWorkLock(b.r, lockKey)
+			}
+		}()
+	}
+	var existingID, existingStatus string
+	check, checkArgs := p.Dialect.RewriteSQLWithArgs(`SELECT "id", "status" FROM "asaka_action_runs" WHERE "fingerprint"=$1 AND "status" IN ('queued','running') LIMIT 1`, fp)
+	checkErr := db.From(b.r).QueryRowContext(b.r, check, checkArgs...).Scan(&existingID, &existingStatus)
+	// A competing request may hold the cache lock just before its INSERT.
+	// Give that short critical section time to publish the run for the 409 response.
+	if !added && lockErr == nil && errors.Is(checkErr, sql.ErrNoRows) {
+		for range 20 {
+			select {
+			case <-b.r.Done():
+				return web.Fail(b.r.Err())
+			case <-time.After(5 * time.Millisecond):
+			}
+			checkErr = db.From(b.r).QueryRowContext(b.r, check, checkArgs...).Scan(&existingID, &existingStatus)
+			if !errors.Is(checkErr, sql.ErrNoRows) {
+				break
+			}
+		}
+	}
+	if checkErr != nil && !errors.Is(checkErr, sql.ErrNoRows) {
+		return web.Fail(checkErr)
+	}
+	if checkErr == nil || (!added && lockErr == nil) {
+		msg := p.tr(b.r).T("actionAlreadyRunning")
+		if isAPI(b.r) {
+			body := map[string]any{"error": msg}
+			// A competing request that held the lock may have failed before its INSERT.
+			if existingID != "" {
+				body["run"] = map[string]any{"id": existingID, "status": existingStatus, "status_url": p.actionRunAPIURL(existingID)}
+			}
+			return web.JSON(body).WithStatus(http.StatusConflict)
+		}
+		Notify(msg).Danger().Send(b.r)
+		b.r.Session().Flash("flash", msg)
+		return p.redirectToIndex(b.res)
+	}
+	q, args := p.Dialect.RewriteSQLWithArgs(`INSERT INTO "asaka_action_runs" ("id","panel","resource","action","owner","tenant","tenant_kind","locale","status","total","done","rejected","failed","skipped","entries","form_data","created_at","recipient","fingerprint") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,CURRENT_TIMESTAMP,$17,$18)`, v.ID, v.Panel, v.Resource, v.Action, v.Owner, v.Tenant, v.TenantKind, v.Locale, v.Status, v.Total, v.Done, v.Rejected, v.Failed, v.Skipped, string(entries), string(form), v.Recipient, fp)
 	if _, err := db.From(b.r).ExecContext(b.r, q, args...); err != nil {
 		return web.Fail(err)
+	}
+	if added {
+		_ = db.AfterCommit(b.r, func(ctx context.Context) error { forgetWorkLock(ctx, lockKey); return nil })
 	}
 	// Versioned requests hold row locks until acceptance commits. Dispatch only
 	// after that commit, so a worker never sees an uncommitted run.

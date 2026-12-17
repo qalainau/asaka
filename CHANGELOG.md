@@ -2,6 +2,13 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.63.0] - 2026-12-17
+
+### Added
+- Duplicate refusal for queued actions and background CSV exports while matching work is already queued or running.
+- New fingerprint migration for duplicate detection; run migrations when upgrading to v0.63.0.
+- Asaka guards against duplicates before creating work, because queue `Unique` silently drops duplicates and leaves clients waiting for nonexistent work.
+
 ## [v0.62.0] - 2026-12-17
 
 ### Added

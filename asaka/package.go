@@ -247,6 +247,7 @@ func packageMigrations() []db.Migration {
 		{Name: "2026_12_15_000002_create_asaka_settings_table", Run: execDDL(settingsDDL)},
 		{Name: "2026_12_16_000001_create_asaka_login_logs_table", Run: execDDL(loginLogsDDL)},
 		{Name: "2026_12_16_000002_create_asaka_two_factor_table", Run: execDDL(twoFactorDDL)},
+		{Name: "2026_12_17_000001_add_fingerprint_to_asaka_action_runs", Run: func(ctx context.Context) error { return migrateActionFingerprint(ctx, db.From(ctx)) }},
 	}
 }
 

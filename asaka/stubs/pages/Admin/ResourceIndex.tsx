@@ -1672,6 +1672,9 @@ export default function ResourceIndex({
         if (res.ok) {
             const data = await res.json();
             setToast(data.message || t('exportQueued'));
+        } else if (res.status === 409 || res.status === 429) {
+            const data = await res.json();
+            setToast(data.error);
         }
     }
 

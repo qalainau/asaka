@@ -332,6 +332,8 @@ The button appears on the record's View and Edit pages only while a run waits fo
 
 ## Queued CSV import & export
 
+Duplicate queued and background CSV exports for the same owner, tenant, resource, and query are refused with HTTP `409` while an export is running; the active export still delivers its ready notification when done. Requests with a different query are allowed, and the cache guard is released when the export finishes or fails.
+
 Laravel for Go v0.4.0 ends a request when its body stops arriving for 60 seconds. Large CSV uploads on slow connections can be cut off. Raise the limit with `SERVER_BODY_TIMEOUT=300` (seconds), and keep nginx `client_body_timeout` in line. See [limiting connections](https://go.laravel.com/docs/deployment#limiting-connections).
 
 By default the asynchronous CSV import and export run in a goroutine of the web process, so a restart loses them. With `WithQueuedCSV` (v0.18+) they run as jobs of the Laravel for Go queue (`asaka.import_csv`, `asaka.export_csv`):
@@ -1231,6 +1233,8 @@ Implement `asaka.AssistantModel` to use another provider. Its `Respond(context.C
 `ResumeAction` can be published with `.WithAPI()` for API/MCP use. API `get` includes eligible actions in `_actions`; this metadata is excluded from `_version`, omitted for trashed records, and includes eligible single-record bulk actions. The API `describe` endpoint reports `resume: true`. API resume statuses are `done`, `not_waiting`, `already_decided`, and `stale`. `Disabled` is honored. The stale check rereads the row immediately before resume, without a row lock because workflow resume is applied after commit.
 
 ## Background actions (v0.33+)
+
+Duplicate queued actions for the same action, pending records, owner, and tenant are refused while an identical run is queued or running. In the UI, duplicate submissions show a flash/danger notification; over the API, they return HTTP `409` with the existing run. Completed, failed, and cancelled runs do not block new submissions, and form data is excluded from duplicate matching.
 
 `WithQueue()` runs a row or bulk action's `Each` callback in a queue job. For example:
 

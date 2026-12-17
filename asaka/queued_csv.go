@@ -141,6 +141,7 @@ func (j ImportCSV) Handle(ctx context.Context) error {
 // It writes the file to storage at asaka/exports/<Filename>, where the
 // download route of the panel reads it.
 type ExportCSV struct {
+	LockKey string
 	// Panel is the Prefix of the panel; Resource is the Slug of the Resource.
 	Panel    string
 	Resource string
@@ -215,6 +216,7 @@ func (ExportCSV) JobOptions() queue.Options {
 // It returns the error that stopped the export, which the queue records in
 // failed_jobs.
 func (j ExportCSV) Handle(ctx context.Context) error {
+	defer forgetWorkLock(ctx, j.LockKey)
 	if _, ok := validateExportFilename(j.Filename); !ok {
 		_ = notifyQueuedFailure(ctx, "notifyCSVExportFailed", j.Panel, j.Locale, "the job names a file that is not an export", j.Recipient)
 		return handleFailed(queue.Fail(fmt.Errorf("asaka: CSV export: %q is not an export file name", j.Filename)))
@@ -462,6 +464,7 @@ func (p *Panel) queueExportCSV(r *web.Request, res *Resource, query url.Values, 
 		return err
 	}
 	job := ExportCSV{
+		LockKey:   p.exportWorkKey(r, res),
 		Panel:     p.Prefix,
 		Resource:  res.Slug,
 		Query:     query,

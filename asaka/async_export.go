@@ -102,16 +102,17 @@ func validateExportFilename(raw string) (string, bool) {
 }
 
 type asyncExportJob struct {
-	res        *Resource
-	query      url.Values
-	search     string
-	tenantCol  string
-	tenantVal  any
-	hasTenant  bool
-	recipient  string
-	conn       *db.DB
-	filename   string
-	storageDir string
+	releaseLock func()
+	res         *Resource
+	query       url.Values
+	search      string
+	tenantCol   string
+	tenantVal   any
+	hasTenant   bool
+	recipient   string
+	conn        *db.DB
+	filename    string
+	storageDir  string
 	// stored keeps the CSV in the application's storage disk, for a Panel
 	// with WithQueuedCSV, instead of storageDir.
 	stored bool
@@ -138,6 +139,9 @@ func (p *Panel) handleAsyncExportCSV(r *web.Request, res *Resource) *web.Respons
 	if errors.Is(err, errScopeArgType) {
 		slog.ErrorContext(r, "asaka: the export was refused", "resource", res.Slug, "error", err)
 		return web.JSON(map[string]any{"error": p.tr(r).T("exportScopeArg")}).WithStatus(http.StatusUnprocessableEntity)
+	}
+	if errors.Is(err, errExportAlreadyRunning) {
+		return web.JSON(map[string]any{"error": p.tr(r).T("exportAlreadyRunning")}).WithStatus(http.StatusConflict)
 	}
 	if errors.Is(err, errAsyncCSVBusy) {
 		return web.JSON(map[string]any{"error": "Too many background CSV jobs running; please retry shortly."}).WithStatus(http.StatusTooManyRequests)
@@ -167,6 +171,17 @@ func (p *Panel) queueAsyncExport(r *web.Request, res *Resource, conn *db.DB) (st
 	if err != nil {
 		return "", err
 	}
+	lockKey := p.exportWorkKey(r, res)
+	added, lockErr := addWorkLock(r, lockKey, asyncExportTimeout+time.Minute)
+	if !added && lockErr == nil {
+		return "", errExportAlreadyRunning
+	}
+	accepted := false
+	defer func() {
+		if added && !accepted {
+			forgetWorkLock(r, lockKey)
+		}
+	}()
 	filename := generateExportFilename(res.Slug, time.Now())
 	gates := p.labelGatesOf(r, res)
 
@@ -176,13 +191,20 @@ func (p *Panel) queueAsyncExport(r *web.Request, res *Resource, conn *db.DB) (st
 		owner.Tenant = fmt.Sprintf("%v", tenantVal)
 	}
 	if p.queuedCSV {
-		return filename, p.queueExportCSV(r, res, queryCopy, tenantCol, tenantVal, scope, gates, owner, filename)
+		err := p.queueExportCSV(r, res, queryCopy, tenantCol, tenantVal, scope, gates, owner, filename)
+		accepted = err == nil
+		return filename, err
 	}
 	if err := writeExportOwner(exportStorageDir(), filename, owner); err != nil {
 		return "", err
 	}
 
 	job := asyncExportJob{
+		releaseLock: func() {
+			if added {
+				forgetWorkLock(r, lockKey)
+			}
+		},
 		res:        res,
 		query:      queryCopy,
 		search:     strings.TrimSpace(queryCopy.Get("search")),
@@ -218,12 +240,14 @@ func (p *Panel) queueAsyncExport(r *web.Request, res *Resource, conn *db.DB) (st
 		}()
 	}
 
+	accepted = true
 	return filename, nil
 }
 
 var (
-	asyncCSVSlots   = make(chan struct{}, 8)
-	errAsyncCSVBusy = errors.New("asaka: too many concurrent async CSV jobs")
+	asyncCSVSlots           = make(chan struct{}, 8)
+	errExportAlreadyRunning = errors.New("asaka: duplicate background export")
+	errAsyncCSVBusy         = errors.New("asaka: too many concurrent async CSV jobs")
 )
 
 func sweepStaleLocalExports(dir string, maxAge time.Duration) {
@@ -248,6 +272,9 @@ func sweepStaleLocalExports(dir string, maxAge time.Duration) {
 // the error that stopped the export, so a queued job can fail; a notification
 // that cannot be stored after the file is written is not an error.
 func (p *Panel) runAsyncExport(ctx context.Context, job asyncExportJob) error {
+	if job.releaseLock != nil {
+		defer job.releaseLock()
+	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
