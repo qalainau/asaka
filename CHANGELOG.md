@@ -2,6 +2,15 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.60.1] - 2026-12-17
+
+### Fixed
+- The MCP server reports version `0.60.1` (v0.60.0 still reported `0.59.0`).
+
+### Added
+- README section [Upgrading to v0.60](README.md#upgrading-to-v060-laravel-for-go-v040) listing the Laravel for Go v0.4.0 changes your own code may need.
+- CI rebuilds the UI bundle on Dependabot's UI dependency pull requests and starts their checks, so they no longer fail the bundle check.
+
 ## [v0.60.0] - 2026-12-17
 
 ### Changed
