@@ -2,6 +2,12 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.60.2] - 2026-12-17
+
+### Fixed
+- `asaka install` (published UI in `resources/js/`) did not write four files added in v0.58 and v0.59: `components/SecurityNotice.tsx`, `pages/Admin/SecurityUpdates.tsx`, `pages/Admin/Auth/TwoFactorChallenge.tsx` and `pages/Admin/Auth/TwoFactorSettings.tsx`. After `asaka install --force` the copied `AdminLayout.tsx` and `Profile.tsx` imported files that were not there, so `npm run build` failed, and the two-factor pages were missing. The installer now embeds the whole `pages`, `components` and `lib` folders, and tests check that every stub file is installed and every `@/` or relative import resolves. Apps using the bundled UI (`WithBundledUI`) were not affected.
+- If your app copies the UI, run `go run github.com/qalainau/asaka/cmd/asaka@v0.60.2 install --force` and `npm install qrcode-generator`.
+
 ## [v0.60.1] - 2026-12-17
 
 ### Fixed
