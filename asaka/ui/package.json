@@ -7,19 +7,19 @@
         "build:asaka-ui": "vite build --config vite.config.ts && node scripts/record.mjs"
     },
     "dependencies": {
-        "@inertiajs/react": "^3.8.0",
-        "lucide-react": "^1.91.0",
+        "@inertiajs/react": "^3.12.0",
+        "lucide-react": "^1.94.0",
         "qrcode-generator": "^2.0.4",
         "react": "^19.3.0",
         "react-dom": "^19.3.0"
     },
     "devDependencies": {
         "@tailwindcss/vite": "^4.3.3",
-        "@types/react": "^19.3.0",
+        "@types/react": "^19.3.4",
         "@types/react-dom": "^19.3.0",
         "@vitejs/plugin-react": "^6.1.1",
         "tailwindcss": "^4.3.3",
-        "vite": "^8.4.2"
+        "vite": "^8.4.4"
     },
     "engines": {
         "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
