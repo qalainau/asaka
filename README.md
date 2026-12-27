@@ -403,7 +403,7 @@ If your application already notifies users with Laravel for Go `notification` (m
 
 ```go
 // notifications/invoice_paid.go
-func (n InvoicePaid) Messages(user *models.User) (notification.Messages, error) {
+func (n InvoicePaid) Messages(ctx context.Context, user *models.User) (notification.Messages, error) {
 	return notification.Messages{
 		Mail: mails.InvoicePaidEmail{Name: user.Name, InvoiceID: n.Invoice.ID},
 		Channels: []any{
@@ -835,7 +835,7 @@ Asaka copies your value (`Share`, `EncryptHistory`, `PreserveBigIntegers`, `AllE
 - **Hot reload of Asaka's pages.** Only your extension entry reloads in development.
 - **Your own root view and `ErrorPage`.** The panel uses Asaka's (`resources/views/vendor/asaka/root.html` overrides the root view).
 
-**Behind a proxy that terminates TLS** (nginx, a load balancer), list it in `m.Proxies` (Laravel for Go's *Trusting proxies*). The panel links `/vendor/asaka/asaka.js` with an absolute URL built from the request, so without it the page asks for `http://…` and an HTTPS browser blocks the bundle. Login throttling also requires trusted proxies in `m.Proxies` behind nginx or a load balancer: without them, all users can share the proxy IP (`127.0.0.1`), so 60 attempts per IP per minute can block everyone. Once forwarded hosts are trusted, also list every host the binary serves in `middleware.TrustHosts`.
+**Behind a proxy that terminates TLS** (nginx, a load balancer), list it in `m.TrustedProxies` (Laravel for Go's *Trusting proxies*). The panel links `/vendor/asaka/asaka.js` with an absolute URL built from the request, so without it the page asks for `http://…` and an HTTPS browser blocks the bundle. Login throttling also requires trusted proxies in `m.TrustedProxies` behind nginx or a load balancer: without them, all users can share the proxy IP (`127.0.0.1`), so 60 attempts per IP per minute can block everyone. Once forwarded hosts are trusted, also list every host the binary serves in `middleware.TrustHosts`.
 
 The bundle is 662 kB of JavaScript (178 kB gzip) and 81 kB of CSS (12.5 kB gzip), about 0.73 MB embedded in every binary that lists `WithBundledUI` (the files are embedded in the module either way). To replace a file of the bundle, put your copy in `public/vendor/asaka/`: it overrides the embedded file and survives `go get` upgrades (so check it after one: it also hides the new bundle's file). To change the root view, `resources/views/vendor/asaka/root.html`. Maintainers: `cd asaka/ui && npm ci && npm run build:asaka-ui` (or `npm --prefix asaka/ui run build:asaka-ui`), then commit `asaka/ui/dist` (a Go test fails when it is older than `asaka/stubs`).
 
@@ -1037,7 +1037,7 @@ panel := asaka.New("Admin", "/admin").
 - `APIConfig.Prefix` is optional and relative to `/api`. It defaults to the panel prefix (`/admin` -> `/api/admin`).
 - `APIConfig.PerMinute` sets the per-user rate limit (defaults to `60` requests/minute/user).
 - Failed request-guard authentication has a separate normal limit of 60 failures per minute per IP and panel prefix. Valid credentials bypass this normal failure limit. A hard ceiling counts every guard failure, including failures over the normal limit: after 600 failures within a one-minute window starting at the first failure, every request from that IP receives `429` before the guard runs, until the window ends. These responses include the actual remaining wait in `Retry-After`. Guard 4xx errors return generic `401` JSON and count as failures; internal errors (5xx) are logged and return generic `500` JSON without counting. Tokens must be long random values; rate limits do not make short or predictable tokens safe.
-- Behind a reverse proxy, configure the framework's `m.Proxies` so `r.IP()` resolves the client IP through trusted proxies.
+- Behind a reverse proxy, configure the framework's `m.TrustedProxies` so `r.IP()` resolves the client IP through trusted proxies.
 - Legacy `WithAuth` cannot be combined with `WithAPI`; startup returns an error. Use `WithAccounts` or `WithAuthGuard` for the panel and supply a separate stateless API guard.
 
 ### Endpoints

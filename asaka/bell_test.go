@@ -21,7 +21,7 @@ func (u *bellUser) AsakaRecipient() string { return u.ID }
 // invoicePaid is an application notification that sends to the bell only.
 type invoicePaid struct{ Bell asaka.Bell }
 
-func (n invoicePaid) Messages(*bellUser) (notification.Messages, error) {
+func (n invoicePaid) Messages(context.Context, *bellUser) (notification.Messages, error) {
 	return notification.Messages{Channels: []any{n.Bell}}, nil
 }
 
