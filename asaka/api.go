@@ -149,7 +149,7 @@ func (m apiGuardMiddleware) Handle(r *web.Request, next web.Next) *web.Response 
 	if r.HasSession() {
 		return web.JSON(map[string]any{"message": "Asaka API requires stateless requests; remove session middleware."}).WithStatus(403)
 	}
-	key := "asaka:api:guard:" + m.p.Prefix + ":" + r.IP()
+	key := "asaka:api:guard:" + m.p.Prefix + ":" + r.IPNetwork()
 	if err := apiGuardHardLimit(r, key, false); err != nil {
 		return apiGuardRateResponse(r, err)
 	}

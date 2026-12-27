@@ -143,10 +143,24 @@ func (a *accounts[U, P]) view(u *U) map[string]any {
 }
 
 // Resolve the stored spelling before handing credentials to the configured provider.
-// Authentication and its provider's eligibility checks still run through auth.Attempt.
+// Authentication and its provider's eligibility checks still run through auth.Validate.
 func (a *accounts[U, P]) findEmail(r *web.Request, email string) (*U, error) {
 	u, err := model.Query[U]().WhereRaw("LOWER("+db.From(r).Dialect().Quote(a.emailColumn())+") = LOWER(?)", email).OrderBy("id").First(r)
 	return auth.Found(&u, err)
+}
+func accountLogin[U auth.Authenticatable](r *web.Request, u *U, remember bool) *web.Response {
+	err := auth.LoginWithTwoFactor(r, u, remember)
+	if errors.Is(err, auth.ErrTwoFactorRequired) {
+		target, err := urls.Route(r, "two-factor.challenge")
+		if err != nil {
+			return web.Fail(err)
+		}
+		return accountRedirect(r, target)
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	return nil
 }
 func accountRedirect(r *web.Request, target string) *web.Response {
 	if r.ExpectsJSON() {
@@ -364,7 +378,7 @@ func accountError(field, message string, status int) *web.Response {
 }
 func payloadText(in map[string]any, key string) string { v, _ := in[key].(string); return v }
 func (p *Panel) accountRateKey(r *web.Request, action, email string) string {
-	return "asaka:" + p.Prefix + ":" + action + ":" + strings.ToLower(strings.TrimSpace(email)) + "|" + r.IP()
+	return "asaka:" + p.Prefix + ":" + action + ":" + strings.ToLower(strings.TrimSpace(email)) + "|" + r.IPNetwork()
 }
 func (p *Panel) accountThrottle(r *web.Request, action, email string) *web.Response {
 	key := p.accountRateKey(r, action, email)
@@ -432,24 +446,20 @@ func (a *accounts[U, P]) login(r *web.Request) *web.Response {
 				WithHeader("Retry-After", strconv.Itoa(max(1, int(over.RetryAfter.Seconds()))))
 		}
 	}
-	keys := []string{a.p.accountRateKey(r, "login", email), "asaka:" + a.p.Prefix + ":login-ip|" + r.IP()}
-	if res := a.p.accountLimit(r, keys[0], 5); res != nil {
+	ipKey := "asaka:" + a.p.Prefix + ":login-ip|" + r.IPNetwork()
+	if res := a.p.accountLimit(r, ipKey, 60); res != nil {
 		loginThrottled(r, email, res)
 		a.p.logAuthEvent(r, LoginEventRateLimited, "", email, "rate_limited")
 		return res
 	}
-	if res := a.p.accountLimit(r, keys[1], 60); res != nil {
-		loginThrottled(r, email, res)
-		a.p.logAuthEvent(r, LoginEventRateLimited, "", email, "rate_limited")
-		return res
-	}
+	var keys []string
 	var knownUserID string
 	if u != nil {
 		v := a.view(u)
 		email = v["email"].(string)
 		knownUserID = v["id"].(string)
-		keys = append(keys, "asaka:"+a.p.Prefix+":login-user|"+knownUserID+"|"+r.IP())
-		if res := a.p.accountLimit(r, keys[2], 5); res != nil {
+		keys = append(keys, "asaka:"+a.p.Prefix+":login-user|"+knownUserID+"|"+r.IPNetwork())
+		if res := a.p.accountLimit(r, keys[0], 5); res != nil {
 			loginThrottled(r, email, res)
 			a.p.logAuthEvent(r, LoginEventRateLimited, knownUserID, email, "rate_limited")
 			return res
@@ -457,6 +467,11 @@ func (a *accounts[U, P]) login(r *web.Request) *web.Response {
 	}
 	remember, _ := in["remember"].(bool)
 	validated, err := auth.Validate[U](r, email, password)
+	if e, ok := errors.AsType[*web.Error](err); ok && e.Status == http.StatusTooManyRequests {
+		seconds := e.Header.Get("Retry-After")
+		a.p.logAuthEvent(r, LoginEventRateLimited, knownUserID, email, "rate_limited")
+		return accountError("email", a.p.tr(r).T("authThrottled", "seconds", seconds), e.Status).WithHeader("Retry-After", seconds)
+	}
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -484,17 +499,13 @@ func (a *accounts[U, P]) login(r *web.Request) *web.Response {
 		r.Session().Put(a.pendingKey(), string(b))
 		return accountRedirect(r, a.p.Prefix+"/two-factor-challenge")
 	}
-	if err := auth.Login(r, validated, remember); err != nil {
-		return web.Fail(err)
+	if challenge := accountLogin(r, validated, remember); challenge != nil {
+		return challenge
 	}
 	if err := rate.Clear(r, failureKey); err != nil {
 		return web.Fail(err)
 	}
-	for i, key := range keys {
-		// Successful logins still count toward the IP-wide limit.
-		if i == 1 {
-			continue
-		}
+	for _, key := range keys {
 		if err := rate.Clear(r, key); err != nil {
 			return web.Fail(err)
 		}
@@ -612,8 +623,8 @@ func (a *accounts[U, P]) register(r *web.Request) *web.Response {
 		return web.Fail(fmt.Errorf("asaka: Accounts.Register returned a nil user"))
 	}
 	dispatchAccountEvent(r, auth.Registered[U]{User: *u})
-	if err := auth.Login(r, u, false); err != nil {
-		return web.Fail(err)
+	if challenge := accountLogin(r, u, false); challenge != nil {
+		return challenge
 	}
 	if err := a.sendVerification(r, u); err != nil {
 		a.p.verificationFailure(r, err)
@@ -727,10 +738,10 @@ func (a *accounts[U, P]) otherDevices(r *web.Request) *web.Response {
 		}
 	}
 	password := payloadText(in, "current_password")
-	if !auth.CheckPassword(r, password) {
-		return accountError("current_password", a.p.tr(r).T("authCurrentPassword"), 422)
-	}
-	if err := auth.UpdatePassword(r, password); err != nil {
+	if err := auth.LogoutOtherDevices(r, password); err != nil {
+		if _, invalid := errors.AsType[*web.InputError](err); invalid {
+			return accountError("current_password", a.p.tr(r).T("authCurrentPassword"), 422)
+		}
 		return web.Fail(err)
 	}
 	v := a.view(auth.User[U](r))

@@ -41,6 +41,7 @@ func TestAccountsDeviceSignOut(t *testing.T) {
 			} else {
 				res.AssertOK().AssertSee("Signed out of your other devices.")
 				events.AssertDispatchedTimes[auth.OtherDevicesLoggedOut[AcUser]](1)
+				events.AssertNotDispatched[auth.PasswordUpdated[AcUser]]()
 				other.WithHeader("X-Inertia", "true").WithHeader("X-Inertia-Version", "test").GetJSON("/accounts").AssertUnauthorized()
 				c.NewBrowser().WithCookie("remember_web", remember).WithHeader("X-Inertia", "true").WithHeader("X-Inertia-Version", "test").GetJSON("/accounts").AssertUnauthorized()
 			}

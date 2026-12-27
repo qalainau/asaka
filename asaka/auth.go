@@ -169,7 +169,7 @@ func (p *Panel) handleLoginSubmit(r *web.Request) *web.Response {
 		return web.JSON(map[string]any{"errors": map[string]string{"email": p.tr(r).T("authRequired")}}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
-	keys := []string{p.accountRateKey(r, "login", email), "asaka:" + p.Prefix + ":login-ip|" + r.IP()}
+	keys := []string{p.accountRateKey(r, "login", email), "asaka:" + p.Prefix + ":login-ip|" + r.IPNetwork()}
 	if res := p.accountLimit(r, keys[0], 5); res != nil {
 		p.logAuthEvent(r, LoginEventRateLimited, "", email, "rate_limited")
 		return res
@@ -191,7 +191,7 @@ func (p *Panel) handleLoginSubmit(r *web.Request) *web.Response {
 		}
 		if lookupErr == nil {
 			knownUserID = strconv.FormatInt(id, 10)
-			keys = append(keys, "asaka:"+p.Prefix+":login-user|"+knownUserID+"|"+r.IP())
+			keys = append(keys, "asaka:"+p.Prefix+":login-user|"+knownUserID+"|"+r.IPNetwork())
 			if res := p.accountLimit(r, keys[2], 5); res != nil {
 				p.logAuthEvent(r, LoginEventRateLimited, knownUserID, email, "rate_limited")
 				return res
@@ -210,7 +210,7 @@ func (p *Panel) handleLoginSubmit(r *web.Request) *web.Response {
 	// A custom authenticator may return an identity without using AuthConfig.Table.
 	if user != nil && len(keys) == 2 {
 		knownUserID = strconv.FormatInt(user.ID, 10)
-		keys = append(keys, "asaka:"+p.Prefix+":login-user|"+knownUserID+"|"+r.IP())
+		keys = append(keys, "asaka:"+p.Prefix+":login-user|"+knownUserID+"|"+r.IPNetwork())
 		if res := p.accountLimit(r, keys[2], 5); res != nil {
 			p.logAuthEvent(r, LoginEventRateLimited, knownUserID, user.Email, "rate_limited")
 			return res

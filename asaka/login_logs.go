@@ -212,7 +212,7 @@ func (p *Panel) logAuthEvent(r *web.Request, event, userID, email, reason string
 		}
 		// Cap rate-limit log writes per IP so brute-force floods cannot bloat the database.
 		if r != nil {
-			key := "asaka:" + p.Prefix + ":login-log-rl|" + r.IP()
+			key := "asaka:" + p.Prefix + ":login-log-rl|" + r.IPNetwork()
 			if _, err := rate.Attempt(r, key, rate.PerMinute(10)); err != nil {
 				return
 			}

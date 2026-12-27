@@ -141,3 +141,18 @@ func TestLoginAttackAlertsDistinctThreshold(t *testing.T) {
 		t.Fatal("missing alert at both thresholds")
 	}
 }
+
+func TestLoginLimitsIPv6ByNetwork(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		t.Run(fmt.Sprint(legacy), func(t *testing.T) {
+			c, _, _ := acSetup(t, legacy, nil)
+			c.Freeze()
+			body := map[string]any{"email": "missing@example.com", "password": "wrong"}
+			for i := 1; i <= 5; i++ {
+				c.WithIP(fmt.Sprintf("2001:db8::%d", i)).PostJSON("/accounts/login", body).AssertStatus(422)
+			}
+			c.WithIP("2001:db8::6").PostJSON("/accounts/login", body).AssertStatus(429).AssertHeader("Retry-After", "12")
+			c.WithIP("2001:db8:0:1::1").PostJSON("/accounts/login", body).AssertStatus(422)
+		})
+	}
+}

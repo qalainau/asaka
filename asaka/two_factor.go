@@ -319,8 +319,9 @@ func (a *accounts[U, P]) twoFactorChallenge(r *web.Request) *web.Response {
 		a.p.logAuthEvent(r, LoginEventFailed, pending.ID, email, "two_factor_invalid")
 		return accountError("code", a.p.tr(r).T("authTwoFactorCodeInvalid"), 422)
 	}
-	if err = auth.Login(r, &u, pending.Remember); err != nil {
-		return web.Fail(err)
+	if challenge := accountLogin(r, &u, pending.Remember); challenge != nil {
+		r.Session().Forget(key)
+		return challenge
 	}
 	r.Session().Forget(key)
 	if err = rate.Clear(r, a.failureKey(pending.ID, email)); err != nil {

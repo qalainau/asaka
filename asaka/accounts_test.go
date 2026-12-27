@@ -419,3 +419,30 @@ func TestAccountsJapaneseAndLegacyRegistrationLimit(t *testing.T) {
 	}
 	legacy.PostJSON("/accounts/register", map[string]any{}).AssertStatus(429)
 }
+
+type nativeFactorUser struct{ AcUser }
+
+func (u nativeFactorUser) TwoFactorAccount() string { return u.Email }
+func (nativeFactorUser) TwoFactorCredentials() *auth.TwoFactorCredentials {
+	return &auth.TwoFactorCredentials{}
+}
+
+func TestAccountsHonorsFrameworkTwoFactor(t *testing.T) {
+	c, _, u := acSetup(t, false, func(p *asaka.Panel) {
+		asaka.WithAccounts(p, asaka.Accounts[nativeFactorUser]{})
+	}, func(o *laravel.Options) {
+		o.Middleware = func(m *laravel.Middleware, _ *config.Config) { m.Web.Append(auth.Session[nativeFactorUser]{}) }
+		o.Routes.Web = func(rt *routing.Router, _ *config.Config) {
+			rt.Get("/app/challenge", func(r *web.Request) *web.Response {
+				user, err := auth.ChallengedUser[nativeFactorUser](r)
+				if err != nil || user == nil {
+					return web.Abort(401)
+				}
+				return web.Text(user.Email)
+			}).Name("two-factor.challenge")
+		}
+	})
+	c.PostJSON("/accounts/login", map[string]any{"email": u.Email, "password": "password"}).AssertOK().AssertSee("/app/challenge")
+	c.GetJSON("/accounts").AssertUnauthorized()
+	c.Get("/app/challenge").AssertOK().AssertSee(u.Email)
+}
