@@ -2,6 +2,22 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.64.1] - 2026-12-30
+
+### Fixed
+- The MCP server reports version `0.64.1` (v0.64.0 still reported `0.63.0`).
+
+### Changed
+- Dependency updates: `github.com/anthropics/anthropic-sdk-go/v2` `v2.27.0`, `github.com/signintech/gopdf` `v0.40.0`, `golang.org/x/crypto` `v0.62.0`, `golang.org/x/mod` `v0.44.0` (and indirect `golang.org/x/net` `v0.65.0`), `@inertiajs/react` `3.12.0`, `lucide-react` `1.94.0`, `@types/react` `19.3.4`, and `vite` `8.4.4`. The embedded UI bundle is rebuilt.
+
+## [v0.64.0] - 2026-12-27
+
+### Changed
+- Requires Laravel for Go `v0.7.0` (was `v0.4.0`). Updated notification examples (`Messages(ctx context.Context, user)` signature) and proxy documentation (`m.TrustedProxies`) for Laravel for Go `v0.7.0`.
+- Sign-in, registration and two-factor completion now call `auth.LoginWithTwoFactor` and redirect to Laravel for Go's `two-factor.challenge` route when framework-level two-factor authentication is required.
+- Signing out other devices now calls `auth.LogoutOtherDevices` directly instead of checking the password and re-saving it via `auth.UpdatePassword`.
+- Login, API guard and auth-log rate limits now key on `r.IPNetwork()` instead of `r.IP()`, and `WithAccounts` login honors 429 throttling responses returned by `auth.Validate`.
+
 ## [v0.63.0] - 2026-12-17
 
 ### Added
