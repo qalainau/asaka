@@ -2,7 +2,7 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
-## [Unreleased]
+## [v0.65.0] - 2026-12-30
 
 ### Added
 - **Media Library** (`asaka.MediaField`, `asaka.MediaColumn`, `asaka.MediaOf`, `asaka.MediaOfMany`, `asaka.AddMedia`, `asaka_media` migration): attaches files with zero-dependency Go `image` thumbnail (320 px) and preview (1280 px) generation outside DB transactions, bounded 192 MB decode memory budget, sniffed-byte content checks, alt text, ordering, and HMAC-signed upload tokens scoped to user/panel/resource/field.
