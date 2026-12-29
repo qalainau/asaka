@@ -550,6 +550,8 @@ func (p *Panel) handleIndex(r *web.Request, res *Resource) *web.Response {
 	for _, row := range rows {
 		delete(row, groupRawAlias)
 	}
+	p.hydrateRecordsSharedTags(r, res, rows)
+	p.hydrateRecordsMedia(r, res, rows)
 
 	// Evaluate per-record policy and row action visibility/URLs
 	recordMeta := make(map[string]any, len(rows))

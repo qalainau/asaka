@@ -301,6 +301,8 @@ func (p *Panel) handleViewPage(r *web.Request, res *Resource) *web.Response {
 	if err := p.hydrateHasManySyncs(r, res, id, record); err != nil {
 		return web.Fail(err)
 	}
+	p.hydrateRecordsSharedTags(r, res, []map[string]any{record})
+	p.hydrateRecordsMedia(r, res, []map[string]any{record})
 
 	if isAPI(r) {
 		// Action availability is transient and deliberately excluded from _version.
@@ -355,6 +357,8 @@ func (p *Panel) handleEditPage(r *web.Request, res *Resource) *web.Response {
 	if err := p.hydrateHasManySyncs(r, res, id, record); err != nil {
 		return web.Fail(err)
 	}
+	p.hydrateRecordsSharedTags(r, res, []map[string]any{record})
+	p.hydrateRecordsMedia(r, res, []map[string]any{record})
 	if res.Hooks.BeforeFill != nil {
 		record = res.Hooks.BeforeFill(r, record)
 	}

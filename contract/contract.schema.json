@@ -455,6 +455,24 @@
         "column_width": {
           "type": "string"
         },
+        "translatable": {
+          "type": "boolean"
+        },
+        "shared_tags_pool": {
+          "type": "string"
+        },
+        "media_collection": {
+          "type": "string"
+        },
+        "media_image": {
+          "type": "boolean"
+        },
+        "media_private": {
+          "type": "boolean"
+        },
+        "media_max_files": {
+          "type": "number"
+        },
         "hidden_when": {
           "$ref": "#/$defs/Expression"
         },

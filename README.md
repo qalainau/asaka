@@ -1,7 +1,9 @@
 # Asaka
 
 [![CI](https://github.com/qalainau/asaka/actions/workflows/ci.yml/badge.svg)](https://github.com/qalainau/asaka/actions/workflows/ci.yml)
+[![Nightly compatibility](https://github.com/qalainau/asaka/actions/workflows/compat.yml/badge.svg)](https://github.com/qalainau/asaka/actions/workflows/compat.yml)
 [![Go Reference](https://pkg.go.dev/badge/github.com/qalainau/asaka.svg)](https://pkg.go.dev/github.com/qalainau/asaka)
+[![Laravel for Go v0.7](https://img.shields.io/badge/Laravel%20for%20Go-v0.7-FF2D20)](https://github.com/laravel/go)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 **The Go-native Server-Driven Admin for [Laravel Go](https://github.com/laravel/go) + PostgreSQL, MySQL or SQLite + Inertia v3 + React.**
@@ -19,6 +21,9 @@ Built for Go from day one — not ported from PHP abstractions. Declare a resour
 | Guide | What it covers |
 | --- | --- |
 | **[Online Docs (`asakago.com/docs`)](https://asakago.com/docs)** | Full searchable documentation organized by topic (Getting Started, Resources, Auth/RBAC, API, MCP, Workflows, Collaboration). |
+| **[Coming from Filament (PHP)](docs/coming-from-filament.md)** | Side-by-side mapping of Filament resources, columns, fields, filters, actions, policies, widgets, and plugins to Asaka. |
+| **[Versions, Compatibility & Limits](docs/versions.md)** | Versioning policy, Laravel for Go compatibility table, nightly compatibility checks, and known limits. |
+| **[Security Policy](SECURITY.md)** | Private vulnerability reporting and the full table of threats Asaka blocks by default. |
 | **[Sign-in Protection](docs/sign-in-protection.md)** | Account limits across IPs, password spraying alerts, TOTP setup and recovery (v0.59). |
 | **[Staying on Top of Security Releases](docs/security-updates.md)** | Daily `govulncheck` in CI, checking the deployed binary, Dependabot, which announcements to watch (Go, Laravel for Go, Asaka), how to apply a fix (`toolchain` line, `go get`, npm, redeploy), and the in-panel notice `WithSecurityUpdates` (v0.58+). |
 | **[Business Operations, Governance & Plugins (v0.56+)](docs/business-operations-and-plugins.md)** | `HasManySync`, UUID/ULID keys, `DocumentNumbering`, `PeriodLock`, typed `Settings`, Slack/Chatwork/LINE alerts, Permission Matrix export, Impersonation, Magic Links, `?mask=1` staging backups, `asaka:manual`, `asaka from-csv`, and `Panel.Plugin`. |
@@ -33,6 +38,14 @@ Built for Go from day one — not ported from PHP abstractions. Declare a resour
 - **Young, PostgreSQL-first**: First public release 2026-12-03. PostgreSQL is the primary target; MySQL and SQLite are tested in CI for the features listed under [Status](#status-and-tested-databases). Includes `asaka:doctor` schema checks and the `asakatest` helpers. The Playwright E2E suite lives in the separate [asaka-demo](https://github.com/qalainau/asaka-demo) repository and is not run by this repository's CI.
 - **Built for AI-assisted development**: Flat Go struct schemas, fast Go rebuilds, an embedded version-matched Agent Skill (`asaka install` / `asaka skill` / `laravel asaka:skill`), `--from-model` Go AST resource generation, startup operator/model validation, 3-DB `asaka:doctor --json`, and one-line `asakatest.VerifyApp` contract checks let coding agents build and self-verify complete panels in one pass.
 - **Drop-in React ecosystem**: Declare 90% of your admin in Go, and plug any React component (shadcn/ui, TanStack, Recharts, WarpUI) into fields, widgets, or custom pages in 10 lines via `registerAsakaField` / `registerAsakaWidget`.
+
+## Media Library, User Dashboards, Translations, Shared Tags & Built-in Plugins (v0.65.0+)
+
+- **Media Library (`asaka.MediaField` / `asaka.MediaColumn`)**: Attach files to any record in `asaka_media` with automatic 320 px thumbnails and 1280 px previews generated with Go's standard `image` packages (zero external dependencies, PNG alpha preserved, bounded 192 MB decode budget outside DB transactions), alt text, ordering, sniffed-byte content checks, and HMAC-signed upload tokens scoped to user, panel, resource, and field. Read in Go via `asaka.MediaOf`, `asaka.MediaOfMany`, and `asaka.AddMedia`.
+- **Self-Service User Dashboards (`Panel.WithUserDashboards(true)`)**: Let users create personal or tenant-shared dashboards (number cards with previous-period deltas, line charts, bar charts, summary tables — up to 24 widgets per dashboard). Every widget executes the resource's own query with the viewer's `Policy`, `VisibleFor`, and tenant scope, so shared dashboards never leak hidden resources or columns.
+- **Content Translations (`Panel.WithContentLocales("en", "ja")` + `Field.MakeTranslatable()`)**: Store per-locale values as JSON (`{"en":"Tea","ja":"お茶"}`) in existing text/JSONB columns with zero data migration for plain strings, required validation on the default locale, and `asaka.Translation(raw, locale, fallback)` / `asaka.MergeTranslation` helpers in Go.
+- **Shared Tag Pools (`Field.MakeSharedTags(pool...)` / `asaka.SharedTagsColumn` / `asaka.SharedTagsFilter`)**: Store normalized tags in `asaka_tags` / `asaka_taggables` with tenant isolation, permission-scoped live autocomplete (`GET {prefix}/_tags/{pool}`), and `asaka.TagsOf`.
+- **Built-in Operational Plugins (`Panel.Plugin(...)`)**: Add `asaka.HealthPlugin(...)` (DB, storage, production env, Go runtime, custom checks), `asaka.LogViewerPlugin(...)` (searchable log file & ring buffer viewer), and `asaka.CalendarPlugin(...)` (permission-scoped multi-resource date feed) in one line.
 
 ## Business Operations, Client-Work Primitives & Plugins (v0.56.0+)
 

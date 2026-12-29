@@ -283,6 +283,8 @@ export type PanelMeta = {
     dir?: 'ltr' | 'rtl' | string;
     locale?: string;
     available_locales?: string[];
+    content_locales?: string[];
+    user_dashboards?: boolean;
     translations?: Record<string, Record<string, string>>;
     label_translations?: Record<string, Record<string, string>>;
     brand_logo?: string;
@@ -892,6 +894,20 @@ export default function AdminLayout({
                 <LayoutDashboard className="h-4 w-4 shrink-0" />
                 <span>{t('dashboard')}</span>
             </Link>
+
+            {panel.user_dashboards && (
+                <Link
+                    href={`${panel.prefix}/dashboards`}
+                    className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                        activeSlug === '__dashboards'
+                            ? accent.active
+                            : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/70'
+                    }`}
+                >
+                    <FolderKanban className="h-4 w-4 shrink-0" />
+                    <span>Dashboards</span>
+                </Link>
+            )}
 
             {sidebarExtra}
 

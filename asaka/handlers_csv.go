@@ -185,6 +185,21 @@ func buildFilterWhereFor(
 	hasTrashedFilter := false
 	for _, f := range res.EffectiveFilters() {
 		switch f.Type {
+		case "shared_tags":
+			val := strings.TrimSpace(q.Get("filter_" + f.Name))
+			if val != "" {
+				pool := f.SharedTagsPool
+				if pool == "" {
+					pool = f.Name
+				}
+				clause, tagArgs, nextIdx := sharedTagsFilterClause(d, res, pool, val, argIdx)
+				if clause != "" {
+					activeFilters[f.Name] = val
+					whereParts = append(whereParts, clause)
+					args = append(args, tagArgs...)
+					argIdx = nextIdx
+				}
+			}
 		case "query_builder":
 			raw := strings.TrimSpace(q.Get("filter_" + f.Name))
 			if raw != "" {
@@ -583,13 +598,16 @@ func (res *Resource) selectColumnsAliased(joins []relationJoin) []string {
 	seen := map[string]bool{"id": true}
 	cols := []string{`base."id"`}
 	for _, c := range res.Columns {
+		if c.SharedTagsPool != "" || c.Type == "media" {
+			continue
+		}
 		if !seen[c.Name] {
 			seen[c.Name] = true
 			cols = append(cols, fmt.Sprintf(`base."%s"`, c.Name))
 		}
 	}
 	for _, f := range res.EffectiveFields() {
-		if res.hasManySyncField(f.Name) {
+		if res.hasManySyncField(f.Name) || f.SharedTagsPool != "" || f.Type == "media" {
 			continue
 		}
 		if !seen[f.Name] {

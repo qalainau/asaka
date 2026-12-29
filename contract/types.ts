@@ -86,6 +86,12 @@ export type SchemaField = {
     max_items?: number;
     compact?: boolean;
     column_width?: string;
+    translatable?: boolean;
+    shared_tags_pool?: string;
+    media_collection?: string;
+    media_image?: boolean;
+    media_private?: boolean;
+    media_max_files?: number;
     hidden_when?: Expression;
     required_expr?: Expression;
     disabled_expr?: Expression;

@@ -137,6 +137,17 @@ func (p *Panel) handleStore(r *web.Request, res *Resource) *web.Response {
 		return web.Fail(err)
 	}
 
+	if insertedID > 0 {
+		if err := p.syncRecordSharedTags(r, res, insertedID, payload); err != nil {
+			return web.Fail(err)
+		}
+		if mediaErrs, err := p.syncRecordMedia(r, res, insertedID, payload); err != nil {
+			return web.Fail(err)
+		} else if len(mediaErrs) > 0 {
+			return web.JSON(map[string]any{"errors": mediaErrs}).WithStatus(http.StatusUnprocessableEntity)
+		}
+	}
+
 	if res.Hooks.AfterCreate != nil {
 		_ = res.Hooks.AfterCreate(r, insertedID, payload)
 	}
@@ -308,6 +319,15 @@ func (p *Panel) handleUpdate(r *web.Request, res *Resource) *web.Response {
 		}
 	} else if _, err := conn.ExecContext(r, sqlStr, vals...); err != nil {
 		return web.Fail(err)
+	}
+
+	if err := p.syncRecordSharedTags(r, res, id, payload); err != nil {
+		return web.Fail(err)
+	}
+	if mediaErrs, err := p.syncRecordMedia(r, res, id, payload); err != nil {
+		return web.Fail(err)
+	} else if len(mediaErrs) > 0 {
+		return web.JSON(map[string]any{"errors": mediaErrs}).WithStatus(http.StatusUnprocessableEntity)
 	}
 
 	if res.Hooks.AfterUpdate != nil {
@@ -582,6 +602,9 @@ func (p *Panel) handleDestroy(r *web.Request, res *Resource) *web.Response {
 		}); err != nil {
 			return web.Fail(err)
 		}
+		tKey := p.tenantKeyForRecord(r, res)
+		_ = deleteSharedTagsForRecord(r, p.Dialect, tKey, res.Slug, id)
+		_ = deleteMediaForRecord(r, p.Dialect, tKey, res.Slug, id)
 	}
 
 	if res.Hooks.AfterDelete != nil {

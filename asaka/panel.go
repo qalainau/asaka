@@ -45,6 +45,7 @@ type Panel struct {
 	RTL                   bool
 	DefaultLocale         string
 	AvailableLocales      []string
+	ContentLocales        []string
 	Translations          map[string]map[string]string
 	LabelTranslations     map[string]map[string]string
 	TopNavigation         bool
@@ -102,6 +103,7 @@ type Panel struct {
 	externalNotifiers      []ExternalNotifier
 	loginAttackAlerts      *loginAttackState
 	impersonation          *ImpersonationConfig
+	userDashboards         bool
 	plugins                []Plugin
 	pluginErrs             []error
 }
@@ -117,6 +119,18 @@ func New(title, prefix string) *Panel {
 		CollapsibleNavGroups: true,
 		QueryTimeout:         defaultQueryTimeout,
 	}
+}
+
+func (p *Panel) findResource(slug string) *Resource {
+	if p == nil || slug == "" {
+		return nil
+	}
+	for _, res := range p.Resources {
+		if res != nil && res.Slug == slug {
+			return res
+		}
+	}
+	return nil
 }
 
 func (p *Panel) idKey() string {
@@ -657,6 +671,17 @@ func (p *Panel) mount(route *routing.Router) {
 	route.Post(p.Prefix+"/impersonate", p.withGuard(func(r *web.Request) *web.Response { return p.handleImpersonateStart(r) }))
 	route.Post(p.Prefix+"/impersonate/stop", p.withGuard(func(r *web.Request) *web.Response { return p.handleImpersonateStop(r) }))
 	route.Get(p.Prefix+"/manual.md", p.withGuard(func(r *web.Request) *web.Response { return p.handleManualMarkdown(r) }))
+	route.Get(p.Prefix+"/_tags/{pool}", p.withGuard(p.handleSharedTagSuggestions))
+	route.Post(p.Prefix+"/_media/upload", p.withGuard(p.handleMediaUpload)).
+		Limits(web.Limits{Uploads: int64(hardCapMaxUploadKB)*1024 + 1<<20})
+	route.Get(p.Prefix+"/_media/{id}", p.withGuard(p.handleServeMedia))
+	if p.userDashboards {
+		route.Get(p.Prefix+"/dashboards", p.withGuard(p.handleUserDashboardsIndex))
+		route.Post(p.Prefix+"/dashboards", p.withGuard(p.handleUserDashboardsStore))
+		route.Put(p.Prefix+"/dashboards/{id}", p.withGuard(p.handleUserDashboardsUpdate))
+		route.Delete(p.Prefix+"/dashboards/{id}", p.withGuard(p.handleUserDashboardsDestroy))
+		route.Get(p.Prefix+"/dashboards/{id}/data", p.withGuard(p.handleUserDashboardsData))
+	}
 
 	// External partner magic-link routes (HMAC-signed token auth, no panel session required)
 	route.Get(p.Prefix+"/magic/{token}", func(r *web.Request) *web.Response { return p.handleMagicLinkView(r) })
@@ -790,6 +815,12 @@ func (p *Panel) panelMeta(r *web.Request) map[string]any {
 	}
 	if len(p.Translations) > 0 {
 		meta["translations"] = p.Translations
+	}
+	if len(p.ContentLocales) > 0 {
+		meta["content_locales"] = p.ContentLocales
+	}
+	if p.userDashboards {
+		meta["user_dashboards"] = true
 	}
 	if len(p.LabelTranslations) > 0 {
 		meta["label_translations"] = p.LabelTranslations

@@ -83,6 +83,7 @@ export type SchemaFieldType =
     | 'checkbox_list'
     | 'radio'
     | 'file_upload'
+    | 'media'
     | 'rich_editor'
     | 'markdown_editor'
     | 'builder'
@@ -126,6 +127,11 @@ export type SchemaField = {
     suggestions?: string[];
     accept?: string;
     max_size_kb?: number;
+    translatable?: boolean;
+    shared_tags_pool?: string;
+    media_collection?: string;
+    media_image?: boolean;
+    media_max_files?: number;
     key_label?: string;
     value_label?: string;
     language?: string;
@@ -1969,22 +1975,162 @@ function MarkdownEditorField({
     );
 }
 
+type MediaLibraryItem = {
+    id?: number;
+    path?: string;
+    thumb_path?: string;
+    preview_path?: string;
+    filename: string;
+    mime_type?: string;
+    size_bytes?: number;
+    width?: number;
+    height?: number;
+    alt?: string;
+    url?: string;
+    thumb?: string;
+    upload_token?: string;
+};
+
+function MediaLibraryField({
+    id,
+    field,
+    value,
+    onChange,
+    prefix,
+    resourceSlug,
+}: {
+    id?: string;
+    field: SchemaField;
+    value: unknown;
+    onChange: (items: MediaLibraryItem[]) => void;
+    prefix?: string;
+    resourceSlug?: string;
+}) {
+    const items: MediaLibraryItem[] = Array.isArray(value) ? (value as MediaLibraryItem[]) : [];
+    const maxFiles = field.media_max_files && field.media_max_files > 0 ? field.media_max_files : 1;
+    const [uploading, setUploading] = useState(false);
+    const [uploadErr, setUploadErr] = useState<string | null>(null);
+
+    async function handleFiles(files: FileList | null) {
+        if (!files || files.length === 0 || !prefix || !resourceSlug) return;
+        setUploading(true);
+        setUploadErr(null);
+        const next = [...items];
+        try {
+            for (const f of Array.from(files)) {
+                if (next.length >= maxFiles) break;
+                const fd = new FormData();
+                fd.append('file', f);
+                const resp = await fetch(
+                    `${prefix}/_media/upload?resource=${encodeURIComponent(resourceSlug)}&field=${encodeURIComponent(field.name)}`,
+                    { method: 'POST', headers: asakaHeaders(false), body: fd },
+                );
+                const data = await resp.json();
+                if (!resp.ok) {
+                    setUploadErr(data.message || 'Upload failed.');
+                    break;
+                }
+                next.push(data as MediaLibraryItem);
+            }
+            onChange(next);
+        } finally {
+            setUploading(false);
+        }
+    }
+
+    function updateAlt(idx: number, alt: string) {
+        const next = items.map((it, i) => (i === idx ? { ...it, alt } : it));
+        onChange(next);
+    }
+
+    function moveItem(idx: number, dir: -1 | 1) {
+        const target = idx + dir;
+        if (target < 0 || target >= items.length) return;
+        const next = [...items];
+        [next[idx], next[target]] = [next[target], next[idx]];
+        onChange(next);
+    }
+
+    return (
+        <div className="space-y-2">
+            {items.length > 0 && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {items.map((it, idx) => (
+                        <div key={`${it.id ?? it.path ?? idx}`} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2 dark:border-slate-700 dark:bg-slate-800/60">
+                            {(it.thumb || it.url) && it.mime_type?.startsWith('image/') ? (
+                                <img src={it.thumb || it.url} alt={it.alt || it.filename} className="h-12 w-12 rounded object-cover" />
+                            ) : (
+                                <div className="flex h-12 w-12 items-center justify-center rounded bg-slate-200 text-[10px] font-medium text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                                    FILE
+                                </div>
+                            )}
+                            <div className="min-w-0 flex-1 space-y-1">
+                                <div className="truncate text-xs font-medium text-slate-800 dark:text-slate-100">{it.filename}</div>
+                                <input
+                                    type="text"
+                                    value={it.alt ?? ''}
+                                    onChange={(e) => updateAlt(idx, e.target.value)}
+                                    placeholder="Alt text"
+                                    className="w-full rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                                />
+                            </div>
+                            <div className="flex flex-col gap-1">
+                                <button type="button" onClick={() => moveItem(idx, -1)} disabled={idx === 0} className="text-[10px] text-slate-500 disabled:opacity-30">▲</button>
+                                <button type="button" onClick={() => moveItem(idx, 1)} disabled={idx === items.length - 1} className="text-[10px] text-slate-500 disabled:opacity-30">▼</button>
+                                <button type="button" onClick={() => onChange(items.filter((_, i) => i !== idx))} className="text-[10px] text-rose-600">✕</button>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
+            {items.length < maxFiles && (
+                <input
+                    id={id}
+                    type="file"
+                    accept={field.media_image ? 'image/*' : field.accept}
+                    multiple={maxFiles > 1}
+                    disabled={uploading}
+                    onChange={(e) => void handleFiles(e.target.files)}
+                    className="block w-full text-xs text-slate-600 file:mr-2 file:rounded-md file:border-0 file:bg-cyan-50 file:px-2.5 file:py-1.5 file:text-xs file:font-medium file:text-cyan-700 hover:file:bg-cyan-100 dark:text-slate-300"
+                />
+            )}
+            {uploadErr && <p className="text-xs text-rose-600">{uploadErr}</p>}
+        </div>
+    );
+}
+
 function TagsInputField({
     id,
     labelId,
     field,
     value,
     onChange,
+    prefix,
 }: {
     id?: string;
     labelId?: string;
     field: SchemaField;
     value: unknown;
     onChange: (tags: string[]) => void;
+    prefix?: string;
 }) {
     const { t } = useI18n();
     const tags = useMemo(() => parseStringArray(value), [value]);
     const [draft, setDraft] = useState('');
+    const [remoteSuggestions, setRemoteSuggestions] = useState<string[]>([]);
+
+    useEffect(() => {
+        if (!field.shared_tags_pool || !prefix) return;
+        const ctrl = new AbortController();
+        const url = `${prefix}/_tags/${encodeURIComponent(field.shared_tags_pool)}?q=${encodeURIComponent(draft.trim())}`;
+        fetch(url, { headers: { Accept: 'application/json' }, signal: ctrl.signal })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => {
+                if (d && Array.isArray(d.tags)) setRemoteSuggestions(d.tags);
+            })
+            .catch(() => {});
+        return () => ctrl.abort();
+    }, [draft, field.shared_tags_pool, prefix]);
 
     function addTag(raw: string) {
         const cleaned = raw.trim();
@@ -1999,7 +2145,19 @@ function TagsInputField({
         onChange(tags.filter((t) => t !== tag));
     }
 
-    const availableSuggestions = (field.suggestions ?? []).filter((s) => !tags.includes(s));
+    const mergedSuggestions = useMemo(() => {
+        const seen = new Set<string>(tags.map((x) => x.toLowerCase()));
+        const out: string[] = [];
+        for (const s of [...remoteSuggestions, ...(field.suggestions ?? [])]) {
+            const k = s.toLowerCase();
+            if (!seen.has(k)) {
+                seen.add(k);
+                out.push(s);
+            }
+        }
+        return out;
+    }, [remoteSuggestions, field.suggestions, tags]);
+    const availableSuggestions = mergedSuggestions;
 
     return (
         <div className="space-y-2">
@@ -3187,6 +3345,15 @@ function FieldNodeView({
                     onChange={(val) => onChange(field.name, val)}
                     prefix={prefix}
                 />
+            ) : field.type === 'media' ? (
+                <MediaLibraryField
+                    id={fieldId}
+                    field={field}
+                    value={formValues[field.name]}
+                    onChange={(items) => onChange(field.name, items)}
+                    prefix={prefix}
+                    resourceSlug={resourceSlug}
+                />
             ) : field.type === 'rich_editor' ? (
                 <RichEditorField
                     id={fieldId} labelId={`${fieldId}-label`}
@@ -3215,6 +3382,7 @@ function FieldNodeView({
                     field={field}
                     value={formValues[field.name]}
                     onChange={(tags) => onChange(field.name, tags)}
+                    prefix={prefix}
                 />
             ) : field.type === 'key_value' ? (
                 <KeyValueField

@@ -1,0 +1,122 @@
+name: Compatibility
+
+# Every night, test Asaka against the newest published Laravel for Go (betas
+# included) and the newest stable Go on SQLite, PostgreSQL and MySQL. It never
+# blocks a pull request: a failure opens (or comments on) a tracking issue, and
+# the next green run closes it automatically.
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Laravel for Go version (empty: newest published)'
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Unit & SQLite
+            driver: sqlite
+            dsn: ''
+          - name: PostgreSQL 16
+            driver: postgres
+            dsn: postgres://asaka:asaka@127.0.0.1:5432/asaka_ci_test?sslmode=disable
+          - name: MySQL 8.4
+            driver: mysql
+            dsn: mysql://root:asaka@127.0.0.1:3306/asaka_ci_test
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: asaka
+          POSTGRES_PASSWORD: asaka
+          POSTGRES_DB: asaka_ci_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U asaka -d asaka_ci_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: asaka
+          MYSQL_DATABASE: asaka_ci_test
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pasaka"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    outputs:
+      version: ${{ steps.move.outputs.version }}
+      pinned: ${{ steps.move.outputs.pinned }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          check-latest: true
+          cache: false
+
+      - name: Move go.mod to target Laravel for Go version
+        id: move
+        env:
+          VERSION: ${{ inputs.version }}
+        run: bash scripts/compat.sh "$VERSION"
+
+      - name: Vet
+        if: matrix.driver == 'sqlite'
+        run: go vet ./...
+
+      - name: Unit tests
+        if: matrix.driver == 'sqlite'
+        run: go test -count=1 ./...
+
+      - name: Real-DB smoke tests
+        env:
+          ASAKA_TEST_DRIVER: ${{ matrix.driver }}
+          ASAKA_TEST_DSN: ${{ matrix.dsn }}
+        run: go test -count=1 -run RealDB ./asaka/...
+
+  report:
+    name: Report
+    needs: test
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: Nightly Laravel for Go compatibility check failed
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      VERSION: ${{ needs.test.outputs.version }}
+      PINNED: ${{ needs.test.outputs.pinned }}
+    steps:
+      - name: Open, update, or close tracking issue
+        run: |
+          open="$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number')"
+          if [ "${{ needs.test.result }}" = "success" ]; then
+            if [ -n "$open" ]; then
+              gh issue close "$open" --comment "Passing again with Laravel for Go ${VERSION}: $RUN"
+            fi
+            exit 0
+          fi
+          body="Asaka (pinned to Laravel for Go ${PINNED}) failed with Laravel for Go ${VERSION} and latest stable Go: $RUN"
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "Still failing. $body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi

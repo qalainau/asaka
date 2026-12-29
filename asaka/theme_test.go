@@ -103,13 +103,13 @@ func TestThemeConfigTableOverrides(t *testing.T) {
 		t.Fatalf("expected theme map in panelMeta")
 	}
 	want := map[string]int{
-		"field_padding_x_px":       16,
-		"field_padding_y_px":       11,
-		"table_cell_padding_x_px":  8,
-		"table_cell_padding_y_px":  4,
-		"table_font_size_px":       12,
+		"field_padding_x_px":        16,
+		"field_padding_y_px":        11,
+		"table_cell_padding_x_px":   8,
+		"table_cell_padding_y_px":   4,
+		"table_font_size_px":        12,
 		"table_header_font_size_px": 11,
-		"table_radius_px":          6,
+		"table_radius_px":           6,
 	}
 	for k, w := range want {
 		if got, _ := theme[k].(int); got != w {

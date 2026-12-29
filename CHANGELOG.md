@@ -2,6 +2,16 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Media Library** (`asaka.MediaField`, `asaka.MediaColumn`, `asaka.MediaOf`, `asaka.MediaOfMany`, `asaka.AddMedia`, `asaka_media` migration): attaches files with zero-dependency Go `image` thumbnail (320 px) and preview (1280 px) generation outside DB transactions, bounded 192 MB decode memory budget, sniffed-byte content checks, alt text, ordering, and HMAC-signed upload tokens scoped to user/panel/resource/field.
+- **Self-Service User Dashboards** (`Panel.WithUserDashboards(true)`, `asaka.CreateUserDashboard`, `asaka_user_dashboards` migration, `Admin/UserDashboards.tsx`): users build and optionally share stat/line/bar/table dashboards from resources they can view; every widget evaluates under the viewer's own `Policy`, `VisibleFor`, and tenant scope.
+- **Content Translations** (`Panel.WithContentLocales(...)`, `Field.MakeTranslatable()`, `Column.MakeTranslatable()`, `asaka.Translation`, `asaka.ParseTranslations`, `asaka.MergeTranslation`): per-locale JSON storage with zero migration for existing plain strings and startup validation against `MakeUnique()`.
+- **Shared Tag Pools** (`Field.MakeSharedTags(pool...)`, `asaka.SharedTagsColumn`, `asaka.SharedTagsFilter`, `asaka.TagsOf`, `asaka.SyncSharedTags`, `asaka_tags` / `asaka_taggables` migrations): normalized cross-resource tag pools with tenant- and permission-scoped autocomplete (`GET {prefix}/_tags/{pool}`).
+- **Built-in Operational Plugins** (`asaka.HealthPlugin`, `asaka.LogViewerPlugin`, `asaka.CalendarPlugin`): one-line `Panel.Plugin(...)` extensions for system health diagnostics, searchable warnings/errors log viewing, and permission-scoped multi-resource calendars.
+- **CI, Security & Docs**: `SECURITY.md`, `docs/coming-from-filament.md`, `docs/versions.md`, nightly Laravel for Go compatibility workflow (`.github/workflows/compat.yml` + `scripts/compat.sh`), exported Go API diff gate (`scripts/apidiff.sh` + CI `api` job), `gofmt` / `go mod tidy -diff` / `npm audit` gates, and `FuzzListParameters` fuzzing in CI.
+
 ## [v0.64.1] - 2026-12-30
 
 ### Fixed

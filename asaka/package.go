@@ -248,6 +248,9 @@ func packageMigrations() []db.Migration {
 		{Name: "2026_12_16_000001_create_asaka_login_logs_table", Run: execDDL(loginLogsDDL)},
 		{Name: "2026_12_16_000002_create_asaka_two_factor_table", Run: execDDL(twoFactorDDL)},
 		{Name: "2026_12_17_000001_add_fingerprint_to_asaka_action_runs", Run: func(ctx context.Context) error { return migrateActionFingerprint(ctx, db.From(ctx)) }},
+		{Name: "2026_12_30_000001_create_asaka_shared_tags_tables", Run: execDDL(sharedTagsDDL)},
+		{Name: "2026_12_30_000002_create_asaka_media_table", Run: execDDL(mediaDDL)},
+		{Name: "2026_12_30_000003_create_asaka_user_dashboards_table", Run: execDDL(userDashboardsDDL)},
 	}
 }
 

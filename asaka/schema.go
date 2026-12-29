@@ -124,13 +124,16 @@ type Column struct {
 	// Currency is the ISO 4217 code a money column shows its values in ("JPY",
 	// "EUR"); the screen writes the number in the language's own format. Empty
 	// means USD.
-	Currency    string `json:"currency,omitempty"`
-	Limit       int    `json:"limit,omitempty"`
-	Wrap        bool   `json:"wrap,omitempty"`
-	Tooltip     string `json:"tooltip,omitempty"`
-	Placeholder string `json:"placeholder,omitempty"`
-	URLCol      string `json:"url_col,omitempty"`
-	Circular    bool   `json:"circular,omitempty"`
+	Currency        string `json:"currency,omitempty"`
+	Limit           int    `json:"limit,omitempty"`
+	Wrap            bool   `json:"wrap,omitempty"`
+	Tooltip         string `json:"tooltip,omitempty"`
+	Placeholder     string `json:"placeholder,omitempty"`
+	URLCol          string `json:"url_col,omitempty"`
+	Circular        bool   `json:"circular,omitempty"`
+	Translatable    bool   `json:"translatable,omitempty"`
+	SharedTagsPool  string `json:"shared_tags_pool,omitempty"`
+	MediaCollection string `json:"media_collection,omitempty"`
 	// VisibleIf is set by VisibleFor.
 	VisibleIf func(*web.Request) bool `json:"-"`
 }
@@ -199,6 +202,20 @@ func SelectColumn(name, label string, options []Option) Column {
 
 func TextInputColumn(name, label string) Column {
 	return Column{Name: name, Label: label, Type: "text_input", Editable: true}
+}
+
+// MediaColumn displays thumbnails from an asaka_media collection.
+func MediaColumn(name, label string) Column {
+	return Column{Name: name, Label: label, Type: "media", MediaCollection: name}
+}
+
+// SharedTagsColumn displays shared tags from an asaka_tags pool.
+func SharedTagsColumn(name, label string, pool ...string) Column {
+	p := name
+	if len(pool) > 0 && strings.TrimSpace(pool[0]) != "" {
+		p = strings.TrimSpace(pool[0])
+	}
+	return Column{Name: name, Label: label, Type: "shared_tags", SharedTagsPool: p}
 }
 
 // VisibleFor shows the column only to a request for which allow returns true.
@@ -289,6 +306,33 @@ func (c Column) WithURLCol(col string) Column {
 
 func (c Column) MakeCircular() Column {
 	c.Circular = true
+	return c
+}
+
+// MakeTranslatable displays the value in the active content locale (falling back
+// to the default content locale).
+func (c Column) MakeTranslatable() Column {
+	c.Translatable = true
+	return c
+}
+
+// MakeSharedTags backs the column with the named shared tag pool (defaults to
+// the column name when omitted).
+func (c Column) MakeSharedTags(pool ...string) Column {
+	p := c.Name
+	if len(pool) > 0 && strings.TrimSpace(pool[0]) != "" {
+		p = strings.TrimSpace(pool[0])
+	}
+	c.Type = "shared_tags"
+	c.SharedTagsPool = p
+	return c
+}
+
+// WithCollection overrides the media collection name on a MediaColumn.
+func (c Column) WithCollection(collection string) Column {
+	if strings.TrimSpace(collection) != "" {
+		c.MediaCollection = strings.TrimSpace(collection)
+	}
 	return c
 }
 
@@ -499,15 +543,16 @@ type Replication struct {
 
 // Filter defines a dropdown, date range, number range, ternary, custom, or query builder filter above the table.
 type Filter struct {
-	Name        string            `json:"name"`
-	Label       string            `json:"label"`
-	Type        string            `json:"type,omitempty"` // select (default), date_range, number_range, ternary, custom, trashed, query_builder
-	Options     []Option          `json:"options,omitempty"`
-	Constraints []QueryConstraint `json:"constraints,omitempty"`
-	TrueLabel   string            `json:"true_label,omitempty"`
-	FalseLabel  string            `json:"false_label,omitempty"`
-	WhereSQL    string            `json:"-"`
-	WhereArgs   []any             `json:"-"`
+	Name           string            `json:"name"`
+	Label          string            `json:"label"`
+	Type           string            `json:"type,omitempty"` // select (default), date_range, number_range, ternary, custom, trashed, query_builder
+	Options        []Option          `json:"options,omitempty"`
+	Constraints    []QueryConstraint `json:"constraints,omitempty"`
+	TrueLabel      string            `json:"true_label,omitempty"`
+	FalseLabel     string            `json:"false_label,omitempty"`
+	SharedTagsPool string            `json:"shared_tags_pool,omitempty"`
+	WhereSQL       string            `json:"-"`
+	WhereArgs      []any             `json:"-"`
 }
 
 func SelectFilter(name, label string, options []Option) Filter {
@@ -534,6 +579,15 @@ func TernaryFilter(name, label, trueLabel, falseLabel string) Filter {
 
 func CustomFilter(name, label, whereSQL string, args ...any) Filter {
 	return Filter{Name: name, Label: label, Type: "custom", WhereSQL: whereSQL, WhereArgs: args}
+}
+
+// SharedTagsFilter filters records by a tag in the named shared tag pool.
+func SharedTagsFilter(name, label string, pool ...string) Filter {
+	p := name
+	if len(pool) > 0 && strings.TrimSpace(pool[0]) != "" {
+		p = strings.TrimSpace(pool[0])
+	}
+	return Filter{Name: name, Label: label, Type: "shared_tags", SharedTagsPool: p}
 }
 
 // TableTab defines a Filament-style list page tab with live count badge.
@@ -632,6 +686,12 @@ type Field struct {
 	MaxItems         int            `json:"max_items,omitempty"`
 	Compact          bool           `json:"compact,omitempty"`
 	ColumnWidth      string         `json:"column_width,omitempty"`
+	Translatable     bool           `json:"translatable,omitempty"`
+	SharedTagsPool   string         `json:"shared_tags_pool,omitempty"`
+	MediaCollection  string         `json:"media_collection,omitempty"`
+	MediaImage       bool           `json:"media_image,omitempty"`
+	MediaPrivate     bool           `json:"media_private,omitempty"`
+	MediaMaxFiles    int            `json:"media_max_files,omitempty"`
 	// VisibleIf and EditableIf are set by VisibleFor and EditableFor.
 	VisibleIf  func(*web.Request) bool `json:"-"`
 	EditableIf func(*web.Request) bool `json:"-"`
@@ -717,6 +777,20 @@ func RadioInput(name, label string, options []Option) Field {
 
 func FileUploadInput(name, label string) Field {
 	return Field{Name: name, Label: label, Type: "file_upload", SpanFull: true, MaxSizeKB: 5120}
+}
+
+// MediaField attaches files to a record in asaka_media with automatic image
+// thumbnails (320px / 1280px), alt text, ordering, and HMAC-signed upload tokens.
+func MediaField(name, label string) Field {
+	return Field{
+		Name:            name,
+		Label:           label,
+		Type:            "media",
+		SpanFull:        true,
+		MaxSizeKB:       10240,
+		MediaCollection: name,
+		MediaMaxFiles:   1,
+	}
 }
 
 func RichEditorInput(name, label string) Field {
@@ -896,6 +970,55 @@ func (f Field) WithAccept(accept string) Field {
 
 func (f Field) WithMaxSizeKB(kb int) Field {
 	f.MaxSizeKB = kb
+	return f
+}
+
+// MakeTranslatable marks a text, textarea, rich_editor, or markdown_editor field
+// as storing per-locale translations as a JSON object in the column.
+func (f Field) MakeTranslatable() Field {
+	f.Translatable = true
+	return f
+}
+
+// MakeSharedTags stores a TagsInput field in asaka_tags / asaka_taggables under
+// the named pool (defaults to the field name when omitted).
+func (f Field) MakeSharedTags(pool ...string) Field {
+	p := f.Name
+	if len(pool) > 0 && strings.TrimSpace(pool[0]) != "" {
+		p = strings.TrimSpace(pool[0])
+	}
+	f.SharedTagsPool = p
+	return f
+}
+
+// WithCollection overrides the media collection name on a MediaField.
+func (f Field) WithCollection(collection string) Field {
+	if strings.TrimSpace(collection) != "" {
+		f.MediaCollection = strings.TrimSpace(collection)
+	}
+	return f
+}
+
+// MakeImage restricts a MediaField to image files and enables thumbnail previews.
+func (f Field) MakeImage() Field {
+	f.MediaImage = true
+	return f
+}
+
+// MakePrivate marks a MediaField as requiring per-record access verification.
+func (f Field) MakePrivate() Field {
+	f.MediaPrivate = true
+	return f
+}
+
+// WithMaxFiles sets the maximum number of files a MediaField may hold.
+func (f Field) WithMaxFiles(n int) Field {
+	if n > 0 {
+		f.MediaMaxFiles = n
+		if n > 1 {
+			f.Multiple = true
+		}
+	}
 	return f
 }
 

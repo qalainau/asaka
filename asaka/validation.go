@@ -579,8 +579,8 @@ func extractFieldValuesIn(t translator, res *Resource, payload map[string]any, o
 	errs := make(map[string]string)
 
 	for _, f := range fields {
-		// Fields backed by HasManySync are validated and persisted to their child table, not the parent row.
-		if res.hasManySyncField(f.Name) {
+		// Virtual fields persisted to dedicated tables (HasManySync, shared tags, media library).
+		if res.hasManySyncField(f.Name) || f.SharedTagsPool != "" || f.Type == "media" {
 			continue
 		}
 		if op == "edit" && res.Numbering != nil && res.Numbering.ReadOnly && f.Name == res.Numbering.Field {
@@ -605,6 +605,17 @@ func extractFieldValuesIn(t translator, res *Resource, payload map[string]any, o
 				for k, v := range subErrs {
 					errs[k] = v
 				}
+				continue
+			}
+			cols = append(cols, fmt.Sprintf(`"%s"`, f.Name))
+			vals = append(vals, val)
+			placeholders = append(placeholders, fmt.Sprintf("$%d", len(vals)))
+			continue
+		}
+		if f.Translatable {
+			val, errMsg := validateTranslatableValue(f, raw, nil)
+			if errMsg != "" {
+				errs[f.Name] = errMsg
 				continue
 			}
 			cols = append(cols, fmt.Sprintf(`"%s"`, f.Name))

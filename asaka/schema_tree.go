@@ -18,18 +18,18 @@ type Condition struct {
 
 // SchemaNode is a unified recursive layout and field node for server-driven forms.
 type SchemaNode struct {
-	Kind         string       `json:"kind"` // "section", "tabs", "tab", "grid", "wizard", "step", "fieldset", "split", "callout", "placeholder", "field"
-	Label        string       `json:"label,omitempty"`
-	Description  string       `json:"description,omitempty"`
-	Icon         string       `json:"icon,omitempty"`
-	Tone         string       `json:"tone,omitempty"` // info, success, warning, danger (for callout)
-	Content      string       `json:"content,omitempty"`
-	Columns      int          `json:"columns,omitempty"`
-	Collapsible  bool         `json:"collapsible,omitempty"`
-	Collapsed    bool         `json:"collapsed,omitempty"`
-	Aside        bool         `json:"aside,omitempty"`
-	Field        *Field       `json:"field,omitempty"`
-	Children     []SchemaNode `json:"children,omitempty"`
+	Kind           string       `json:"kind"` // "section", "tabs", "tab", "grid", "wizard", "step", "fieldset", "split", "callout", "placeholder", "field"
+	Label          string       `json:"label,omitempty"`
+	Description    string       `json:"description,omitempty"`
+	Icon           string       `json:"icon,omitempty"`
+	Tone           string       `json:"tone,omitempty"` // info, success, warning, danger (for callout)
+	Content        string       `json:"content,omitempty"`
+	Columns        int          `json:"columns,omitempty"`
+	Collapsible    bool         `json:"collapsible,omitempty"`
+	Collapsed      bool         `json:"collapsed,omitempty"`
+	Aside          bool         `json:"aside,omitempty"`
+	Field          *Field       `json:"field,omitempty"`
+	Children       []SchemaNode `json:"children,omitempty"`
 	Visibility     *Condition   `json:"visible_when,omitempty"`
 	RequiredCond   *Condition   `json:"required_when,omitempty"`
 	DisabledCond   *Condition   `json:"disabled_when,omitempty"`

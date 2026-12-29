@@ -131,6 +131,7 @@ func (p *Panel) definitionErrors() []error {
 		errs = append(errs, infolistConditionErrors(pageScope, page.InfolistSchema)...)
 		checkActions(pageScope, page.HeaderActions)
 	}
+	errs = append(errs, p.translatableErrors()...)
 	return errs
 }
 
