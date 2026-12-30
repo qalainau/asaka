@@ -1140,8 +1140,8 @@ export default function ResourceIndex({
         const sel = { ...(last.body.selection as Record<string, unknown> | undefined) };
         sel.except = [...((sel.except as RecordKey[] | undefined) ?? []), ...refused];
         if (typeof sel.expected_max === 'number') sel.expected_max = Math.max(0, sel.expected_max - refused.length);
-        const { request_id: _previous, ...rest } = last.body;
-        void _previous;
+        const rest = { ...last.body };
+        delete rest.request_id;
         void postBulk(last.url, { ...rest, selection: sel }, last.kind);
     }
 
