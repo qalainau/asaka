@@ -1,12 +1,17 @@
 import { AtSign, Check, Edit3, Eye, MessageSquare, Pencil, Send, Sparkles, Trash2, Users, X } from 'lucide-react';
-import { createContext, Fragment, type KeyboardEvent, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-
 import {
-    COLLAB_DOC_EVENT,
-    COMMENT_EVENT,
-     PRESENCE_EVENT,
-    watchRecord,
-} from '@/components/NotificationCenter';
+    createContext,
+    Fragment,
+    type KeyboardEvent,
+    useCallback,
+    useContext,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react';
+
+import { COLLAB_DOC_EVENT, COMMENT_EVENT, PRESENCE_EVENT, watchRecord } from '@/components/NotificationCenter';
 import { asakaHeaders } from '@/lib/csrf';
 import { useFormat } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
@@ -231,7 +236,12 @@ function mergeOverlappingChunks(a: string[], b: string[]): string[] {
     while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
     let suf = 0;
     while (suf < a.length - pre && suf < b.length - pre && a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf++;
-    return [...a.slice(0, pre), ...a.slice(pre, a.length - suf), ...b.slice(pre, b.length - suf), ...a.slice(a.length - suf)];
+    return [
+        ...a.slice(0, pre),
+        ...a.slice(pre, a.length - suf),
+        ...b.slice(pre, b.length - suf),
+        ...a.slice(a.length - suf),
+    ];
 }
 
 export function merge3CollabText(base: string, current: string, incoming: string, isHTML: boolean): string {
@@ -264,7 +274,9 @@ export function merge3CollabText(base: string, current: string, incoming: string
         }
         if (
             ci < cEdits.length &&
-            (ii >= iEdits.length || cEdits[ci].end < iEdits[ii].start || (cEdits[ci].end === iEdits[ii].start && cEdits[ci].start < cEdits[ci].end))
+            (ii >= iEdits.length ||
+                cEdits[ci].end < iEdits[ii].start ||
+                (cEdits[ci].end === iEdits[ii].start && cEdits[ci].start < cEdits[ci].end))
         ) {
             out.push(...cEdits[ci].repl);
             pos = cEdits[ci].end;
@@ -273,14 +285,20 @@ export function merge3CollabText(base: string, current: string, incoming: string
         }
         if (
             ii < iEdits.length &&
-            (ci >= cEdits.length || iEdits[ii].end < cEdits[ci].start || (iEdits[ii].end === cEdits[ci].start && iEdits[ii].start < iEdits[ii].end))
+            (ci >= cEdits.length ||
+                iEdits[ii].end < cEdits[ci].start ||
+                (iEdits[ii].end === cEdits[ci].start && iEdits[ii].start < iEdits[ii].end))
         ) {
             out.push(...iEdits[ii].repl);
             pos = iEdits[ii].end;
             ii++;
             continue;
         }
-        if (cEdits[ci].start === iEdits[ii].start && cEdits[ci].end === cEdits[ci].start && iEdits[ii].end === iEdits[ii].start) {
+        if (
+            cEdits[ci].start === iEdits[ii].start &&
+            cEdits[ci].end === cEdits[ci].start &&
+            iEdits[ii].end === iEdits[ii].start
+        ) {
             out.push(...cEdits[ci].repl);
             if (!sameTokens(cEdits[ci].repl, iEdits[ii].repl)) {
                 out.push(...iEdits[ii].repl);
@@ -1245,13 +1263,7 @@ export function CommentsPanel({
 
 // --- Field-level Indicators rendered inside SchemaRenderer -------------------
 
-export function FieldCollaborationBadges({
-    fieldName,
-    emptyLabel,
-}: {
-    fieldName: string;
-    emptyLabel: string;
-}) {
+export function FieldCollaborationBadges({ fieldName, emptyLabel }: { fieldName: string; emptyLabel: string }) {
     const { t } = useI18n();
     const info = useCollabField(fieldName);
     if (!info) return null;

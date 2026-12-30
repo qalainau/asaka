@@ -22,7 +22,8 @@ const DATE_TIME_NO_ZONE = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}
 // from its parts; a date and time without a zone is a wall clock time of the
 // browser; anything with a zone (RFC 3339) is a moment.
 function toDate(value: unknown): { date: Date; dateOnly: boolean; zoned: boolean } | null {
-    if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : { date: value, dateOnly: false, zoned: true };
+    if (value instanceof Date)
+        return Number.isNaN(value.getTime()) ? null : { date: value, dateOnly: false, zoned: true };
     if (typeof value === 'number') {
         const d = new Date(value);
         return Number.isNaN(d.getTime()) ? null : { date: d, dateOnly: false, zoned: true };
@@ -146,7 +147,11 @@ export function makeFormatter(lang: string): Formatter {
             });
             if (!narrow) return nf.format(n);
             // The short symbol is taken from English: some languages' own narrow symbol is still "US$".
-            const short = new Intl.NumberFormat('en-US', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
+            const short = new Intl.NumberFormat('en-US', {
+                style: 'currency',
+                currency,
+                currencyDisplay: 'narrowSymbol',
+            })
                 .formatToParts(0)
                 .find((part) => part.type === 'currency')?.value;
             if (!short || symbolOfAnother(locale, currency, short)) return nf.format(n);

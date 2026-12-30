@@ -524,7 +524,11 @@ export default function ResourceIndex({
         return fmt.money(n, col?.currency || 'USD');
     };
     const resolvedPanel: PanelMeta = panel ?? { title: panelTitle, prefix };
-    const [activeActionModal, setActiveActionModal] = useState<{ action: Action; ids: RecordKey[]; selection: Record<string, unknown> } | null>(null);
+    const [activeActionModal, setActiveActionModal] = useState<{
+        action: Action;
+        ids: RecordKey[];
+        selection: Record<string, unknown>;
+    } | null>(null);
     const [rows, setRows] = useState<Record<string, unknown>[]>(records);
     const [searchText, setSearchText] = useState(query.search || '');
     const [selectedIds, setSelectedIds] = useState<RecordKey[]>([]);
@@ -584,7 +588,9 @@ export default function ResourceIndex({
     });
     const searchMounted = useRef(false);
 
-    const [hiddenCols, setHiddenCols] = useState<Record<string, boolean>>(() => hiddenColumnsForView(schema.columns, active_view));
+    const [hiddenCols, setHiddenCols] = useState<Record<string, boolean>>(() =>
+        hiddenColumnsForView(schema.columns, active_view),
+    );
     const [columnsMenuOpen, setColumnsMenuOpen] = useState(false);
     const [sqlOpen, setSqlOpen] = useState(() => meta.pagination_mode === 'cursor');
     const [qbOpen, setQbOpen] = useState(false);
@@ -596,9 +602,7 @@ export default function ResourceIndex({
     const columnsFocusRef = usePopoverFocus(columnsMenuOpen, () => setColumnsMenuOpen(false));
     const actionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
     const actionMenuRef = usePopoverFocus(openActionGroup, () => setOpenActionGroup(null));
-    const [layout, setLayout] = useState<'table' | 'grid'>(() =>
-        schema.table_layout === 'grid' ? 'grid' : 'table',
-    );
+    const [layout, setLayout] = useState<'table' | 'grid'>(() => (schema.table_layout === 'grid' ? 'grid' : 'table'));
 
     useEffect(() => {
         setColumnsMenuOpen(false);
@@ -696,7 +700,6 @@ export default function ResourceIndex({
     useEffect(() => {
         setRangeDraft({ ...(query.filters || {}) });
     }, [schema.slug, query.filters]);
-
 
     useEffect(() => {
         if (!flash) return;
@@ -992,7 +995,11 @@ export default function ResourceIndex({
                 if (res.status === 422 || res.status === 409) {
                     const body = await res.json().catch(() => null);
                     const errors = (body?.errors as Record<string, string> | undefined) ?? {};
-                    setFormErrors(Object.keys(errors).length > 0 ? errors : { _form: body?.message ?? t('bulkRequestFailedStatus', { status: res.status }) });
+                    setFormErrors(
+                        Object.keys(errors).length > 0
+                            ? errors
+                            : { _form: body?.message ?? t('bulkRequestFailedStatus', { status: res.status }) },
+                    );
                     return;
                 }
                 if (!res.ok && res.type !== 'opaqueredirect') {
@@ -1119,7 +1126,12 @@ export default function ResourceIndex({
         const last = lastBulkRequest;
         const refused = bulkResult?.refused_ids ?? [];
         // Only the request that this result belongs to is sent again (the request_id says which).
-        if (!last || refused.length === 0 || !bulkResult?.request_id || last.body.request_id !== bulkResult.request_id) {
+        if (
+            !last ||
+            refused.length === 0 ||
+            !bulkResult?.request_id ||
+            last.body.request_id !== bulkResult.request_id
+        ) {
             return;
         }
         if (last.kind === 'delete' && !window.confirm(t('confirmContinueDelete'))) return;
@@ -1166,7 +1178,9 @@ export default function ResourceIndex({
     useEffect(() => {
         if (!schema.poll_interval_sec || schema.poll_interval_sec <= 0) return;
         const id = window.setInterval(() => {
-            router.reload({ only: ['records', 'meta', 'stats', 'summaries', 'summary_details', 'group_summaries', 'server_ms'] });
+            router.reload({
+                only: ['records', 'meta', 'stats', 'summaries', 'summary_details', 'group_summaries', 'server_ms'],
+            });
         }, schema.poll_interval_sec * 1000);
         return () => window.clearInterval(id);
     }, [schema.poll_interval_sec]);
@@ -1398,7 +1412,9 @@ export default function ResourceIndex({
             const key = rawVal === null || rawVal === undefined || rawVal === '' ? '__empty__' : String(rawVal);
             // The label the cell shows for a value of a badge or select column, in the language on screen.
             const optionLabel =
-                key === '__empty__' ? undefined : (groupCol?.labels?.[key] ?? groupCol?.options?.find((o) => o.value === key)?.label);
+                key === '__empty__'
+                    ? undefined
+                    : (groupCol?.labels?.[key] ?? groupCol?.options?.find((o) => o.value === key)?.label);
             const label =
                 optionLabel !== undefined && optionLabel !== ''
                     ? tLabel(optionLabel)
@@ -1515,7 +1531,10 @@ export default function ResourceIndex({
                                     {groupName && <span>{tLabel(groupName)}</span>}
                                 </button>
                                 {isOpen && (
-                                    <div ref={actionMenuRef} className="absolute end-0 z-30 mt-1 min-w-[140px] rounded-lg border border-slate-200 bg-white py-1 text-start shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                                    <div
+                                        ref={actionMenuRef}
+                                        className="absolute end-0 z-30 mt-1 min-w-[140px] rounded-lg border border-slate-200 bg-white py-1 text-start shadow-lg dark:border-slate-700 dark:bg-slate-900"
+                                    >
                                         {visibleGroupActs.map((act) => {
                                             const rm = recordMeta[String(id)]?.actions?.[act.name];
                                             return (
@@ -1572,23 +1591,20 @@ export default function ResourceIndex({
                             <Pencil className="h-4 w-4" />
                         </button>
                     ))}
-                {permissions.delete &&
-                    recordMeta[String(id)]?.can_delete !== false && (
-                        <button
-                            type="button"
-                            onClick={() =>
-                                schema.soft_deletes && Boolean(row.deleted_at)
-                                    ? router.delete(`${baseUrl}/_api/force-delete/${id}`)
-                                    : handleDelete(id)
-                            }
-                            className="rounded-md p-1 text-slate-500 dark:text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950"
-                            title={
-                                schema.soft_deletes && Boolean(row.deleted_at) ? t('forceDelete') : t('delete')
-                            }
-                        >
-                            <Trash2 className="h-4 w-4" />
-                        </button>
-                    )}
+                {permissions.delete && recordMeta[String(id)]?.can_delete !== false && (
+                    <button
+                        type="button"
+                        onClick={() =>
+                            schema.soft_deletes && Boolean(row.deleted_at)
+                                ? router.delete(`${baseUrl}/_api/force-delete/${id}`)
+                                : handleDelete(id)
+                        }
+                        className="rounded-md p-1 text-slate-500 dark:text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950"
+                        title={schema.soft_deletes && Boolean(row.deleted_at) ? t('forceDelete') : t('delete')}
+                    >
+                        <Trash2 className="h-4 w-4" />
+                    </button>
+                )}
             </div>
         );
     }
@@ -1688,12 +1704,7 @@ export default function ResourceIndex({
         disabled?: boolean;
     };
 
-    function renderHeaderMenu(
-        key: string,
-        label: string,
-        Icon: typeof Download,
-        items: HeaderMenuItem[],
-    ) {
+    function renderHeaderMenu(key: string, label: string, Icon: typeof Download, items: HeaderMenuItem[]) {
         if (items.length === 0) return null;
         const menuKey = `header:${key}`;
         const isOpen = openActionGroup === menuKey;
@@ -1756,10 +1767,7 @@ export default function ResourceIndex({
     const allRowIds = records.map((r) => recordKey(r.id));
     const allSelected = allRowIds.length > 0 && allRowIds.every((id) => isSelected(id));
     const canSelectAllMatching =
-        !allMatching &&
-        allSelected &&
-        (meta.pagination_mode ?? 'offset') === 'offset' &&
-        meta.total > allRowIds.length;
+        !allMatching && allSelected && (meta.pagination_mode ?? 'offset') === 'offset' && meta.total > allRowIds.length;
 
     return (
         <>
@@ -1779,7 +1787,9 @@ export default function ResourceIndex({
                         </span>
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300">
                             <Zap className="h-3.5 w-3.5" />
-                            <bdi>{lastMetric.label}: {lastMetric.ms.toFixed(1)} ms</bdi>
+                            <bdi>
+                                {lastMetric.label}: {lastMetric.ms.toFixed(1)} ms
+                            </bdi>
                         </span>
                     </div>
                 }
@@ -1869,562 +1879,589 @@ export default function ResourceIndex({
             >
                 <div className="space-y-6">
                     <ActionModal
-                            action={activeActionModal?.action ?? null}
-                            endpoint={
-                                activeActionModal ? `${baseUrl}/actions/${activeActionModal.action.name}` : ''
+                        action={activeActionModal?.action ?? null}
+                        endpoint={activeActionModal ? `${baseUrl}/actions/${activeActionModal.action.name}` : ''}
+                        ids={activeActionModal?.ids ?? []}
+                        selection={activeActionModal?.selection}
+                        onSubmitted={(url, body) => {
+                            lastBulkRequest = { url, body, kind: 'action' };
+                        }}
+                        prefix={prefix}
+                        relationOptions={relationOptions}
+                        onClose={() => setActiveActionModal(null)}
+                    />
+                    {headerWidgets && headerWidgets.length > 0 && <WidgetRenderer widgets={headerWidgets} />}
+
+                    {bulkError && (
+                        <div
+                            role="alert"
+                            className="flex items-start justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-100"
+                        >
+                            <span className="flex items-center gap-2">
+                                <XCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                {bulkError}
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => setBulkError(null)}
+                                aria-label={t('bulkDismiss')}
+                                className="rounded-md p-1 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600"
+                            >
+                                <X className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                        </div>
+                    )}
+                    {bulkResult && bulkDismissed !== bulkResult && (
+                        <BulkResultBanner
+                            result={bulkResult}
+                            busy={bulkBusy}
+                            onDismiss={() => setBulkDismissed(bulkResult)}
+                            onContinue={
+                                bulkResult.blocked &&
+                                (bulkResult.refused_ids?.length ?? 0) > 0 &&
+                                !!bulkResult.request_id &&
+                                lastBulkRequest?.body.request_id === bulkResult.request_id
+                                    ? continueWithoutRefused
+                                    : undefined
                             }
-                            ids={activeActionModal?.ids ?? []}
-                            selection={activeActionModal?.selection}
-                            onSubmitted={(url, body) => {
-                                lastBulkRequest = { url, body, kind: 'action' };
-                            }}
-                            prefix={prefix}
-                            relationOptions={relationOptions}
-                            onClose={() => setActiveActionModal(null)}
                         />
-                        {headerWidgets && headerWidgets.length > 0 && <WidgetRenderer widgets={headerWidgets} />}
+                    )}
 
-                        {bulkError && (
-                            <div
-                                role="alert"
-                                className="flex items-start justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-100"
-                            >
-                                <span className="flex items-center gap-2">
-                                    <XCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                                    {bulkError}
-                                </span>
-                                <button
-                                    type="button"
-                                    onClick={() => setBulkError(null)}
-                                    aria-label={t('bulkDismiss')}
-                                    className="rounded-md p-1 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600"
-                                >
-                                    <X className="h-4 w-4" aria-hidden="true" />
-                                </button>
-                            </div>
-                        )}
-                        {bulkResult && bulkDismissed !== bulkResult && (
-                            <BulkResultBanner
-                                result={bulkResult}
-                                busy={bulkBusy}
-                                onDismiss={() => setBulkDismissed(bulkResult)}
-                                onContinue={
-                                    bulkResult.blocked &&
-                                    (bulkResult.refused_ids?.length ?? 0) > 0 &&
-                                    !!bulkResult.request_id &&
-                                    lastBulkRequest?.body.request_id === bulkResult.request_id
-                                        ? continueWithoutRefused
-                                        : undefined
-                                }
-                            />
-                        )}
-
-                        {/* List Page Tabs */}
-                        {schema.tabs && schema.tabs.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2 dark:border-slate-800">
-                                {schema.tabs.map((tab) => {
-                                    const isActive = (query.tab || '') === tab.key;
-                                    return (
-                                        <button
-                                            key={tab.key}
-                                            type="button"
-                                            aria-current={isActive ? 'page' : undefined}
-                                            onClick={() => visitWithParams({ tab: tab.key, page: 1 })}
-                                            className={`focus-visible:ring-2 focus-visible:ring-cyan-500 inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                                                isActive
-                                                    ? 'bg-cyan-700 text-white shadow-xs'
-                                                    : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800'
-                                            }`}
-                                        >
-                                            {tLabel(tab.label)}
-                                            <span
-                                                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                                                    isActive
-                                                        ? 'bg-white/5 text-white'
-                                                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
-                                                }`}
-                                            >
-                                                {tab.count}
-                                            </span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        )}
-
-                        {inlineConflict && (
-                            <div
-                                role="alert"
-                                className="flex items-center justify-between rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
-                            >
-                                <span>{inlineConflict}</span>
-                                <button type="button" aria-label={t('bulkDismiss')} onClick={() => setInlineConflict(null)}>
-                                    <X className="h-4 w-4 opacity-60 hover:opacity-100" />
-                                </button>
-                            </div>
-                        )}
-
-                        {lostNotice && (
-                            <div
-                                role="alert"
-                                className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
-                            >
-                                <span className="flex items-center gap-2">
-                                    <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                                    {lostNotice}
-                                </span>
-                                <button type="button" aria-label={t('bulkDismiss')} onClick={() => setLostNotice(null)}>
-                                    <X className="h-4 w-4 opacity-60 hover:opacity-100" />
-                                </button>
-                            </div>
-                        )}
-
-                        {/* Flash Toast */}
-                        {toast && (
-                            <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300">
-                                <span className="flex items-center gap-2">
-                                    <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
-                                    {toast}
-                                </span>
-                                <button aria-label={t('close')} type="button" onClick={() => setToast(null)}>
-                                    <X className="h-4 w-4 opacity-60 hover:opacity-100" />
-                                </button>
-                            </div>
-                        )}
-
-                        {/* Stats Overview */}
-                        {stats.length > 0 && (
-                            <div className="grid gap-4 sm:grid-cols-3">
-                                {stats.map((st) => (
-                                    <div
-                                        key={st.label}
-                                        className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+                    {/* List Page Tabs */}
+                    {schema.tabs && schema.tabs.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2 dark:border-slate-800">
+                            {schema.tabs.map((tab) => {
+                                const isActive = (query.tab || '') === tab.key;
+                                return (
+                                    <button
+                                        key={tab.key}
+                                        type="button"
+                                        aria-current={isActive ? 'page' : undefined}
+                                        onClick={() => visitWithParams({ tab: tab.key, page: 1 })}
+                                        className={`focus-visible:ring-2 focus-visible:ring-cyan-500 inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                                            isActive
+                                                ? 'bg-cyan-700 text-white shadow-xs'
+                                                : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800'
+                                        }`}
                                     >
-                                        <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">{tLabel(st.label)}</div>
-                                        <div
-                                            className={`mt-2 text-2xl font-extrabold tracking-tight ${
-                                                STAT_ACCENT[st.tone ?? 'default'] ?? STAT_ACCENT.default
+                                        {tLabel(tab.label)}
+                                        <span
+                                            className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                                                isActive
+                                                    ? 'bg-white/5 text-white'
+                                                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
                                             }`}
                                         >
-                                            {st.value}
-                                        </div>
-                                        {st.description && (
-                                            <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">{tLabel(st.description)}</div>
-                                        )}
+                                            {tab.count}
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
+
+                    {inlineConflict && (
+                        <div
+                            role="alert"
+                            className="flex items-center justify-between rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                        >
+                            <span>{inlineConflict}</span>
+                            <button type="button" aria-label={t('bulkDismiss')} onClick={() => setInlineConflict(null)}>
+                                <X className="h-4 w-4 opacity-60 hover:opacity-100" />
+                            </button>
+                        </div>
+                    )}
+
+                    {lostNotice && (
+                        <div
+                            role="alert"
+                            className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
+                        >
+                            <span className="flex items-center gap-2">
+                                <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                {lostNotice}
+                            </span>
+                            <button type="button" aria-label={t('bulkDismiss')} onClick={() => setLostNotice(null)}>
+                                <X className="h-4 w-4 opacity-60 hover:opacity-100" />
+                            </button>
+                        </div>
+                    )}
+
+                    {/* Flash Toast */}
+                    {toast && (
+                        <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300">
+                            <span className="flex items-center gap-2">
+                                <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+                                {toast}
+                            </span>
+                            <button aria-label={t('close')} type="button" onClick={() => setToast(null)}>
+                                <X className="h-4 w-4 opacity-60 hover:opacity-100" />
+                            </button>
+                        </div>
+                    )}
+
+                    {/* Stats Overview */}
+                    {stats.length > 0 && (
+                        <div className="grid gap-4 sm:grid-cols-3">
+                            {stats.map((st) => (
+                                <div
+                                    key={st.label}
+                                    className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+                                >
+                                    <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                                        {tLabel(st.label)}
                                     </div>
-                                ))}
-                            </div>
-                        )}
-
-                        {/* Table Card */}
-                        <div data-asaka-tour="resource:table" className="rounded-[var(--asaka-table-radius,8px)] border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-                            {/* Toolbar */}
-                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
-                                <div className="flex flex-wrap items-center gap-2.5">
-                                    <form data-asaka-tour="resource:search" onSubmit={handleSearchSubmit} className="relative">
-                                        <Search className="pointer-events-none absolute top-2.5 start-3 h-4 w-4 text-slate-500 dark:text-slate-400" />
-                                        <input
-                                            type="text"
-                                            value={searchText}
-                                            onChange={(e) => setSearchText(e.target.value)}
-                                            placeholder={t('liveSearchPlaceholder')}
-                                            className="w-64 rounded-lg border border-slate-300 bg-slate-50 py-1.5 pe-3 ps-9 text-sm focus:border-cyan-500 focus:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
-                                        />
-                                    </form>
-
-                                    {selectFilters.map((f) => {
-                                        const opts: Option[] =
-                                            f.type === 'ternary'
-                                                ? [
-                                                      { value: 'true', label: f.true_label || t('yes') },
-                                                      { value: 'false', label: f.false_label || t('no') },
-                                                  ]
-                                                : (f.options ?? []);
-                                        return (
-                                            <select
-                                                key={f.name}
-                                                aria-label={tLabel(f.label)}
-                                                value={query.filters?.[f.name] ?? ''}
-                                                onChange={(e) =>
-                                                    visitWithParams({ [`filter_${f.name}`]: e.target.value, page: 1 })
-                                                }
-                                                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
-                                            >
-                                                <option value="">{t('filterAll', { label: tLabel(f.label) })}</option>
-                                                {opts.map((opt) => (
-                                                    <option key={opt.value} value={opt.value}>
-                                                        {tLabel(opt.label)}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        );
-                                    })}
-
-                                    {qbFilter && (
-                                        <QueryBuilderTrigger
-                                            label={qbFilter.label}
-                                            value={query.filters?.[qbFilter.name] ?? ''}
-                                            open={qbOpen}
-                                            onToggle={() => setQbOpen((prev) => !prev)}
-                                        />
+                                    <div
+                                        className={`mt-2 text-2xl font-extrabold tracking-tight ${
+                                            STAT_ACCENT[st.tone ?? 'default'] ?? STAT_ACCENT.default
+                                        }`}
+                                    >
+                                        {st.value}
+                                    </div>
+                                    {st.description && (
+                                        <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                                            {tLabel(st.description)}
+                                        </div>
                                     )}
+                                </div>
+                            ))}
+                        </div>
+                    )}
 
-                                    {schema.groups && schema.groups.length > 0 && (
+                    {/* Table Card */}
+                    <div
+                        data-asaka-tour="resource:table"
+                        className="rounded-[var(--asaka-table-radius,8px)] border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900"
+                    >
+                        {/* Toolbar */}
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
+                            <div className="flex flex-wrap items-center gap-2.5">
+                                <form
+                                    data-asaka-tour="resource:search"
+                                    onSubmit={handleSearchSubmit}
+                                    className="relative"
+                                >
+                                    <Search className="pointer-events-none absolute top-2.5 start-3 h-4 w-4 text-slate-500 dark:text-slate-400" />
+                                    <input
+                                        type="text"
+                                        value={searchText}
+                                        onChange={(e) => setSearchText(e.target.value)}
+                                        placeholder={t('liveSearchPlaceholder')}
+                                        className="w-64 rounded-lg border border-slate-300 bg-slate-50 py-1.5 pe-3 ps-9 text-sm focus:border-cyan-500 focus:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
+                                    />
+                                </form>
+
+                                {selectFilters.map((f) => {
+                                    const opts: Option[] =
+                                        f.type === 'ternary'
+                                            ? [
+                                                  { value: 'true', label: f.true_label || t('yes') },
+                                                  { value: 'false', label: f.false_label || t('no') },
+                                              ]
+                                            : (f.options ?? []);
+                                    return (
                                         <select
-                                            aria-label={t('groupBy')}
-                                            value={query.group ?? ''}
+                                            key={f.name}
+                                            aria-label={tLabel(f.label)}
+                                            value={query.filters?.[f.name] ?? ''}
                                             onChange={(e) =>
-                                                visitWithParams({ group: e.target.value, page: 1 })
+                                                visitWithParams({ [`filter_${f.name}`]: e.target.value, page: 1 })
                                             }
                                             className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                         >
-                                            <option value="">{t('groupByEllipsis')}</option>
-                                            {schema.groups.map((g) => (
-                                                <option key={g.column} value={g.column}>
-                                                    {tLabel(g.label)}
+                                            <option value="">{t('filterAll', { label: tLabel(f.label) })}</option>
+                                            {opts.map((opt) => (
+                                                <option key={opt.value} value={opt.value}>
+                                                    {tLabel(opt.label)}
                                                 </option>
                                             ))}
                                         </select>
-                                    )}
+                                    );
+                                })}
 
-                                    {saved_views !== undefined && (
-                                        <SavedViewsMenu
-                                            baseUrl={baseUrl}
-                                            views={saved_views}
-                                            active={active_view}
-                                            query={{
-                                                search: searchText,
-                                                sort: query.sort ?? '',
-                                                dir: query.dir ?? '',
-                                                tab: query.tab ?? '',
-                                                group: query.group ?? '',
-                                                per_page: String(meta.per_page),
-                                                ...Object.fromEntries(Object.entries(query.filters ?? {}).map(([name, value]) => [`filter_${name}`, value])),
-                                            }}
-                                            hiddenColumns={Object.keys(hiddenCols).filter((name) => hiddenCols[name])}
-                                        />
-                                    )}
+                                {qbFilter && (
+                                    <QueryBuilderTrigger
+                                        label={qbFilter.label}
+                                        value={query.filters?.[qbFilter.name] ?? ''}
+                                        open={qbOpen}
+                                        onToggle={() => setQbOpen((prev) => !prev)}
+                                    />
+                                )}
 
-                                    {toggleableColumns.length > 0 && (
-                                        <div ref={columnsMenuRef} className="relative">
-                                            <button
-                                                type="button"
-                                                onClick={() => setColumnsMenuOpen((prev) => !prev)}
-                                                aria-expanded={columnsMenuOpen}
-                                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                                            >
-                                                <Columns3 className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-                                                <span>{t('columns')}</span>
-                                            </button>
-                                            {columnsMenuOpen && (
-                                                <div ref={columnsFocusRef} className="absolute start-0 z-30 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-                                                    <div className="mb-1 px-2 py-1 text-[11px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
-                                                        {t('toggleColumns')}
-                                                    </div>
-                                                    <div className="space-y-0.5">
-                                                        {toggleableColumns.map((col) => {
-                                                            const checked = !hiddenCols[col.name];
-                                                            return (
-                                                                <label
-                                                                    key={col.name}
-                                                                    className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
-                                                                >
-                                                                    <input
-                                                                        type="checkbox"
-                                                                        checked={checked}
-                                                                        onChange={(e) =>
-                                                                            setHiddenCols((prev) => ({
-                                                                                ...prev,
-                                                                                [col.name]: !e.target.checked,
-                                                                            }))
-                                                                        }
-                                                                        className="h-3.5 w-3.5 rounded border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:text-cyan-400 placeholder:text-slate-500 dark:placeholder:text-slate-400"
-                                                                    />
-                                                                    <span className="truncate">{tLabel(col.label)}</span>
-                                                                </label>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                </div>
-                                            )}
-                                        </div>
-                                    )}
-
-                                    <div className="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
-                                        <button
-                                            type="button"
-                                            onClick={() => setLayout('table')}
-                                            title={t('tableView')}
-                                            aria-label={t('tableView')}
-                                            className={`inline-flex items-center justify-center rounded-md p-1.5 transition ${
-                                                layout === 'table'
-                                                    ? 'bg-cyan-700 text-white shadow-xs'
-                                                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-                                            }`}
-                                        >
-                                            <List className="h-3.5 w-3.5" />
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setLayout('grid')}
-                                            title={t('gridView')}
-                                            aria-label={t('gridView')}
-                                            className={`inline-flex items-center justify-center rounded-md p-1.5 transition ${
-                                                layout === 'grid'
-                                                    ? 'bg-cyan-700 text-white shadow-xs'
-                                                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-                                            }`}
-                                        >
-                                            <LayoutGrid className="h-3.5 w-3.5" />
-                                        </button>
-                                    </div>
-
-                                    <div className="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 p-0.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800">
-                                        {[25, 100, 500, 1000].map((n) => (
-                                            <button
-                                                key={n}
-                                                type="button"
-                                                onClick={() => visitWithParams({ per_page: n, page: 1 })}
-                                                className={`rounded-md px-2.5 py-1 transition ${
-                                                    meta.per_page === n
-                                                        ? 'bg-cyan-700 text-white shadow-xs'
-                                                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
-                                                }`}
-                                            >
-                                                {n}
-                                            </button>
+                                {schema.groups && schema.groups.length > 0 && (
+                                    <select
+                                        aria-label={t('groupBy')}
+                                        value={query.group ?? ''}
+                                        onChange={(e) => visitWithParams({ group: e.target.value, page: 1 })}
+                                        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
+                                    >
+                                        <option value="">{t('groupByEllipsis')}</option>
+                                        {schema.groups.map((g) => (
+                                            <option key={g.column} value={g.column}>
+                                                {tLabel(g.label)}
+                                            </option>
                                         ))}
-                                    </div>
-                                </div>
+                                    </select>
+                                )}
 
-                                {selectedCount > 0 && (
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <span className="focus-visible:ring-2 focus-visible:ring-cyan-500 text-xs text-slate-600 dark:text-slate-300" role="status">
-                                            {allMatching
-                                                ? t('allMatchingSelected', { count: selectedCount })
-                                                : canSelectAllMatching
-                                                  ? t('pageSelected', { count: selectedCount })
-                                                  : null}
-                                        </span>
-                                        {canSelectAllMatching && (
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setAllMatching(true);
-                                                    setExceptIds([]);
-                                                }}
-                                                className="text-xs font-semibold text-cyan-700 underline underline-offset-2 hover:text-cyan-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600 dark:text-cyan-300 dark:hover:text-cyan-200"
+                                {saved_views !== undefined && (
+                                    <SavedViewsMenu
+                                        baseUrl={baseUrl}
+                                        views={saved_views}
+                                        active={active_view}
+                                        query={{
+                                            search: searchText,
+                                            sort: query.sort ?? '',
+                                            dir: query.dir ?? '',
+                                            tab: query.tab ?? '',
+                                            group: query.group ?? '',
+                                            per_page: String(meta.per_page),
+                                            ...Object.fromEntries(
+                                                Object.entries(query.filters ?? {}).map(([name, value]) => [
+                                                    `filter_${name}`,
+                                                    value,
+                                                ]),
+                                            ),
+                                        }}
+                                        hiddenColumns={Object.keys(hiddenCols).filter((name) => hiddenCols[name])}
+                                    />
+                                )}
+
+                                {toggleableColumns.length > 0 && (
+                                    <div ref={columnsMenuRef} className="relative">
+                                        <button
+                                            type="button"
+                                            onClick={() => setColumnsMenuOpen((prev) => !prev)}
+                                            aria-expanded={columnsMenuOpen}
+                                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                                        >
+                                            <Columns3 className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
+                                            <span>{t('columns')}</span>
+                                        </button>
+                                        {columnsMenuOpen && (
+                                            <div
+                                                ref={columnsFocusRef}
+                                                className="absolute start-0 z-30 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900"
                                             >
-                                                {t('selectAllMatching', { count: meta.total })}
-                                            </button>
-                                        )}
-                                        {allMatching && (
-                                            <button
-                                                type="button"
-                                                onClick={clearSelection}
-                                                className="text-xs font-semibold text-slate-700 underline underline-offset-2 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600 dark:text-slate-200 dark:hover:text-slate-200"
-                                            >
-                                                {t('clearSelection')}
-                                            </button>
-                                        )}
-                                        {permissions.update &&
-                                            bulkActions.map((act) => (
-                                                <button
-                                                    key={act.name}
-                                                    type="button"
-                                                    disabled={bulkBusy}
-                                                    onClick={() => handleCustomAction(act, selectionBody())}
-                                                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold shadow-xs transition ${
-                                                        BULK_ACTION_CLASSES[act.tone ?? 'default'] ??
-                                                        BULK_ACTION_CLASSES.default
-                                                    }`}
-                                                >
-                                                    {tLabel(act.label)} ({selectedCount})
-                                                </button>
-                                            ))}
-                                        {permissions.delete && (
-                                            <button
-                                                type="button"
-                                                disabled={bulkBusy}
-                                                onClick={handleBulkDelete}
-                                                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
-                                            >
-                                                <Trash2 className="h-3.5 w-3.5" />
-                                                {t('deleteSelected', { count: selectedCount })}
-                                            </button>
+                                                <div className="mb-1 px-2 py-1 text-[11px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
+                                                    {t('toggleColumns')}
+                                                </div>
+                                                <div className="space-y-0.5">
+                                                    {toggleableColumns.map((col) => {
+                                                        const checked = !hiddenCols[col.name];
+                                                        return (
+                                                            <label
+                                                                key={col.name}
+                                                                className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                                            >
+                                                                <input
+                                                                    type="checkbox"
+                                                                    checked={checked}
+                                                                    onChange={(e) =>
+                                                                        setHiddenCols((prev) => ({
+                                                                            ...prev,
+                                                                            [col.name]: !e.target.checked,
+                                                                        }))
+                                                                    }
+                                                                    className="h-3.5 w-3.5 rounded border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:text-cyan-400 placeholder:text-slate-500 dark:placeholder:text-slate-400"
+                                                                />
+                                                                <span className="truncate">{tLabel(col.label)}</span>
+                                                            </label>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
                                         )}
                                     </div>
                                 )}
+
+                                <div className="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+                                    <button
+                                        type="button"
+                                        onClick={() => setLayout('table')}
+                                        title={t('tableView')}
+                                        aria-label={t('tableView')}
+                                        className={`inline-flex items-center justify-center rounded-md p-1.5 transition ${
+                                            layout === 'table'
+                                                ? 'bg-cyan-700 text-white shadow-xs'
+                                                : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                                        }`}
+                                    >
+                                        <List className="h-3.5 w-3.5" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setLayout('grid')}
+                                        title={t('gridView')}
+                                        aria-label={t('gridView')}
+                                        className={`inline-flex items-center justify-center rounded-md p-1.5 transition ${
+                                            layout === 'grid'
+                                                ? 'bg-cyan-700 text-white shadow-xs'
+                                                : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                                        }`}
+                                    >
+                                        <LayoutGrid className="h-3.5 w-3.5" />
+                                    </button>
+                                </div>
+
+                                <div className="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 p-0.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800">
+                                    {[25, 100, 500, 1000].map((n) => (
+                                        <button
+                                            key={n}
+                                            type="button"
+                                            onClick={() => visitWithParams({ per_page: n, page: 1 })}
+                                            className={`rounded-md px-2.5 py-1 transition ${
+                                                meta.per_page === n
+                                                    ? 'bg-cyan-700 text-white shadow-xs'
+                                                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                                            }`}
+                                        >
+                                            {n}
+                                        </button>
+                                    ))}
+                                </div>
                             </div>
 
-                            {/* Range Filters Bar */}
-                            {rangeFilters.length > 0 && (
-                                <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50/60 px-4 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-800/30">
-                                    {rangeFilters.map((f) => {
-                                        if (f.type === 'date_range') {
-                                            return (
-                                                <div key={f.name} className="flex items-center gap-1.5">
-                                                    <span className="font-semibold text-slate-500 dark:text-slate-400">
-                                                        {tLabel(f.label)}:
-                                                    </span>
-                                                    <input
-                                                        type="date"
-                                                        aria-label={`${tLabel(f.label)} ${t('from')}`}
-                                                        value={rangeDraft[`${f.name}_from`] ?? ''}
-                                                        onChange={(e) =>
-                                                            handleRangeChange(`${f.name}_from`, e.target.value)
-                                                        }
-                                                        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
-                                                    />
-                                                    <span className="text-slate-500 dark:text-slate-400">–</span>
-                                                    <input
-                                                        type="date"
-                                                        aria-label={`${tLabel(f.label)} ${t('to')}`}
-                                                        value={rangeDraft[`${f.name}_to`] ?? ''}
-                                                        onChange={(e) =>
-                                                            handleRangeChange(`${f.name}_to`, e.target.value)
-                                                        }
-                                                        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
-                                                    />
-                                                </div>
-                                            );
-                                        }
+                            {selectedCount > 0 && (
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span
+                                        className="focus-visible:ring-2 focus-visible:ring-cyan-500 text-xs text-slate-600 dark:text-slate-300"
+                                        role="status"
+                                    >
+                                        {allMatching
+                                            ? t('allMatchingSelected', { count: selectedCount })
+                                            : canSelectAllMatching
+                                              ? t('pageSelected', { count: selectedCount })
+                                              : null}
+                                    </span>
+                                    {canSelectAllMatching && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setAllMatching(true);
+                                                setExceptIds([]);
+                                            }}
+                                            className="text-xs font-semibold text-cyan-700 underline underline-offset-2 hover:text-cyan-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600 dark:text-cyan-300 dark:hover:text-cyan-200"
+                                        >
+                                            {t('selectAllMatching', { count: meta.total })}
+                                        </button>
+                                    )}
+                                    {allMatching && (
+                                        <button
+                                            type="button"
+                                            onClick={clearSelection}
+                                            className="text-xs font-semibold text-slate-700 underline underline-offset-2 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600 dark:text-slate-200 dark:hover:text-slate-200"
+                                        >
+                                            {t('clearSelection')}
+                                        </button>
+                                    )}
+                                    {permissions.update &&
+                                        bulkActions.map((act) => (
+                                            <button
+                                                key={act.name}
+                                                type="button"
+                                                disabled={bulkBusy}
+                                                onClick={() => handleCustomAction(act, selectionBody())}
+                                                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold shadow-xs transition ${
+                                                    BULK_ACTION_CLASSES[act.tone ?? 'default'] ??
+                                                    BULK_ACTION_CLASSES.default
+                                                }`}
+                                            >
+                                                {tLabel(act.label)} ({selectedCount})
+                                            </button>
+                                        ))}
+                                    {permissions.delete && (
+                                        <button
+                                            type="button"
+                                            disabled={bulkBusy}
+                                            onClick={handleBulkDelete}
+                                            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
+                                        >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                            {t('deleteSelected', { count: selectedCount })}
+                                        </button>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Range Filters Bar */}
+                        {rangeFilters.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50/60 px-4 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-800/30">
+                                {rangeFilters.map((f) => {
+                                    if (f.type === 'date_range') {
                                         return (
                                             <div key={f.name} className="flex items-center gap-1.5">
                                                 <span className="font-semibold text-slate-500 dark:text-slate-400">
                                                     {tLabel(f.label)}:
                                                 </span>
                                                 <input
-                                                    type="number"
-                                                    placeholder={t('min')}
-                                                    aria-label={`${tLabel(f.label)} ${t('min')}`}
-                                                    value={rangeDraft[`${f.name}_min`] ?? ''}
+                                                    type="date"
+                                                    aria-label={`${tLabel(f.label)} ${t('from')}`}
+                                                    value={rangeDraft[`${f.name}_from`] ?? ''}
                                                     onChange={(e) =>
-                                                        handleRangeChange(`${f.name}_min`, e.target.value, 300)
+                                                        handleRangeChange(`${f.name}_from`, e.target.value)
                                                     }
-                                                    className="w-24 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
+                                                    className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                 />
                                                 <span className="text-slate-500 dark:text-slate-400">–</span>
                                                 <input
-                                                    type="number"
-                                                    placeholder={t('max')}
-                                                    aria-label={`${tLabel(f.label)} ${t('max')}`}
-                                                    value={rangeDraft[`${f.name}_max`] ?? ''}
-                                                    onChange={(e) =>
-                                                        handleRangeChange(`${f.name}_max`, e.target.value, 300)
-                                                    }
-                                                    className="w-24 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
+                                                    type="date"
+                                                    aria-label={`${tLabel(f.label)} ${t('to')}`}
+                                                    value={rangeDraft[`${f.name}_to`] ?? ''}
+                                                    onChange={(e) => handleRangeChange(`${f.name}_to`, e.target.value)}
+                                                    className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                 />
                                             </div>
                                         );
-                                    })}
-                                    {hasActiveRangeFilters && (
-                                        <button
-                                            type="button"
-                                            onClick={clearRangeFilters}
-                                            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                                        >
-                                            <X className="h-3 w-3" />
-                                            {t('clearFilters')}
-                                        </button>
-                                    )}
-                                </div>
-                            )}
-
-                            {/* Query Builder Panel */}
-                            {qbFilter && (
-                                <QueryBuilderBar
-                                    constraints={qbFilter.constraints ?? []}
-                                    value={query.filters?.[qbFilter.name] ?? ''}
-                                    open={qbOpen}
-                                    onApply={(encoded) =>
-                                        visitWithParams({ [`filter_${qbFilter.name}`]: encoded, page: 1 })
                                     }
-                                    onClose={() => setQbOpen(false)}
-                                />
-                            )}
+                                    return (
+                                        <div key={f.name} className="flex items-center gap-1.5">
+                                            <span className="font-semibold text-slate-500 dark:text-slate-400">
+                                                {tLabel(f.label)}:
+                                            </span>
+                                            <input
+                                                type="number"
+                                                placeholder={t('min')}
+                                                aria-label={`${tLabel(f.label)} ${t('min')}`}
+                                                value={rangeDraft[`${f.name}_min`] ?? ''}
+                                                onChange={(e) =>
+                                                    handleRangeChange(`${f.name}_min`, e.target.value, 300)
+                                                }
+                                                className="w-24 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
+                                            />
+                                            <span className="text-slate-500 dark:text-slate-400">–</span>
+                                            <input
+                                                type="number"
+                                                placeholder={t('max')}
+                                                aria-label={`${tLabel(f.label)} ${t('max')}`}
+                                                value={rangeDraft[`${f.name}_max`] ?? ''}
+                                                onChange={(e) =>
+                                                    handleRangeChange(`${f.name}_max`, e.target.value, 300)
+                                                }
+                                                className="w-24 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400"
+                                            />
+                                        </div>
+                                    );
+                                })}
+                                {hasActiveRangeFilters && (
+                                    <button
+                                        type="button"
+                                        onClick={clearRangeFilters}
+                                        className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                                    >
+                                        <X className="h-3 w-3" />
+                                        {t('clearFilters')}
+                                    </button>
+                                )}
+                            </div>
+                        )}
 
-                            {/* Table / Grid */}
-                            {layout === 'grid' ? (
-                                rows.length === 0 ? (
-                                    <div className="px-4 py-12 text-center text-sm text-slate-500 dark:text-slate-400">
-                                        {t('noMatchingRecords')}
-                                    </div>
-                                ) : (
-                                    <div className="grid grid-cols-1 gap-x-[var(--asaka-grid-gap-x,16px)] gap-y-[var(--asaka-grid-gap-y,16px)] p-4 sm:grid-cols-2 lg:grid-cols-3">
-                                        {rows.map((row) => {
-                                            const id = recordKey(row.id);
-                                            const checked = isSelected(id);
-                                            const primaryCol = visibleColumns[0];
-                                            const detailCols = visibleColumns.slice(1);
-                                            return (
-                                                <div
-                                                    key={id}
-                                                    className={`focus-visible:ring-2 focus-visible:ring-cyan-500 flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-cyan-400/70 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900/70 dark:hover:border-cyan-600/60 ${
-                                                        permissions.update ? 'relative' : ''
-                                                    }`}
-                                                >
-                                                    <div>
-                                                        <div className="mb-3 flex items-start justify-between gap-2">
-                                                            <div className="min-w-0 flex-1">
-                                                                {primaryCol && (
-                                                                    <>
-                                                                        <div className="text-[11px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
-                                                                            {tLabel(primaryCol.label)}
-                                                                        </div>
-                                                                        <div className="mt-0.5 truncate text-sm font-bold text-slate-900 dark:text-slate-100">
-                                                                            {permissions.update ? (
-                                                                                <button type="button" onClick={() => openEdit(row)} className="text-start after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-cyan-500">
-                                                                                    <span className="sr-only">{t('edit')} #{id}: </span>
-                                                                                    {renderGridCardValue(row, primaryCol)}
-                                                                                </button>
-                                                                            ) : renderGridCardValue(row, primaryCol)}
-                                                                        </div>
-                                                                    </>
-                                                                )}
-                                                            </div>
-                                                            {hasCheckboxes && (
-                                                                <div className="relative z-10" onClick={(e) => e.stopPropagation()}>
-                                                                    <input
-                                                                        type="checkbox"
-                                                                        aria-label={t('selectRow', { id })}
-                                                                        checked={checked}
-                                                                        onChange={(e) => toggleRow(id, e.target.checked)}
-                                                                        className="h-4 w-4 rounded border-slate-300 text-cyan-700 dark:text-cyan-400"
-                                                                    />
-                                                                </div>
+                        {/* Query Builder Panel */}
+                        {qbFilter && (
+                            <QueryBuilderBar
+                                constraints={qbFilter.constraints ?? []}
+                                value={query.filters?.[qbFilter.name] ?? ''}
+                                open={qbOpen}
+                                onApply={(encoded) =>
+                                    visitWithParams({ [`filter_${qbFilter.name}`]: encoded, page: 1 })
+                                }
+                                onClose={() => setQbOpen(false)}
+                            />
+                        )}
+
+                        {/* Table / Grid */}
+                        {layout === 'grid' ? (
+                            rows.length === 0 ? (
+                                <div className="px-4 py-12 text-center text-sm text-slate-500 dark:text-slate-400">
+                                    {t('noMatchingRecords')}
+                                </div>
+                            ) : (
+                                <div className="grid grid-cols-1 gap-x-[var(--asaka-grid-gap-x,16px)] gap-y-[var(--asaka-grid-gap-y,16px)] p-4 sm:grid-cols-2 lg:grid-cols-3">
+                                    {rows.map((row) => {
+                                        const id = recordKey(row.id);
+                                        const checked = isSelected(id);
+                                        const primaryCol = visibleColumns[0];
+                                        const detailCols = visibleColumns.slice(1);
+                                        return (
+                                            <div
+                                                key={id}
+                                                className={`focus-visible:ring-2 focus-visible:ring-cyan-500 flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-cyan-400/70 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900/70 dark:hover:border-cyan-600/60 ${
+                                                    permissions.update ? 'relative' : ''
+                                                }`}
+                                            >
+                                                <div>
+                                                    <div className="mb-3 flex items-start justify-between gap-2">
+                                                        <div className="min-w-0 flex-1">
+                                                            {primaryCol && (
+                                                                <>
+                                                                    <div className="text-[11px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
+                                                                        {tLabel(primaryCol.label)}
+                                                                    </div>
+                                                                    <div className="mt-0.5 truncate text-sm font-bold text-slate-900 dark:text-slate-100">
+                                                                        {permissions.update ? (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => openEdit(row)}
+                                                                                className="text-start after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-cyan-500"
+                                                                            >
+                                                                                <span className="sr-only">
+                                                                                    {t('edit')} #{id}:{' '}
+                                                                                </span>
+                                                                                {renderGridCardValue(row, primaryCol)}
+                                                                            </button>
+                                                                        ) : (
+                                                                            renderGridCardValue(row, primaryCol)
+                                                                        )}
+                                                                    </div>
+                                                                </>
                                                             )}
                                                         </div>
-                                                        <dl className="space-y-1.5 text-xs">
-                                                            {detailCols.map((col) => (
-                                                                <div
-                                                                    key={col.name}
-                                                                    className="flex items-center justify-between gap-2"
-                                                                >
-                                                                    <dt className="shrink-0 text-slate-500 dark:text-slate-400">
-                                                                        {tLabel(col.label)}
-                                                                    </dt>
-                                                                    <dd className="min-w-0 truncate text-end font-medium text-slate-800 dark:text-slate-200">
-                                                                        {renderGridCardValue(row, col)}
-                                                                    </dd>
-                                                                </div>
-                                                            ))}
-                                                        </dl>
+                                                        {hasCheckboxes && (
+                                                            <div
+                                                                className="relative z-10"
+                                                                onClick={(e) => e.stopPropagation()}
+                                                            >
+                                                                <input
+                                                                    type="checkbox"
+                                                                    aria-label={t('selectRow', { id })}
+                                                                    checked={checked}
+                                                                    onChange={(e) => toggleRow(id, e.target.checked)}
+                                                                    className="h-4 w-4 rounded border-slate-300 text-cyan-700 dark:text-cyan-400"
+                                                                />
+                                                            </div>
+                                                        )}
                                                     </div>
-                                                    {(permissions.update || permissions.delete || schema.has_view_page) && (
-                                                        <div
-                                                            onClick={(e) => e.stopPropagation()}
-                                                            className="relative z-10 mt-4 flex items-center justify-end border-t border-slate-100 pt-3 dark:border-slate-800"
-                                                        >
-                                                            {renderRowActionControls(row, id)}
-                                                        </div>
-                                                    )}
+                                                    <dl className="space-y-1.5 text-xs">
+                                                        {detailCols.map((col) => (
+                                                            <div
+                                                                key={col.name}
+                                                                className="flex items-center justify-between gap-2"
+                                                            >
+                                                                <dt className="shrink-0 text-slate-500 dark:text-slate-400">
+                                                                    {tLabel(col.label)}
+                                                                </dt>
+                                                                <dd className="min-w-0 truncate text-end font-medium text-slate-800 dark:text-slate-200">
+                                                                    {renderGridCardValue(row, col)}
+                                                                </dd>
+                                                            </div>
+                                                        ))}
+                                                    </dl>
                                                 </div>
-                                            );
-                                        })}
-                                    </div>
-                                )
-                            ) : (
+                                                {(permissions.update || permissions.delete || schema.has_view_page) && (
+                                                    <div
+                                                        onClick={(e) => e.stopPropagation()}
+                                                        className="relative z-10 mt-4 flex items-center justify-end border-t border-slate-100 pt-3 dark:border-slate-800"
+                                                    >
+                                                        {renderRowActionControls(row, id)}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )
+                        ) : (
                             <div className="overflow-x-auto">
                                 <table className="w-full border-collapse text-start text-[length:var(--asaka-table-font-size,14px)] [&_th]:px-[var(--asaka-table-px,12px)] [&_th]:py-[var(--asaka-table-py,8px)]">
                                     <thead>
@@ -2491,246 +2528,410 @@ export default function ResourceIndex({
                                                     {t('noMatchingRecords')}
                                                 </td>
                                             </tr>
-                                        ) : (() => {
-                                            const renderRow = (row: Record<string, unknown>) => {
-                                                const id = recordKey(row.id);
-                                                const checked = isSelected(id);
-                                                return (
-                                                    <tr
-                                                        key={id}
-                                                        draggable={canReorder}
-                                                        onDragStart={
-                                                            canReorder
-                                                                ? (e) => {
-                                                                      setDraggedId(id);
-                                                                      e.dataTransfer.effectAllowed = 'move';
-                                                                      e.dataTransfer.setData('text/plain', String(id));
-                                                                  }
-                                                                : undefined
-                                                        }
-                                                        onDragOver={
-                                                            canReorder
-                                                                ? (e) => {
-                                                                      e.preventDefault();
-                                                                      e.dataTransfer.dropEffect = 'move';
-                                                                      if (dragOverId !== id) setDragOverId(id);
-                                                                  }
-                                                                : undefined
-                                                        }
-                                                        onDragEnd={
-                                                            canReorder
-                                                                ? () => {
-                                                                      setDraggedId(null);
-                                                                      setDragOverId(null);
-                                                                  }
-                                                                : undefined
-                                                        }
-                                                        onDrop={
-                                                            canReorder
-                                                                ? (e) => {
-                                                                      e.preventDefault();
-                                                                      void handleRowDrop(id);
-                                                                  }
-                                                                : undefined
-                                                        }
-                                                        role="row"
-                                                        tabIndex={permissions.update ? 0 : undefined}
-                                                        onKeyDown={(e) => {
-                                                            if (permissions.update && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                                                                e.preventDefault(); openEdit(row);
+                                        ) : (
+                                            (() => {
+                                                const renderRow = (row: Record<string, unknown>) => {
+                                                    const id = recordKey(row.id);
+                                                    const checked = isSelected(id);
+                                                    return (
+                                                        <tr
+                                                            key={id}
+                                                            draggable={canReorder}
+                                                            onDragStart={
+                                                                canReorder
+                                                                    ? (e) => {
+                                                                          setDraggedId(id);
+                                                                          e.dataTransfer.effectAllowed = 'move';
+                                                                          e.dataTransfer.setData(
+                                                                              'text/plain',
+                                                                              String(id),
+                                                                          );
+                                                                      }
+                                                                    : undefined
                                                             }
-                                                        }}
-                                                        onClick={permissions.update ? () => openEdit(row) : undefined}
-                                                        className={`focus-visible:ring-2 focus-visible:ring-cyan-500 ${permissions.update ? 'cursor-pointer ' : ''}${
-                                                            dragOverId === id && draggedId !== id
-                                                                ? 'border-t-2 border-t-cyan-500 '
-                                                                : ''
-                                                        }${draggedId === id ? 'opacity-50 ' : ''}transition hover:bg-cyan-50/50 dark:hover:bg-slate-800/60`}
-                                                    >
-                                                        {canReorder && (
-                                                            <td
-                                                                className="w-8 cursor-grab px-2 py-3 text-slate-500 dark:text-slate-400 hover:text-slate-600 active:cursor-grabbing dark:hover:text-slate-200"
-                                                                onClick={(e) => e.stopPropagation()}
-                                                                title={t('dragToReorder')}
-                                                            >
-                                                                <GripVertical className="h-4 w-4" />
-                                                            </td>
-                                                        )}
-                                                        {hasCheckboxes && (
-                                                            <td
-                                                                className="px-4 py-3"
-                                                                onClick={(e) => e.stopPropagation()}
-                                                            >
-                                                                <input
-                                                                    type="checkbox"
-                                                                    aria-label={t('selectRow', { id })}
-                                                                    checked={checked}
-                                                                    onChange={(e) => toggleRow(id, e.target.checked)}
-                                                                    className="h-4 w-4 rounded border-slate-300 text-cyan-700 dark:text-cyan-400"
-                                                                />
-                                                            </td>
-                                                        )}
-                                                        {visibleColumns.map((col) => {
-                                                            const val = row[col.name];
-                                                            const isEditingThis =
-                                                                editingCell?.rowId === id &&
-                                                                editingCell?.colName === col.name;
+                                                            onDragOver={
+                                                                canReorder
+                                                                    ? (e) => {
+                                                                          e.preventDefault();
+                                                                          e.dataTransfer.dropEffect = 'move';
+                                                                          if (dragOverId !== id) setDragOverId(id);
+                                                                      }
+                                                                    : undefined
+                                                            }
+                                                            onDragEnd={
+                                                                canReorder
+                                                                    ? () => {
+                                                                          setDraggedId(null);
+                                                                          setDragOverId(null);
+                                                                      }
+                                                                    : undefined
+                                                            }
+                                                            onDrop={
+                                                                canReorder
+                                                                    ? (e) => {
+                                                                          e.preventDefault();
+                                                                          void handleRowDrop(id);
+                                                                      }
+                                                                    : undefined
+                                                            }
+                                                            role="row"
+                                                            tabIndex={permissions.update ? 0 : undefined}
+                                                            onKeyDown={(e) => {
+                                                                if (
+                                                                    permissions.update &&
+                                                                    e.target === e.currentTarget &&
+                                                                    (e.key === 'Enter' || e.key === ' ')
+                                                                ) {
+                                                                    e.preventDefault();
+                                                                    openEdit(row);
+                                                                }
+                                                            }}
+                                                            onClick={
+                                                                permissions.update ? () => openEdit(row) : undefined
+                                                            }
+                                                            className={`focus-visible:ring-2 focus-visible:ring-cyan-500 ${permissions.update ? 'cursor-pointer ' : ''}${
+                                                                dragOverId === id && draggedId !== id
+                                                                    ? 'border-t-2 border-t-cyan-500 '
+                                                                    : ''
+                                                            }${draggedId === id ? 'opacity-50 ' : ''}transition hover:bg-cyan-50/50 dark:hover:bg-slate-800/60`}
+                                                        >
+                                                            {canReorder && (
+                                                                <td
+                                                                    className="w-8 cursor-grab px-2 py-3 text-slate-500 dark:text-slate-400 hover:text-slate-600 active:cursor-grabbing dark:hover:text-slate-200"
+                                                                    onClick={(e) => e.stopPropagation()}
+                                                                    title={t('dragToReorder')}
+                                                                >
+                                                                    <GripVertical className="h-4 w-4" />
+                                                                </td>
+                                                            )}
+                                                            {hasCheckboxes && (
+                                                                <td
+                                                                    className="px-4 py-3"
+                                                                    onClick={(e) => e.stopPropagation()}
+                                                                >
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        aria-label={t('selectRow', { id })}
+                                                                        checked={checked}
+                                                                        onChange={(e) =>
+                                                                            toggleRow(id, e.target.checked)
+                                                                        }
+                                                                        className="h-4 w-4 rounded border-slate-300 text-cyan-700 dark:text-cyan-400"
+                                                                    />
+                                                                </td>
+                                                            )}
+                                                            {visibleColumns.map((col) => {
+                                                                const val = row[col.name];
+                                                                const isEditingThis =
+                                                                    editingCell?.rowId === id &&
+                                                                    editingCell?.colName === col.name;
 
-                                                            if (col.type === 'badge') {
-                                                                const key = String(val ?? '');
-                                                                const color = col.colors?.[key] ?? 'default';
-                                                                const label = col.labels?.[key] ?? key;
-                                                                return (
-                                                                    <td key={col.name} className="px-4 py-3">
-                                                                        {permissions.update ? (
-                                                                            <button
-                                                                                type="button"
-                                                                                title={t('clickBadgeHint')}
-                                                                                onClick={(e) =>
-                                                                                    cycleBadgeInline(e, id, col, key)
-                                                                                }
-                                                                                className={`inline-flex cursor-pointer rounded-full px-2.5 py-0.5 text-xs font-semibold transition hover:scale-105 ${
-                                                                                    BADGE_CLASSES[color] ??
-                                                                                    BADGE_CLASSES.default
-                                                                                }`}
-                                                                            >
-                                                                                {tLabel(label)}
-                                                                            </button>
-                                                                        ) : (
-                                                                            <span
-                                                                                className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                                                                                    BADGE_CLASSES[color] ??
-                                                                                    BADGE_CLASSES.default
-                                                                                }`}
-                                                                            >
-                                                                                {tLabel(label)}
-                                                                            </span>
-                                                                        )}
-                                                                    </td>
-                                                                );
-                                                            }
-                                                            if (col.type === 'belongs_to') {
-                                                                const relLabel = String(
-                                                                    row[`${col.name}__label`] ?? val ?? '',
-                                                                );
-                                                                return (
-                                                                    <td
-                                                                        key={col.name}
-                                                                        title={relLabel || undefined}
-                                                                        className="max-w-[8.5rem] min-[1400px]:max-w-[11.5rem] truncate px-4 py-3 font-medium text-slate-800 dark:text-slate-200"
-                                                                    >
-                                                                        {relLabel}
-                                                                    </td>
-                                                                );
-                                                            }
-                                                            if (col.type === 'boolean' || col.type === 'icon') {
-                                                                const truthy =
-                                                                    val === true || val === 'true' || val === 1 || val === '1';
-                                                                return (
-                                                                    <td key={col.name} className="px-4 py-3 text-center">
-                                                                        {truthy ? (
-                                                                            <CheckCircle2 className="mx-auto h-4 w-4 text-emerald-500" />
-                                                                        ) : (
-                                                                            <XCircle className="mx-auto h-4 w-4 text-slate-300 dark:text-slate-600" />
-                                                                        )}
-                                                                    </td>
-                                                                );
-                                                            }
-                                                            if (col.type === 'image') {
-                                                                return (
-                                                                    <td key={col.name} className="px-4 py-2">
-                                                                        {val ? (
-                                                                            <img
-                                                                                src={String(val)}
-                                                                                alt={col.label}
-                                                                                className={`h-8 w-8 object-cover ring-1 ring-slate-200 dark:ring-slate-700 ${
-                                                                                    col.circular ? 'rounded-full' : 'rounded-md'
-                                                                                }`}
-                                                                            />
-                                                                        ) : (
-                                                                            <span className="text-xs text-slate-500 dark:text-slate-400">—</span>
-                                                                        )}
-                                                                    </td>
-                                                                );
-                                                            }
-                                                            if (col.type === 'color') {
-                                                                const hex = String(val ?? '');
-                                                                return (
-                                                                    <td key={col.name} className="px-4 py-3">
-                                                                        {hex ? (
-                                                                            <span className="inline-flex items-center gap-2 font-mono text-xs">
+                                                                if (col.type === 'badge') {
+                                                                    const key = String(val ?? '');
+                                                                    const color = col.colors?.[key] ?? 'default';
+                                                                    const label = col.labels?.[key] ?? key;
+                                                                    return (
+                                                                        <td key={col.name} className="px-4 py-3">
+                                                                            {permissions.update ? (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    title={t('clickBadgeHint')}
+                                                                                    onClick={(e) =>
+                                                                                        cycleBadgeInline(
+                                                                                            e,
+                                                                                            id,
+                                                                                            col,
+                                                                                            key,
+                                                                                        )
+                                                                                    }
+                                                                                    className={`inline-flex cursor-pointer rounded-full px-2.5 py-0.5 text-xs font-semibold transition hover:scale-105 ${
+                                                                                        BADGE_CLASSES[color] ??
+                                                                                        BADGE_CLASSES.default
+                                                                                    }`}
+                                                                                >
+                                                                                    {tLabel(label)}
+                                                                                </button>
+                                                                            ) : (
                                                                                 <span
-                                                                                    className="h-4 w-4 rounded border border-slate-300"
-                                                                                    style={{ backgroundColor: hex }}
+                                                                                    className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                                                                        BADGE_CLASSES[color] ??
+                                                                                        BADGE_CLASSES.default
+                                                                                    }`}
+                                                                                >
+                                                                                    {tLabel(label)}
+                                                                                </span>
+                                                                            )}
+                                                                        </td>
+                                                                    );
+                                                                }
+                                                                if (col.type === 'belongs_to') {
+                                                                    const relLabel = String(
+                                                                        row[`${col.name}__label`] ?? val ?? '',
+                                                                    );
+                                                                    return (
+                                                                        <td
+                                                                            key={col.name}
+                                                                            title={relLabel || undefined}
+                                                                            className="max-w-[8.5rem] min-[1400px]:max-w-[11.5rem] truncate px-4 py-3 font-medium text-slate-800 dark:text-slate-200"
+                                                                        >
+                                                                            {relLabel}
+                                                                        </td>
+                                                                    );
+                                                                }
+                                                                if (col.type === 'boolean' || col.type === 'icon') {
+                                                                    const truthy =
+                                                                        val === true ||
+                                                                        val === 'true' ||
+                                                                        val === 1 ||
+                                                                        val === '1';
+                                                                    return (
+                                                                        <td
+                                                                            key={col.name}
+                                                                            className="px-4 py-3 text-center"
+                                                                        >
+                                                                            {truthy ? (
+                                                                                <CheckCircle2 className="mx-auto h-4 w-4 text-emerald-500" />
+                                                                            ) : (
+                                                                                <XCircle className="mx-auto h-4 w-4 text-slate-300 dark:text-slate-600" />
+                                                                            )}
+                                                                        </td>
+                                                                    );
+                                                                }
+                                                                if (col.type === 'image') {
+                                                                    return (
+                                                                        <td key={col.name} className="px-4 py-2">
+                                                                            {val ? (
+                                                                                <img
+                                                                                    src={String(val)}
+                                                                                    alt={col.label}
+                                                                                    className={`h-8 w-8 object-cover ring-1 ring-slate-200 dark:ring-slate-700 ${
+                                                                                        col.circular
+                                                                                            ? 'rounded-full'
+                                                                                            : 'rounded-md'
+                                                                                    }`}
                                                                                 />
-                                                                                {hex}
-                                                                            </span>
-                                                                        ) : (
-                                                                            <span className="text-xs text-slate-500 dark:text-slate-400">—</span>
-                                                                        )}
-                                                                    </td>
-                                                                );
-                                                            }
-                                                            if (col.type === 'toggle' || col.type === 'checkbox') {
-                                                                const checked =
-                                                                    val === true || val === 'true' || val === 1 || val === '1';
-                                                                return (
-                                                                    <td
-                                                                        key={col.name}
-                                                                        className="px-4 py-3 text-center"
-                                                                        onClick={(e) => e.stopPropagation()}
-                                                                    >
-                                                                        <input
-                                                                            type="checkbox"
-                                                                            checked={checked}
-                                                                            disabled={!permissions.update}
-                                                                            onChange={async (e) => {
-                                                                                const next = e.target.checked;
-                                                                                setRows((prev) =>
-                                                                                    prev.map((r) =>
-                                                                                        recordKey(r.id) === id
-                                                                                            ? { ...r, [col.name]: next }
-                                                                                            : r,
-                                                                                    ),
-                                                                                );
-                                                                                const resp = await fetch(`${baseUrl}/${id}/inline`, {
-                                                                                    method: 'PATCH',
-                                                                                    headers: {
-                                                                                        'Content-Type': 'application/json',
-                                                                                        'X-XSRF-TOKEN': getXsrfToken(),
-                                                                                    },
-                                                                                    body: JSON.stringify({
-                                                                                        field: col.name,
-                                                                                        value: next,
-                                                                                        expected: val,
-                                                                                    }),
-                                                                                });
-                                                                                if (resp.status === 409) {
-                                                                                    await showInlineConflict(resp, id, col.name, val);
+                                                                            ) : (
+                                                                                <span className="text-xs text-slate-500 dark:text-slate-400">
+                                                                                    —
+                                                                                </span>
+                                                                            )}
+                                                                        </td>
+                                                                    );
+                                                                }
+                                                                if (col.type === 'color') {
+                                                                    const hex = String(val ?? '');
+                                                                    return (
+                                                                        <td key={col.name} className="px-4 py-3">
+                                                                            {hex ? (
+                                                                                <span className="inline-flex items-center gap-2 font-mono text-xs">
+                                                                                    <span
+                                                                                        className="h-4 w-4 rounded border border-slate-300"
+                                                                                        style={{ backgroundColor: hex }}
+                                                                                    />
+                                                                                    {hex}
+                                                                                </span>
+                                                                            ) : (
+                                                                                <span className="text-xs text-slate-500 dark:text-slate-400">
+                                                                                    —
+                                                                                </span>
+                                                                            )}
+                                                                        </td>
+                                                                    );
+                                                                }
+                                                                if (col.type === 'toggle' || col.type === 'checkbox') {
+                                                                    const checked =
+                                                                        val === true ||
+                                                                        val === 'true' ||
+                                                                        val === 1 ||
+                                                                        val === '1';
+                                                                    return (
+                                                                        <td
+                                                                            key={col.name}
+                                                                            className="px-4 py-3 text-center"
+                                                                            onClick={(e) => e.stopPropagation()}
+                                                                        >
+                                                                            <input
+                                                                                type="checkbox"
+                                                                                checked={checked}
+                                                                                disabled={!permissions.update}
+                                                                                onChange={async (e) => {
+                                                                                    const next = e.target.checked;
+                                                                                    setRows((prev) =>
+                                                                                        prev.map((r) =>
+                                                                                            recordKey(r.id) === id
+                                                                                                ? {
+                                                                                                      ...r,
+                                                                                                      [col.name]: next,
+                                                                                                  }
+                                                                                                : r,
+                                                                                        ),
+                                                                                    );
+                                                                                    const resp = await fetch(
+                                                                                        `${baseUrl}/${id}/inline`,
+                                                                                        {
+                                                                                            method: 'PATCH',
+                                                                                            headers: {
+                                                                                                'Content-Type':
+                                                                                                    'application/json',
+                                                                                                'X-XSRF-TOKEN':
+                                                                                                    getXsrfToken(),
+                                                                                            },
+                                                                                            body: JSON.stringify({
+                                                                                                field: col.name,
+                                                                                                value: next,
+                                                                                                expected: val,
+                                                                                            }),
+                                                                                        },
+                                                                                    );
+                                                                                    if (resp.status === 409) {
+                                                                                        await showInlineConflict(
+                                                                                            resp,
+                                                                                            id,
+                                                                                            col.name,
+                                                                                            val,
+                                                                                        );
+                                                                                    }
+                                                                                }}
+                                                                                className="h-4 w-4 rounded border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:text-cyan-400 placeholder:text-slate-500 dark:placeholder:text-slate-400"
+                                                                            />
+                                                                        </td>
+                                                                    );
+                                                                }
+                                                                if (col.type === 'money') {
+                                                                    const canInlineEdit = Boolean(
+                                                                        col.editable && permissions.update,
+                                                                    );
+                                                                    return (
+                                                                        <td
+                                                                            key={col.name}
+                                                                            role="cell"
+                                                                            tabIndex={
+                                                                                canInlineEdit
+                                                                                    ? isEditingThis
+                                                                                        ? -1
+                                                                                        : 0
+                                                                                    : undefined
+                                                                            }
+                                                                            onKeyDown={(e) => {
+                                                                                if (
+                                                                                    canInlineEdit &&
+                                                                                    e.target === e.currentTarget &&
+                                                                                    (e.key === 'Enter' || e.key === ' ')
+                                                                                ) {
+                                                                                    e.preventDefault();
+                                                                                    e.currentTarget.click();
                                                                                 }
                                                                             }}
-                                                                            className="h-4 w-4 rounded border-slate-300 text-cyan-700 focus:ring-cyan-500 dark:text-cyan-400 placeholder:text-slate-500 dark:placeholder:text-slate-400"
-                                                                        />
-                                                                    </td>
+                                                                            onClick={
+                                                                                canInlineEdit
+                                                                                    ? (e) => {
+                                                                                          e.stopPropagation();
+                                                                                          if (isEditingThis) return;
+                                                                                          const s = String(val ?? 0);
+                                                                                          cancelInlineRef.current = false;
+                                                                                          setEditingCell({
+                                                                                              rowId: id,
+                                                                                              colName: col.name,
+                                                                                              colType: col.type,
+                                                                                              value: s,
+                                                                                              originalValue: s,
+                                                                                              expected: val,
+                                                                                          });
+                                                                                      }
+                                                                                    : undefined
+                                                                            }
+                                                                            title={
+                                                                                canInlineEdit
+                                                                                    ? t('clickAmountHint')
+                                                                                    : undefined
+                                                                            }
+                                                                            className={`focus-visible:ring-2 focus-visible:ring-cyan-500 px-4 py-3 text-end font-mono font-semibold tabular-nums ${
+                                                                                canInlineEdit
+                                                                                    ? 'cursor-text hover:bg-cyan-50/70 dark:hover:bg-slate-800'
+                                                                                    : ''
+                                                                            }`}
+                                                                        >
+                                                                            {isEditingThis ? (
+                                                                                <input
+                                                                                    type="number"
+                                                                                    autoFocus
+                                                                                    value={editingCell.value}
+                                                                                    onClick={(e) => e.stopPropagation()}
+                                                                                    onChange={(e) =>
+                                                                                        setEditingCell((prev) =>
+                                                                                            prev
+                                                                                                ? {
+                                                                                                      ...prev,
+                                                                                                      value: e.target
+                                                                                                          .value,
+                                                                                                  }
+                                                                                                : null,
+                                                                                        )
+                                                                                    }
+                                                                                    onBlur={() =>
+                                                                                        void commitInlineEdit()
+                                                                                    }
+                                                                                    onKeyDown={(e) => {
+                                                                                        if (e.key === 'Enter') {
+                                                                                            e.preventDefault();
+                                                                                            e.currentTarget
+                                                                                                .closest('td')
+                                                                                                ?.focus();
+                                                                                        } else if (e.key === 'Escape') {
+                                                                                            e.preventDefault();
+                                                                                            cancelInlineRef.current = true;
+                                                                                            e.currentTarget
+                                                                                                .closest('td')
+                                                                                                ?.focus();
+                                                                                            setEditingCell(null);
+                                                                                        }
+                                                                                    }}
+                                                                                    className="w-28 rounded border border-cyan-500 bg-white px-2 py-0.5 text-end font-mono text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:bg-slate-900"
+                                                                                />
+                                                                            ) : (
+                                                                                <span
+                                                                                    className={
+                                                                                        canInlineEdit
+                                                                                            ? 'decoration-slate-300 decoration-dashed underline-offset-4 hover:underline dark:decoration-slate-600'
+                                                                                            : ''
+                                                                                    }
+                                                                                >
+                                                                                    {formatMoney(val, col)}
+                                                                                </span>
+                                                                            )}
+                                                                        </td>
+                                                                    );
+                                                                }
+                                                                const canInlineEditText = Boolean(
+                                                                    col.editable && permissions.update,
                                                                 );
-                                                            }
-                                                            if (col.type === 'money') {
-                                                                const canInlineEdit = Boolean(col.editable && permissions.update);
                                                                 return (
                                                                     <td
                                                                         key={col.name}
-                                                                        role="cell" tabIndex={canInlineEdit ? (isEditingThis ? -1 : 0) : undefined}
+                                                                        role="cell"
+                                                                        tabIndex={
+                                                                            canInlineEditText
+                                                                                ? isEditingThis
+                                                                                    ? -1
+                                                                                    : 0
+                                                                                : undefined
+                                                                        }
                                                                         onKeyDown={(e) => {
-                                                                            if (canInlineEdit && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                                                                                e.preventDefault(); e.currentTarget.click();
+                                                                            if (
+                                                                                canInlineEditText &&
+                                                                                e.target === e.currentTarget &&
+                                                                                (e.key === 'Enter' || e.key === ' ')
+                                                                            ) {
+                                                                                e.preventDefault();
+                                                                                e.currentTarget.click();
                                                                             }
                                                                         }}
                                                                         onClick={
-                                                                            canInlineEdit
+                                                                            canInlineEditText
                                                                                 ? (e) => {
                                                                                       e.stopPropagation();
                                                                                       if (isEditingThis) return;
-                                                                                      const s = String(val ?? 0);
+                                                                                      const s = String(val ?? '');
                                                                                       cancelInlineRef.current = false;
                                                                                       setEditingCell({
                                                                                           rowId: id,
@@ -2744,19 +2945,36 @@ export default function ResourceIndex({
                                                                                 : undefined
                                                                         }
                                                                         title={
-                                                                            canInlineEdit
-                                                                                ? t('clickAmountHint')
-                                                                                : undefined
+                                                                            canInlineEditText
+                                                                                ? t('clickFieldHint', {
+                                                                                      label: tLabel(
+                                                                                          col.label,
+                                                                                      ).toLowerCase(),
+                                                                                  })
+                                                                                : val === null ||
+                                                                                    val === undefined ||
+                                                                                    val === ''
+                                                                                  ? undefined
+                                                                                  : String(val)
                                                                         }
-                                                                        className={`focus-visible:ring-2 focus-visible:ring-cyan-500 px-4 py-3 text-end font-mono font-semibold tabular-nums ${
-                                                                            canInlineEdit
+                                                                        className={`focus-visible:ring-2 focus-visible:ring-cyan-500 px-4 py-3 font-medium text-slate-800 dark:text-slate-200 ${
+                                                                            col.type === 'date' ||
+                                                                            col.name === 'order_number'
+                                                                                ? 'whitespace-nowrap font-mono text-xs'
+                                                                                : 'max-w-[8.5rem] min-[1400px]:max-w-[11.5rem] truncate'
+                                                                        } ${
+                                                                            canInlineEditText
                                                                                 ? 'cursor-text hover:bg-cyan-50/70 dark:hover:bg-slate-800'
                                                                                 : ''
                                                                         }`}
                                                                     >
                                                                         {isEditingThis ? (
                                                                             <input
-                                                                                type="number"
+                                                                                type={
+                                                                                    col.type === 'date'
+                                                                                        ? 'date'
+                                                                                        : 'text'
+                                                                                }
                                                                                 autoFocus
                                                                                 value={editingCell.value}
                                                                                 onClick={(e) => e.stopPropagation()}
@@ -2774,211 +2992,161 @@ export default function ResourceIndex({
                                                                                 onKeyDown={(e) => {
                                                                                     if (e.key === 'Enter') {
                                                                                         e.preventDefault();
-                                                                                        e.currentTarget.closest('td')?.focus();
+                                                                                        e.currentTarget
+                                                                                            .closest('td')
+                                                                                            ?.focus();
                                                                                     } else if (e.key === 'Escape') {
                                                                                         e.preventDefault();
                                                                                         cancelInlineRef.current = true;
-                                                                                        e.currentTarget.closest('td')?.focus();
+                                                                                        e.currentTarget
+                                                                                            .closest('td')
+                                                                                            ?.focus();
                                                                                         setEditingCell(null);
                                                                                     }
                                                                                 }}
-                                                                                className="w-28 rounded border border-cyan-500 bg-white px-2 py-0.5 text-end font-mono text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:bg-slate-900"
+                                                                                className="rounded border border-cyan-500 bg-white px-2 py-0.5 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:bg-slate-900"
                                                                             />
                                                                         ) : (
                                                                             <span
                                                                                 className={
-                                                                                    canInlineEdit
+                                                                                    canInlineEditText
                                                                                         ? 'decoration-slate-300 decoration-dashed underline-offset-4 hover:underline dark:decoration-slate-600'
                                                                                         : ''
                                                                                 }
                                                                             >
-                                                                                {formatMoney(val, col)}
+                                                                                {typeof val === 'object' && val !== null
+                                                                                    ? JSON.stringify(val)
+                                                                                    : col.type === 'date' && val
+                                                                                      ? fmt.dateAuto(val)
+                                                                                      : String(val ?? '')}
                                                                             </span>
                                                                         )}
                                                                     </td>
                                                                 );
-                                                            }
-                                                            const canInlineEditText = Boolean(col.editable && permissions.update);
-                                                            return (
+                                                            })}
+                                                            {(permissions.update || permissions.delete) && (
                                                                 <td
-                                                                    key={col.name}
-                                                                    role="cell" tabIndex={canInlineEditText ? (isEditingThis ? -1 : 0) : undefined}
-                                                                        onKeyDown={(e) => {
-                                                                            if (canInlineEditText && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                                                                                e.preventDefault(); e.currentTarget.click();
-                                                                            }
-                                                                        }}
-                                                                        onClick={
-                                                                        canInlineEditText
-                                                                            ? (e) => {
-                                                                                  e.stopPropagation();
-                                                                                  if (isEditingThis) return;
-                                                                                  const s = String(val ?? '');
-                                                                                  cancelInlineRef.current = false;
-                                                                                  setEditingCell({
-                                                                                      rowId: id,
-                                                                                      colName: col.name,
-                                                                                      colType: col.type,
-                                                                                      value: s,
-                                                                                      originalValue: s,
-                                                                                      expected: val,
-                                                                                  });
-                                                                              }
-                                                                            : undefined
-                                                                    }
-                                                                    title={
-                                                                        canInlineEditText
-                                                                            ? t('clickFieldHint', { label: tLabel(col.label).toLowerCase() })
-                                                                            : val === null || val === undefined || val === ''
-                                                                              ? undefined
-                                                                              : String(val)
-                                                                    }
-                                                                    className={`focus-visible:ring-2 focus-visible:ring-cyan-500 px-4 py-3 font-medium text-slate-800 dark:text-slate-200 ${
-                                                                        col.type === 'date' ||
-                                                                        col.name === 'order_number'
-                                                                            ? 'whitespace-nowrap font-mono text-xs'
-                                                                            : 'max-w-[8.5rem] min-[1400px]:max-w-[11.5rem] truncate'
-                                                                    } ${
-                                                                        canInlineEditText
-                                                                            ? 'cursor-text hover:bg-cyan-50/70 dark:hover:bg-slate-800'
-                                                                            : ''
-                                                                    }`}
+                                                                    className="px-4 py-3 text-end"
+                                                                    onClick={(e) => e.stopPropagation()}
                                                                 >
-                                                                    {isEditingThis ? (
-                                                                        <input
-                                                                            type={
-                                                                                col.type === 'date' ? 'date' : 'text'
-                                                                            }
-                                                                            autoFocus
-                                                                            value={editingCell.value}
-                                                                            onClick={(e) => e.stopPropagation()}
-                                                                            onChange={(e) =>
-                                                                                setEditingCell((prev) =>
-                                                                                    prev
-                                                                                        ? {
-                                                                                              ...prev,
-                                                                                              value: e.target.value,
-                                                                                          }
-                                                                                        : null,
-                                                                                )
-                                                                            }
-                                                                            onBlur={() => void commitInlineEdit()}
-                                                                            onKeyDown={(e) => {
-                                                                                if (e.key === 'Enter') {
-                                                                                    e.preventDefault();
-                                                                                    e.currentTarget.closest('td')?.focus();
-                                                                                } else if (e.key === 'Escape') {
-                                                                                    e.preventDefault();
-                                                                                    cancelInlineRef.current = true;
-                                                                                    e.currentTarget.closest('td')?.focus();
-                                                                                    setEditingCell(null);
-                                                                                }
-                                                                            }}
-                                                                            className="rounded border border-cyan-500 bg-white px-2 py-0.5 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:bg-slate-900"
-                                                                        />
-                                                                    ) : (
-                                                                        <span
-                                                                            className={
-                                                                                canInlineEditText
-                                                                                    ? 'decoration-slate-300 decoration-dashed underline-offset-4 hover:underline dark:decoration-slate-600'
-                                                                                    : ''
-                                                                            }
-                                                                        >
-                                                                            {typeof val === 'object' && val !== null
-                                                                                ? JSON.stringify(val)
-                                                                                : col.type === 'date' && val
-                                                                                  ? fmt.dateAuto(val)
-                                                                                  : String(val ?? '')}
-                                                                        </span>
-                                                                    )}
+                                                                    {renderRowActionControls(row, id)}
                                                                 </td>
-                                                            );
-                                                        })}
-                                                        {(permissions.update || permissions.delete) && (
-                                                            <td
-                                                                className="px-4 py-3 text-end"
-                                                                onClick={(e) => e.stopPropagation()}
-                                                            >
-                                                                {renderRowActionControls(row, id)}
-                                                            </td>
-                                                        )}
-                                                    </tr>
-                                                );
-                                            };
-
-                                            if (groupedRows) {
-                                                return groupedRows.map((grp) => {
-                                                    const isCollapsed = Boolean(collapsedGroups[grp.key]);
-                                                    const groupSummary = group_summaries[grp.key];
-                                                    return (
-                                                        <Fragment key={`group-${grp.key}`}>
-                                                            <tr
-                                                                onClick={() => setCollapsedGroups((prev) => ({ ...prev, [grp.key]: !prev[grp.key] }))}
-                                                                className="cursor-pointer bg-slate-50/90 transition hover:bg-slate-100/80 dark:bg-slate-800/60 dark:hover:bg-slate-800"
-                                                            >
-                                                                <td
-                                                                    colSpan={totalColSpan}
-                                                                    className="px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-200"
-                                                                >
-                                                                    <button
-                                                                        type="button" aria-expanded={!isCollapsed}
-                                                                        onClick={(e) => { e.stopPropagation(); setCollapsedGroups((prev) => ({ ...prev, [grp.key]: !prev[grp.key] })); }}
-                                                                        className="flex w-full items-center gap-2 text-start focus-visible:ring-2 focus-visible:ring-cyan-500"
-                                                                    >
-                                                                        {isCollapsed ? (
-                                                                            <ChevronRight className="h-3.5 w-3.5 text-slate-500 rtl:rotate-180 dark:text-slate-400" />
-                                                                        ) : (
-                                                                            <ChevronDown className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-                                                                        )}
-                                                                        <span>{grp.label}</span>
-                                                                        <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
-                                                                            {groupSummary
-                                                                                ? t('groupCountOfAll', {
-                                                                                      page: fmt.number(grp.rows.length),
-                                                                                      all: fmt.number(groupSummary.count),
-                                                                                  })
-                                                                                : grp.rows.length}
-                                                                        </span>
-                                                                        {groupSummary &&
-                                                                            visibleColumns
-                                                                                .filter((c) => c.summarize)
-                                                                                .map((c) => {
-                                                                                    const range = groupSummary.ranges?.[c.name];
-                                                                                    const value = groupSummary.values?.[c.name];
-                                                                                    if (c.summarize === 'range' ? !range : value === undefined) {
-                                                                                        return null;
-                                                                                    }
-                                                                                    const shown = range
-                                                                                        ? c.type === 'money'
-                                                                                            ? `${formatMoney(range.min, c)} – ${formatMoney(range.max, c)}`
-                                                                                            : `${fmt.number(range.min)} – ${fmt.number(range.max)}`
-                                                                                        : c.type === 'money'
-                                                                                          ? formatMoney(Math.round(value ?? 0), c)
-                                                                                          : fmt.number(value ?? 0);
-                                                                                    return (
-                                                                                        <span
-                                                                                            key={c.name}
-                                                                                            className="text-[10px] font-semibold text-slate-500 dark:text-slate-400"
-                                                                                        >
-                                                                                            {tLabel(c.label)}{' '}
-                                                                                            {t(AGG_LABEL_KEYS[c.summarize ?? 'sum'])}:{' '}
-                                                                                            <bdi className="font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
-                                                                                                {shown}
-                                                                                            </bdi>
-                                                                                        </span>
-                                                                                    );
-                                                                                })}
-                                                                    </button>
-                                                                </td>
-                                                            </tr>
-                                                            {!isCollapsed && grp.rows.map((r) => renderRow(r))}
-                                                        </Fragment>
+                                                            )}
+                                                        </tr>
                                                     );
-                                                });
-                                            }
+                                                };
 
-                                            return rows.map((r) => renderRow(r));
-                                        })()}
+                                                if (groupedRows) {
+                                                    return groupedRows.map((grp) => {
+                                                        const isCollapsed = Boolean(collapsedGroups[grp.key]);
+                                                        const groupSummary = group_summaries[grp.key];
+                                                        return (
+                                                            <Fragment key={`group-${grp.key}`}>
+                                                                <tr
+                                                                    onClick={() =>
+                                                                        setCollapsedGroups((prev) => ({
+                                                                            ...prev,
+                                                                            [grp.key]: !prev[grp.key],
+                                                                        }))
+                                                                    }
+                                                                    className="cursor-pointer bg-slate-50/90 transition hover:bg-slate-100/80 dark:bg-slate-800/60 dark:hover:bg-slate-800"
+                                                                >
+                                                                    <td
+                                                                        colSpan={totalColSpan}
+                                                                        className="px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-200"
+                                                                    >
+                                                                        <button
+                                                                            type="button"
+                                                                            aria-expanded={!isCollapsed}
+                                                                            onClick={(e) => {
+                                                                                e.stopPropagation();
+                                                                                setCollapsedGroups((prev) => ({
+                                                                                    ...prev,
+                                                                                    [grp.key]: !prev[grp.key],
+                                                                                }));
+                                                                            }}
+                                                                            className="flex w-full items-center gap-2 text-start focus-visible:ring-2 focus-visible:ring-cyan-500"
+                                                                        >
+                                                                            {isCollapsed ? (
+                                                                                <ChevronRight className="h-3.5 w-3.5 text-slate-500 rtl:rotate-180 dark:text-slate-400" />
+                                                                            ) : (
+                                                                                <ChevronDown className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
+                                                                            )}
+                                                                            <span>{grp.label}</span>
+                                                                            <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                                                                                {groupSummary
+                                                                                    ? t('groupCountOfAll', {
+                                                                                          page: fmt.number(
+                                                                                              grp.rows.length,
+                                                                                          ),
+                                                                                          all: fmt.number(
+                                                                                              groupSummary.count,
+                                                                                          ),
+                                                                                      })
+                                                                                    : grp.rows.length}
+                                                                            </span>
+                                                                            {groupSummary &&
+                                                                                visibleColumns
+                                                                                    .filter((c) => c.summarize)
+                                                                                    .map((c) => {
+                                                                                        const range =
+                                                                                            groupSummary.ranges?.[
+                                                                                                c.name
+                                                                                            ];
+                                                                                        const value =
+                                                                                            groupSummary.values?.[
+                                                                                                c.name
+                                                                                            ];
+                                                                                        if (
+                                                                                            c.summarize === 'range'
+                                                                                                ? !range
+                                                                                                : value === undefined
+                                                                                        ) {
+                                                                                            return null;
+                                                                                        }
+                                                                                        const shown = range
+                                                                                            ? c.type === 'money'
+                                                                                                ? `${formatMoney(range.min, c)} – ${formatMoney(range.max, c)}`
+                                                                                                : `${fmt.number(range.min)} – ${fmt.number(range.max)}`
+                                                                                            : c.type === 'money'
+                                                                                              ? formatMoney(
+                                                                                                    Math.round(
+                                                                                                        value ?? 0,
+                                                                                                    ),
+                                                                                                    c,
+                                                                                                )
+                                                                                              : fmt.number(value ?? 0);
+                                                                                        return (
+                                                                                            <span
+                                                                                                key={c.name}
+                                                                                                className="text-[10px] font-semibold text-slate-500 dark:text-slate-400"
+                                                                                            >
+                                                                                                {tLabel(c.label)}{' '}
+                                                                                                {t(
+                                                                                                    AGG_LABEL_KEYS[
+                                                                                                        c.summarize ??
+                                                                                                            'sum'
+                                                                                                    ],
+                                                                                                )}
+                                                                                                :{' '}
+                                                                                                <bdi className="font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
+                                                                                                    {shown}
+                                                                                                </bdi>
+                                                                                            </span>
+                                                                                        );
+                                                                                    })}
+                                                                        </button>
+                                                                    </td>
+                                                                </tr>
+                                                                {!isCollapsed && grp.rows.map((r) => renderRow(r))}
+                                                            </Fragment>
+                                                        );
+                                                    });
+                                                }
+
+                                                return rows.map((r) => renderRow(r));
+                                            })()
+                                        )}
                                     </tbody>
                                     {hasSummaries && (
                                         <tfoot>
@@ -2998,10 +3166,10 @@ export default function ResourceIndex({
                                                                 ? `${formatMoney(detail.min, col)} – ${formatMoney(detail.max, col)}`
                                                                 : `${fmt.number(detail.min)} – ${fmt.number(detail.max)}`
                                                             : typeof rawSum === 'string'
-                                                                ? rawSum
-                                                                : col.type === 'money'
-                                                                  ? formatMoney(Math.round(rawSum), col)
-                                                                  : fmt.number(rawSum, { maximumFractionDigits: 2 });
+                                                              ? rawSum
+                                                              : col.type === 'money'
+                                                                ? formatMoney(Math.round(rawSum), col)
+                                                                : fmt.number(rawSum, { maximumFractionDigits: 2 });
                                                         return (
                                                             <td
                                                                 key={col.name}
@@ -3024,9 +3192,12 @@ export default function ResourceIndex({
                                                         <td key={col.name} className="px-4 py-3">
                                                             {idx === 0 ? (
                                                                 <span className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
-                                                                    {meta.pagination_mode && meta.pagination_mode !== 'offset'
+                                                                    {meta.pagination_mode &&
+                                                                    meta.pagination_mode !== 'offset'
                                                                         ? t('summaryTotalAll')
-                                                                        : t('summaryTotalMatching', { count: fmt.number(meta.total) })}
+                                                                        : t('summaryTotalMatching', {
+                                                                              count: fmt.number(meta.total),
+                                                                          })}
                                                                 </span>
                                                             ) : null}
                                                         </td>
@@ -3040,111 +3211,111 @@ export default function ResourceIndex({
                                     )}
                                 </table>
                             </div>
-                            )}
+                        )}
 
-                            {/* Pagination */}
-                            <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slate-500 dark:text-slate-400 dark:border-slate-800">
-                                <div>
-                                    {meta.pagination_mode === 'cursor'
-                                        ? t('showingCursorPagination', {
-                                              shown: fmt.number(rows.length),
-                                          })
-                                        : meta.pagination_mode === 'simple'
-                                          ? t('showingSimplePagination', {
-                                                shown: fmt.number(rows.length),
-                                                page: meta.current_page,
-                                            })
-                                          : t('showingPagination', {
-                                                shown: fmt.number(rows.length),
-                                                total: fmt.number(meta.total),
-                                                page: meta.current_page,
-                                                lastPage: meta.last_page,
-                                            })}
-                                </div>
-                                <div className="flex items-center gap-1.5">
-                                    {meta.pagination_mode === 'cursor' ? (
-                                        <>
-                                            <button
-                                                type="button"
-                                                disabled={!meta.has_prev || !meta.prev_cursor}
-                                                onClick={() => visitWithParams({ cursor: meta.prev_cursor, page: undefined })}
-                                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-medium disabled:opacity-40 dark:border-slate-700"
-                                            >
-                                                <ChevronLeft className="h-3.5 w-3.5 rtl:rotate-180" /> {t('prev')}
-                                            </button>
-                                            <button
-                                                type="button"
-                                                disabled={!meta.has_next || !meta.next_cursor}
-                                                onClick={() => visitWithParams({ cursor: meta.next_cursor, page: undefined })}
-                                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-medium disabled:opacity-40 dark:border-slate-700"
-                                            >
-                                                {t('next')} <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />
-                                            </button>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <button
-                                                type="button"
-                                                disabled={
-                                                    meta.pagination_mode === 'simple'
-                                                        ? !meta.has_prev
-                                                        : meta.current_page <= 1
-                                                }
-                                                onClick={() => visitWithParams({ page: meta.current_page - 1 })}
-                                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-medium disabled:opacity-40 dark:border-slate-700"
-                                            >
-                                                <ChevronLeft className="h-3.5 w-3.5 rtl:rotate-180" /> {t('prev')}
-                                            </button>
-                                            <button
-                                                type="button"
-                                                disabled={
-                                                    meta.pagination_mode === 'simple'
-                                                        ? !meta.has_next
-                                                        : meta.current_page >= meta.last_page
-                                                }
-                                                onClick={() => visitWithParams({ page: meta.current_page + 1 })}
-                                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-medium disabled:opacity-40 dark:border-slate-700"
-                                            >
-                                                {t('next')} <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />
-                                            </button>
-                                        </>
-                                    )}
-                                </div>
+                        {/* Pagination */}
+                        <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slate-500 dark:text-slate-400 dark:border-slate-800">
+                            <div>
+                                {meta.pagination_mode === 'cursor'
+                                    ? t('showingCursorPagination', {
+                                          shown: fmt.number(rows.length),
+                                      })
+                                    : meta.pagination_mode === 'simple'
+                                      ? t('showingSimplePagination', {
+                                            shown: fmt.number(rows.length),
+                                            page: meta.current_page,
+                                        })
+                                      : t('showingPagination', {
+                                            shown: fmt.number(rows.length),
+                                            total: fmt.number(meta.total),
+                                            page: meta.current_page,
+                                            lastPage: meta.last_page,
+                                        })}
                             </div>
-                            {meta.query_sql && (
-                                <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-2 text-xs dark:border-slate-800/80 dark:bg-slate-900/50">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                                {meta.pagination_mode === 'cursor' ? (
+                                    <>
                                         <button
                                             type="button"
-                                            onClick={() => setSqlOpen((o) => !o)}
-                                            className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold text-slate-600 transition hover:text-cyan-700 dark:text-slate-300 dark:hover:text-cyan-400"
+                                            disabled={!meta.has_prev || !meta.prev_cursor}
+                                            onClick={() =>
+                                                visitWithParams({ cursor: meta.prev_cursor, page: undefined })
+                                            }
+                                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-medium disabled:opacity-40 dark:border-slate-700"
                                         >
-                                            <span className="inline-flex items-center rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                                                LIVE SQL
-                                            </span>
-                                            <span>
-                                                {typeof meta.query_ms === 'number'
-                                                    ? `${meta.query_ms.toFixed(2)} ms`
-                                                    : ''}
-                                            </span>
-                                            <span className="text-slate-500 dark:text-slate-400">
-                                                {meta.ran_count_query === false
-                                                    ? t('sqlNoCount')
-                                                    : t('sqlWithCount')}
-                                            </span>
-                                            <span className="text-cyan-700 dark:text-cyan-400">
-                                                {sqlOpen ? t('hide') : t('inspect')}
-                                            </span>
+                                            <ChevronLeft className="h-3.5 w-3.5 rtl:rotate-180" /> {t('prev')}
                                         </button>
-                                    </div>
-                                    {sqlOpen && (
-                                        <pre className="mt-2 overflow-x-auto rounded-lg bg-slate-950 p-2.5 font-mono text-[11px] leading-relaxed text-emerald-300">
-                                            {meta.query_sql}
-                                        </pre>
-                                    )}
-                                </div>
-                            )}
+                                        <button
+                                            type="button"
+                                            disabled={!meta.has_next || !meta.next_cursor}
+                                            onClick={() =>
+                                                visitWithParams({ cursor: meta.next_cursor, page: undefined })
+                                            }
+                                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-medium disabled:opacity-40 dark:border-slate-700"
+                                        >
+                                            {t('next')} <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />
+                                        </button>
+                                    </>
+                                ) : (
+                                    <>
+                                        <button
+                                            type="button"
+                                            disabled={
+                                                meta.pagination_mode === 'simple'
+                                                    ? !meta.has_prev
+                                                    : meta.current_page <= 1
+                                            }
+                                            onClick={() => visitWithParams({ page: meta.current_page - 1 })}
+                                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-medium disabled:opacity-40 dark:border-slate-700"
+                                        >
+                                            <ChevronLeft className="h-3.5 w-3.5 rtl:rotate-180" /> {t('prev')}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={
+                                                meta.pagination_mode === 'simple'
+                                                    ? !meta.has_next
+                                                    : meta.current_page >= meta.last_page
+                                            }
+                                            onClick={() => visitWithParams({ page: meta.current_page + 1 })}
+                                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-medium disabled:opacity-40 dark:border-slate-700"
+                                        >
+                                            {t('next')} <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />
+                                        </button>
+                                    </>
+                                )}
+                            </div>
                         </div>
+                        {meta.query_sql && (
+                            <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-2 text-xs dark:border-slate-800/80 dark:bg-slate-900/50">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setSqlOpen((o) => !o)}
+                                        className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold text-slate-600 transition hover:text-cyan-700 dark:text-slate-300 dark:hover:text-cyan-400"
+                                    >
+                                        <span className="inline-flex items-center rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                                            LIVE SQL
+                                        </span>
+                                        <span>
+                                            {typeof meta.query_ms === 'number' ? `${meta.query_ms.toFixed(2)} ms` : ''}
+                                        </span>
+                                        <span className="text-slate-500 dark:text-slate-400">
+                                            {meta.ran_count_query === false ? t('sqlNoCount') : t('sqlWithCount')}
+                                        </span>
+                                        <span className="text-cyan-700 dark:text-cyan-400">
+                                            {sqlOpen ? t('hide') : t('inspect')}
+                                        </span>
+                                    </button>
+                                </div>
+                                {sqlOpen && (
+                                    <pre className="mt-2 overflow-x-auto rounded-lg bg-slate-950 p-2.5 font-mono text-[11px] leading-relaxed text-emerald-300">
+                                        {meta.query_sql}
+                                    </pre>
+                                )}
+                            </div>
+                        )}
+                    </div>
                 </div>
             </AdminLayout>
 
@@ -3156,7 +3327,11 @@ export default function ResourceIndex({
                 >
                     <div
                         onClick={(e) => e.stopPropagation()}
-                        ref={drawerRef} role="dialog" aria-modal="true" aria-labelledby="asaka-record-title" tabIndex={-1}
+                        ref={drawerRef}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="asaka-record-title"
+                        tabIndex={-1}
                         className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
                     >
                         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 dark:border-slate-800">
@@ -3166,7 +3341,8 @@ export default function ResourceIndex({
                                     : t('newRecord', { label: tLabel(schema.singular_label) })}
                             </h2>
                             <button
-                                aria-label={t('close')} type="button"
+                                aria-label={t('close')}
+                                type="button"
                                 onClick={() => setDrawerOpen(false)}
                                 className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                             >
@@ -3228,139 +3404,147 @@ export default function ResourceIndex({
 
                         {activeTab === 'details' ? (
                             <ScreenContext.Provider value={editingId ? 'edit' : 'create'}>
-                            <form onSubmit={handleSave} className="flex flex-1 flex-col overflow-y-auto p-6">
-                                {formErrors._form && (
-                                    <div
-                                        role="alert"
-                                        className="mb-4 rounded-lg border border-rose-500/30 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
-                                    >
-                                        {formErrors._form}
-                                    </div>
-                                )}
-                                {schema.form_schema && schema.form_schema.length > 0 ? (
-                                    <SchemaRenderer
-                                        key={`${schema.slug}-${editingId ?? 'new'}`}
-                                        nodes={schema.form_schema}
-                                        formValues={formValues}
-                                        formErrors={formErrors}
-                                        relationOptions={relationOptions}
-                                        onChange={(name, value) =>
-                                            setFormValues((prev) => ({ ...prev, [name]: value }))
-                                        }
-                                        t={t}
-                                        tLabel={tLabel}
-                                        prefix={prefix}
-                                        resourceSlug={schema.slug}
-                                    />
-                                ) : (
-                                <div className="space-y-6">
-                                    {fieldSections.map((sec, secIdx) => (
-                                        <div key={sec.name || `section-${secIdx}`}>
-                                            {sec.name && (
-                                                <div className="mb-3.5 border-b border-slate-200 pb-2 text-xs font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-800 dark:text-slate-400">
-                                                    {tLabel(sec.name)}
-                                                </div>
-                                            )}
-                                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                                {sec.fields.map((f) => {
-                                                    const selectOptions =
-                                                        f.type === 'belongs_to'
-                                                            ? (relationOptions[f.name] ?? [])
-                                                            : (f.options ?? []);
-                                                    return (
-                                                        <div key={f.name} className={f.span_full ? 'sm:col-span-2' : ''}>
-                                                            <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                                                                {tLabel(f.label)}
-                                                                {f.required && (
-                                                                    <span className="ms-1 text-rose-500">*</span>
-                                                                )}
-                                                            </label>
-                                                            {f.type === 'select' || f.type === 'belongs_to' ? (
-                                                                <select
-                                                                    required={f.required}
-                                                                    value={String(formValues[f.name] ?? '')}
-                                                                    onChange={(e) =>
-                                                                        setFormValues((prev) => ({
-                                                                            ...prev,
-                                                                            [f.name]: e.target.value,
-                                                                        }))
-                                                                    }
-                                                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
-                                                                >
-                                                                    {f.type === 'belongs_to' && (
-                                                                        <option value="">
-                                                                            {t('selectPlaceholder', {
-                                                                                label: tLabel(f.label),
-                                                                            })}
-                                                                        </option>
-                                                                    )}
-                                                                    {selectOptions.map((opt) => (
-                                                                        <option key={opt.value} value={opt.value}>
-                                                                            {f.type === 'select'
-                                                                                ? tLabel(opt.label)
-                                                                                : opt.label}
-                                                                        </option>
-                                                                    ))}
-                                                                </select>
-                                                            ) : f.type === 'textarea' ? (
-                                                                <textarea
-                                                                    rows={3}
-                                                                    value={String(formValues[f.name] ?? '')}
-                                                                    placeholder={f.placeholder}
-                                                                    onChange={(e) =>
-                                                                        setFormValues((prev) => ({
-                                                                            ...prev,
-                                                                            [f.name]: e.target.value,
-                                                                        }))
-                                                                    }
-                                                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
-                                                                />
-                                                            ) : (
-                                                                <input
-                                                                    type={f.type}
-                                                                    required={f.required}
-                                                                    placeholder={f.placeholder}
-                                                                    value={String(formValues[f.name] ?? '')}
-                                                                    onChange={(e) =>
-                                                                        setFormValues((prev) => ({
-                                                                            ...prev,
-                                                                            [f.name]: e.target.value,
-                                                                        }))
-                                                                    }
-                                                                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
-                                                                />
-                                                            )}
-                                                            {formErrors[f.name] && (
-                                                                <p className="mt-1 text-xs text-rose-600">
-                                                                    {formErrors[f.name]}
-                                                                </p>
-                                                            )}
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
+                                <form onSubmit={handleSave} className="flex flex-1 flex-col overflow-y-auto p-6">
+                                    {formErrors._form && (
+                                        <div
+                                            role="alert"
+                                            className="mb-4 rounded-lg border border-rose-500/30 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
+                                        >
+                                            {formErrors._form}
                                         </div>
-                                    ))}
-                                </div>
-                                )}
+                                    )}
+                                    {schema.form_schema && schema.form_schema.length > 0 ? (
+                                        <SchemaRenderer
+                                            key={`${schema.slug}-${editingId ?? 'new'}`}
+                                            nodes={schema.form_schema}
+                                            formValues={formValues}
+                                            formErrors={formErrors}
+                                            relationOptions={relationOptions}
+                                            onChange={(name, value) =>
+                                                setFormValues((prev) => ({ ...prev, [name]: value }))
+                                            }
+                                            t={t}
+                                            tLabel={tLabel}
+                                            prefix={prefix}
+                                            resourceSlug={schema.slug}
+                                        />
+                                    ) : (
+                                        <div className="space-y-6">
+                                            {fieldSections.map((sec, secIdx) => (
+                                                <div key={sec.name || `section-${secIdx}`}>
+                                                    {sec.name && (
+                                                        <div className="mb-3.5 border-b border-slate-200 pb-2 text-xs font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-800 dark:text-slate-400">
+                                                            {tLabel(sec.name)}
+                                                        </div>
+                                                    )}
+                                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                                        {sec.fields.map((f) => {
+                                                            const selectOptions =
+                                                                f.type === 'belongs_to'
+                                                                    ? (relationOptions[f.name] ?? [])
+                                                                    : (f.options ?? []);
+                                                            return (
+                                                                <div
+                                                                    key={f.name}
+                                                                    className={f.span_full ? 'sm:col-span-2' : ''}
+                                                                >
+                                                                    <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                                                        {tLabel(f.label)}
+                                                                        {f.required && (
+                                                                            <span className="ms-1 text-rose-500">
+                                                                                *
+                                                                            </span>
+                                                                        )}
+                                                                    </label>
+                                                                    {f.type === 'select' || f.type === 'belongs_to' ? (
+                                                                        <select
+                                                                            required={f.required}
+                                                                            value={String(formValues[f.name] ?? '')}
+                                                                            onChange={(e) =>
+                                                                                setFormValues((prev) => ({
+                                                                                    ...prev,
+                                                                                    [f.name]: e.target.value,
+                                                                                }))
+                                                                            }
+                                                                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
+                                                                        >
+                                                                            {f.type === 'belongs_to' && (
+                                                                                <option value="">
+                                                                                    {t('selectPlaceholder', {
+                                                                                        label: tLabel(f.label),
+                                                                                    })}
+                                                                                </option>
+                                                                            )}
+                                                                            {selectOptions.map((opt) => (
+                                                                                <option
+                                                                                    key={opt.value}
+                                                                                    value={opt.value}
+                                                                                >
+                                                                                    {f.type === 'select'
+                                                                                        ? tLabel(opt.label)
+                                                                                        : opt.label}
+                                                                                </option>
+                                                                            ))}
+                                                                        </select>
+                                                                    ) : f.type === 'textarea' ? (
+                                                                        <textarea
+                                                                            rows={3}
+                                                                            value={String(formValues[f.name] ?? '')}
+                                                                            placeholder={f.placeholder}
+                                                                            onChange={(e) =>
+                                                                                setFormValues((prev) => ({
+                                                                                    ...prev,
+                                                                                    [f.name]: e.target.value,
+                                                                                }))
+                                                                            }
+                                                                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
+                                                                        />
+                                                                    ) : (
+                                                                        <input
+                                                                            type={f.type}
+                                                                            required={f.required}
+                                                                            placeholder={f.placeholder}
+                                                                            value={String(formValues[f.name] ?? '')}
+                                                                            onChange={(e) =>
+                                                                                setFormValues((prev) => ({
+                                                                                    ...prev,
+                                                                                    [f.name]: e.target.value,
+                                                                                }))
+                                                                            }
+                                                                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
+                                                                        />
+                                                                    )}
+                                                                    {formErrors[f.name] && (
+                                                                        <p className="mt-1 text-xs text-rose-600">
+                                                                            {formErrors[f.name]}
+                                                                        </p>
+                                                                    )}
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
 
-                                <div className="mt-6 flex items-center justify-end gap-2.5 border-t border-slate-200 pt-5 dark:border-slate-800">
-                                    <button
-                                        type="button"
-                                        onClick={() => setDrawerOpen(false)}
-                                        className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
-                                    >
-                                        {t('cancel')}
-                                    </button>
-                                    <button
-                                        type="submit"
-                                        disabled={submitting}
-                                        className="rounded-lg bg-cyan-700 px-5 py-2 text-sm font-semibold text-white hover:bg-cyan-800 disabled:opacity-50"
-                                    >
-                                        {submitting ? t('saving') : t('saveChanges')}
-                                    </button>
-                                </div>
-                            </form>
+                                    <div className="mt-6 flex items-center justify-end gap-2.5 border-t border-slate-200 pt-5 dark:border-slate-800">
+                                        <button
+                                            type="button"
+                                            onClick={() => setDrawerOpen(false)}
+                                            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                                        >
+                                            {t('cancel')}
+                                        </button>
+                                        <button
+                                            type="submit"
+                                            disabled={submitting}
+                                            className="rounded-lg bg-cyan-700 px-5 py-2 text-sm font-semibold text-white hover:bg-cyan-800 disabled:opacity-50"
+                                        >
+                                            {submitting ? t('saving') : t('saveChanges')}
+                                        </button>
+                                    </div>
+                                </form>
                             </ScreenContext.Provider>
                         ) : (
                             (() => {
@@ -3464,7 +3648,9 @@ export default function ResourceIndex({
                                                                                     : ''
                                                                             }`}
                                                                         >
-                                                                            {c.type === 'date' && v ? fmt.dateAuto(v) : String(v ?? '')}
+                                                                            {c.type === 'date' && v
+                                                                                ? fmt.dateAuto(v)
+                                                                                : String(v ?? '')}
                                                                         </td>
                                                                     );
                                                                 })}
@@ -3500,7 +3686,11 @@ export default function ResourceIndex({
                 >
                     <div
                         onClick={(e) => e.stopPropagation()}
-                        ref={importRef} role="dialog" aria-modal="true" aria-labelledby="asaka-import-title" tabIndex={-1}
+                        ref={importRef}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="asaka-import-title"
+                        tabIndex={-1}
                         className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
                     >
                         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 dark:border-slate-800">
@@ -3513,7 +3703,8 @@ export default function ResourceIndex({
                                 </p>
                             </div>
                             <button
-                                aria-label={t('close')} type="button"
+                                aria-label={t('close')}
+                                type="button"
                                 onClick={() => setImportOpen(false)}
                                 className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                             >
@@ -3580,10 +3771,7 @@ export default function ResourceIndex({
                                     </div>
                                     <div className="max-h-48 space-y-2 overflow-y-auto pe-1">
                                         {importHeaders.map((header) => (
-                                            <div
-                                                key={header}
-                                                className="grid grid-cols-12 items-center gap-2 text-xs"
-                                            >
+                                            <div key={header} className="grid grid-cols-12 items-center gap-2 text-xs">
                                                 <div
                                                     className="col-span-5 truncate rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                                                     title={header}
@@ -3654,9 +3842,7 @@ export default function ResourceIndex({
                                 <button
                                     type="button"
                                     disabled={
-                                        importing ||
-                                        importingAsync ||
-                                        (!importCsvRaw.trim() && !importText.trim())
+                                        importing || importingAsync || (!importCsvRaw.trim() && !importText.trim())
                                     }
                                     onClick={() => void handleImportAsync()}
                                     className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-300 bg-cyan-50 px-4 py-2 text-sm font-semibold text-cyan-800 transition hover:bg-cyan-100 disabled:opacity-50 dark:border-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-300 dark:hover:bg-cyan-900/60"
@@ -3666,9 +3852,7 @@ export default function ResourceIndex({
                                 </button>
                                 <button
                                     type="submit"
-                                    disabled={
-                                        importing || importingAsync || (!importFile && !importText.trim())
-                                    }
+                                    disabled={importing || importingAsync || (!importFile && !importText.trim())}
                                     className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-700 px-5 py-2 text-sm font-semibold text-white hover:bg-cyan-800 disabled:opacity-50"
                                 >
                                     <Upload className="h-4 w-4" />

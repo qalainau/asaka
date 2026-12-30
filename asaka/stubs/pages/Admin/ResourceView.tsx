@@ -148,7 +148,13 @@ export default function ResourceView({
                                     'rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200';
                                 if (url) {
                                     return act.open_in_new_tab ? (
-                                        <a key={act.name} href={url} target="_blank" rel="noopener noreferrer" className={cls}>
+                                        <a
+                                            key={act.name}
+                                            href={url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className={cls}
+                                        >
                                             {tLabel(act.label)}
                                         </a>
                                     ) : (
@@ -238,14 +244,16 @@ export default function ResourceView({
                     <ApprovalPanel endpoint={`${panel.prefix}/${resource.slug}/${encodeURIComponent(id)}/approval`} />
                 )}
 
-                {record_history && record_version && <RecordHistory key={`${resource.slug}/${id}`} endpoint={`${panel.prefix}/${resource.slug}/${encodeURIComponent(id)}/history`} version={record_version} />}
+                {record_history && record_version && (
+                    <RecordHistory
+                        key={`${resource.slug}/${id}`}
+                        endpoint={`${panel.prefix}/${resource.slug}/${encodeURIComponent(id)}/history`}
+                        version={record_version}
+                    />
+                )}
 
                 {commentsEnabled && (
-                    <CommentsPanel
-                        prefix={panel.prefix}
-                        target={targetKey}
-                        viewer={panel.collaboration?.viewer}
-                    />
+                    <CommentsPanel prefix={panel.prefix} target={targetKey} viewer={panel.collaboration?.viewer} />
                 )}
 
                 <WidgetRenderer widgets={footer_widgets} />

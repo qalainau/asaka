@@ -10,9 +10,12 @@ function removeLayer(stack: HTMLElement[], container: HTMLElement) {
 }
 
 function candidates(container: HTMLElement) {
-    return Array.from(container.querySelectorAll<HTMLElement>(focusable)).filter((el) =>
-        el.tabIndex >= 0 && !el.matches(':disabled, [aria-disabled="true"]') &&
-        !el.closest('[hidden], [inert]') && el.getClientRects().length > 0,
+    return Array.from(container.querySelectorAll<HTMLElement>(focusable)).filter(
+        (el) =>
+            el.tabIndex >= 0 &&
+            !el.matches(':disabled, [aria-disabled="true"]') &&
+            !el.closest('[hidden], [inert]') &&
+            el.getClientRects().length > 0,
     );
 }
 
@@ -29,7 +32,11 @@ export function useDialogFocus<T extends HTMLElement = HTMLDivElement>(open: boo
         layers.push(container);
         const items = candidates(container);
         // Prefer an input to a header's close button.
-        (items.find((el) => el.matches('input:not([type="hidden"]), select, textarea, [contenteditable="true"]')) ?? items[0] ?? container).focus();
+        (
+            items.find((el) => el.matches('input:not([type="hidden"]), select, textarea, [contenteditable="true"]')) ??
+            items[0] ??
+            container
+        ).focus();
         const isTop = () => dialogs[dialogs.length - 1] === container;
         const onKey = (event: KeyboardEvent) => {
             if (!isTop() || event.defaultPrevented) return;
@@ -42,7 +49,10 @@ export function useDialogFocus<T extends HTMLElement = HTMLDivElement>(open: boo
                 const index = elements.indexOf(document.activeElement as HTMLElement);
                 if (!elements.length || index < 0 || (event.shiftKey ? index === 0 : index === elements.length - 1)) {
                     event.preventDefault();
-                    (event.shiftKey ? elements[elements.length - 1] ?? container : elements[0] ?? container).focus();
+                    (event.shiftKey
+                        ? (elements[elements.length - 1] ?? container)
+                        : (elements[0] ?? container)
+                    ).focus();
                 }
             }
         };
@@ -63,7 +73,10 @@ export function useDialogFocus<T extends HTMLElement = HTMLDivElement>(open: boo
 }
 
 /** Non-modal popovers keep normal Tab order; Escape returns to their opener. */
-export function usePopoverFocus<T extends HTMLElement = HTMLDivElement>(open: boolean | string | null, onClose: () => void) {
+export function usePopoverFocus<T extends HTMLElement = HTMLDivElement>(
+    open: boolean | string | null,
+    onClose: () => void,
+) {
     const ref = useRef<T>(null);
     const close = useRef(onClose);
     close.current = onClose;
@@ -75,7 +88,12 @@ export function usePopoverFocus<T extends HTMLElement = HTMLDivElement>(open: bo
         candidates(container)[0]?.focus();
         const onKey = (event: KeyboardEvent) => {
             if (event.key !== 'Escape' || event.defaultPrevented || layers[layers.length - 1] !== container) return;
-            if (!container.contains(event.target as Node) && event.target !== previous && event.target !== document.body) return;
+            if (
+                !container.contains(event.target as Node) &&
+                event.target !== previous &&
+                event.target !== document.body
+            )
+                return;
             event.preventDefault();
             event.stopPropagation();
             close.current();
@@ -85,7 +103,11 @@ export function usePopoverFocus<T extends HTMLElement = HTMLDivElement>(open: bo
         return () => {
             document.removeEventListener('keydown', onKey);
             removeLayer(layers, container);
-            if ((container.contains(document.activeElement) || document.activeElement === document.body) && previous?.isConnected) previous.focus();
+            if (
+                (container.contains(document.activeElement) || document.activeElement === document.body) &&
+                previous?.isConnected
+            )
+                previous.focus();
         };
     }, [open]);
     return ref;

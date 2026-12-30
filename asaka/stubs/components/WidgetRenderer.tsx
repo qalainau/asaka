@@ -52,8 +52,12 @@ export type WidgetPayload = {
 function Sparkline({ data, color = '#06b6d4' }: { data: (number | null)[]; color?: string }) {
     const values = data.filter((v): v is number => v !== null && Number.isFinite(v));
     if (values.length === 0) return null;
-    let min = values[0], max = values[0];
-    for (const value of values) { min = Math.min(min, value); max = Math.max(max, value); }
+    let min = values[0],
+        max = values[0];
+    for (const value of values) {
+        min = Math.min(min, value);
+        max = Math.max(max, value);
+    }
     const span = max - min;
     const scaleMin = Number.isFinite(span) ? min : -Number.MAX_VALUE / 2;
     const scaleMax = Number.isFinite(span) ? max : Number.MAX_VALUE / 2;
@@ -64,12 +68,37 @@ function Sparkline({ data, color = '#06b6d4' }: { data: (number | null)[]; color
         if (v === null || !Number.isFinite(v)) {
             if (segment.length) segments.push(segment);
             segment = [];
-        } else segment.push(`${data.length === 1 ? 48 : i / (data.length - 1) * 96},${26 - (v - scaleMin) / scaleSpan * 24}`);
+        } else
+            segment.push(
+                `${data.length === 1 ? 48 : (i / (data.length - 1)) * 96},${26 - ((v - scaleMin) / scaleSpan) * 24}`,
+            );
     });
     if (segment.length) segments.push(segment);
-    return <svg direction="ltr" viewBox="0 0 96 28" className="h-7 w-24 shrink-0 overflow-visible">
-        {segments.map((ps, i) => <g key={i}>{ps.length === 1 ? <circle cx={Number(ps[0].split(',')[0])} cy={Number(ps[0].split(',')[1])} r={1.5} fill={color} /> : <polyline fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" points={ps.join(' ')} />}</g>)}
-    </svg>;
+    return (
+        <svg direction="ltr" viewBox="0 0 96 28" className="h-7 w-24 shrink-0 overflow-visible">
+            {segments.map((ps, i) => (
+                <g key={i}>
+                    {ps.length === 1 ? (
+                        <circle
+                            cx={Number(ps[0].split(',')[0])}
+                            cy={Number(ps[0].split(',')[1])}
+                            r={1.5}
+                            fill={color}
+                        />
+                    ) : (
+                        <polyline
+                            fill="none"
+                            stroke={color}
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            points={ps.join(' ')}
+                        />
+                    )}
+                </g>
+            ))}
+        </svg>
+    );
 }
 
 // Size the grid to the card count so a 2- or 3-card widget fills the row.
@@ -92,7 +121,9 @@ function StatsWidgetView({ widget }: { widget: WidgetPayload }) {
                     <bdi>{tLabel(widget.heading)}</bdi>
                 </h3>
             )}
-            <div className={`grid grid-cols-1 gap-x-[var(--asaka-grid-gap-x,16px)] gap-y-[var(--asaka-grid-gap-y,16px)] sm:grid-cols-2 ${STATS_COLS[Math.min(stats.length, 4)] ?? STATS_COLS[4]}`}>
+            <div
+                className={`grid grid-cols-1 gap-x-[var(--asaka-grid-gap-x,16px)] gap-y-[var(--asaka-grid-gap-y,16px)] sm:grid-cols-2 ${STATS_COLS[Math.min(stats.length, 4)] ?? STATS_COLS[4]}`}
+            >
                 {stats.map((s, idx) => {
                     const sparkColor =
                         s.tone === 'emerald'
@@ -113,7 +144,9 @@ function StatsWidgetView({ widget }: { widget: WidgetPayload }) {
                                         <bdi>{s.value}</bdi>
                                     </p>
                                 </div>
-                                {s.sparkline && s.sparkline.length > 1 && <Sparkline data={s.sparkline} color={sparkColor} />}
+                                {s.sparkline && s.sparkline.length > 1 && (
+                                    <Sparkline data={s.sparkline} color={sparkColor} />
+                                )}
                             </div>
                             {(s.description || s.trend) && (
                                 <div className="mt-2 flex items-center gap-2 text-xs">
@@ -235,7 +268,10 @@ function TableWidgetView({ widget }: { widget: WidgetPayload }) {
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {rows.length === 0 ? (
                             <tr>
-                                <td colSpan={Math.max(1, cols.length)} className="px-4 !py-8 text-center text-slate-500 dark:text-slate-400">
+                                <td
+                                    colSpan={Math.max(1, cols.length)}
+                                    className="px-4 !py-8 text-center text-slate-500 dark:text-slate-400"
+                                >
                                     {t('noRecords')}
                                 </td>
                             </tr>

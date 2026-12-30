@@ -176,19 +176,28 @@ export default function SystemPage({
                     </p>
                 )}
                 {error && (
-                    <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+                    <p
+                        role="alert"
+                        className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200"
+                    >
                         <bdi>{error}</bdi>
                     </p>
                 )}
 
                 {system.kind === 'list' &&
                     system.filters.map((f) => (
-                        <label key={f.name} className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+                        <label
+                            key={f.name}
+                            className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300"
+                        >
                             <span>{tLabel(f.label)}</span>
                             <select
                                 value={f.current}
                                 onChange={(e) =>
-                                    router.get(`${panel.prefix}/system/${system.slug}`, e.target.value ? { [f.name]: e.target.value } : {})
+                                    router.get(
+                                        `${panel.prefix}/system/${system.slug}`,
+                                        e.target.value ? { [f.name]: e.target.value } : {},
+                                    )
                                 }
                                 className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm dark:border-slate-700 dark:bg-slate-900"
                             >
@@ -206,9 +215,13 @@ export default function SystemPage({
                         <dl className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2 dark:border-slate-800 dark:bg-slate-900">
                             {system.fields.map((f) => (
                                 <div key={f.label}>
-                                    <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{tLabel(f.label)}</dt>
+                                    <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                        {tLabel(f.label)}
+                                    </dt>
                                     <dd className="mt-0.5 break-all text-sm text-slate-900 dark:text-slate-100">
-                                        <bdi>{f.label === 'Status' ? show('status', f.value) : moment(f.value) || '—'}</bdi>
+                                        <bdi>
+                                            {f.label === 'Status' ? show('status', f.value) : moment(f.value) || '—'}
+                                        </bdi>
                                     </dd>
                                 </div>
                             ))}
@@ -216,13 +229,22 @@ export default function SystemPage({
                         {buttons(system.actions, 'detail')}
                         {system.blocks.map((b) => (
                             <div key={b.label}>
-                                <h2 className="mb-1 text-sm font-semibold text-slate-700 dark:text-slate-200">{tLabel(b.label)}</h2>
-                                <pre dir="ltr" className="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-800 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200">
+                                <h2 className="mb-1 text-sm font-semibold text-slate-700 dark:text-slate-200">
+                                    {tLabel(b.label)}
+                                </h2>
+                                <pre
+                                    dir="ltr"
+                                    className="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-800 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200"
+                                >
                                     {b.value}
                                 </pre>
                             </div>
                         ))}
-                        {system.rows.length > 0 && <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">{t('sysSteps')}</h2>}
+                        {system.rows.length > 0 && (
+                            <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                                {t('sysSteps')}
+                            </h2>
+                        )}
                     </div>
                 )}
 
@@ -242,7 +264,10 @@ export default function SystemPage({
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                                 {system.rows.length === 0 && (
                                     <tr>
-                                        <td colSpan={system.columns.length + 1} className="px-4 !py-8 text-center text-slate-500 dark:text-slate-400">
+                                        <td
+                                            colSpan={system.columns.length + 1}
+                                            className="px-4 !py-8 text-center text-slate-500 dark:text-slate-400"
+                                        >
                                             {t('sysEmpty')}
                                         </td>
                                     </tr>
@@ -250,9 +275,15 @@ export default function SystemPage({
                                 {system.rows.map((row) => (
                                     <tr key={row.id}>
                                         {system.columns.map((c, i) => (
-                                            <td key={c.key} className="px-4 py-2.5 align-top text-slate-700 dark:text-slate-200">
+                                            <td
+                                                key={c.key}
+                                                className="px-4 py-2.5 align-top text-slate-700 dark:text-slate-200"
+                                            >
                                                 {i === 0 && row.href ? (
-                                                    <Link href={row.href} className="font-medium text-cyan-700 hover:underline dark:text-cyan-400">
+                                                    <Link
+                                                        href={row.href}
+                                                        className="font-medium text-cyan-700 hover:underline dark:text-cyan-400"
+                                                    >
                                                         <bdi>{show(c.key, row.cells[c.key])}</bdi>
                                                     </Link>
                                                 ) : (
@@ -260,7 +291,9 @@ export default function SystemPage({
                                                 )}
                                             </td>
                                         ))}
-                                        {hasActions && <td className="px-4 py-2.5 align-top">{buttons(row.actions, row.id)}</td>}
+                                        {hasActions && (
+                                            <td className="px-4 py-2.5 align-top">{buttons(row.actions, row.id)}</td>
+                                        )}
                                     </tr>
                                 ))}
                             </tbody>

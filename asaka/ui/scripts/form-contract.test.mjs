@@ -221,11 +221,15 @@ test('interactive fields expose stable hooks without changing their values', () 
             assert.equal(all.filter((n) => n.props[hook] !== undefined).length, 1, `${name} ${hook}`);
         }
     }
-    for (const name of ['RichEditorField', 'MarkdownEditorField', 'CodeEditorField']) {
+    for (const name of ['RichEditorField', 'MarkdownEditorField']) {
         const start = source.indexOf(`function ${name}(`);
         const end = source.indexOf('\nfunction ', start + 1);
         assert.match(source.slice(start, end), /data-asaka-editor/);
     }
+    assert.match(
+        readFileSync(new URL('../../stubs/components/CodeEditorField.tsx', import.meta.url), 'utf8'),
+        /data-asaka-editor/,
+    );
     const upload = source.slice(
         source.indexOf('function FileUploadField('),
         source.indexOf('function RichEditorField('),

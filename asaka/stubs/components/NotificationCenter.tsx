@@ -125,13 +125,19 @@ export function ToastStack({
                         key={item._key}
                         className={`pointer-events-auto flex items-start gap-3 rounded-xl border bg-white/95 p-3.5 shadow-lg backdrop-blur dark:bg-slate-900/95 ${st.border}`}
                     >
-                        <div className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${st.iconBg}`}>
+                        <div
+                            className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${st.iconBg}`}
+                        >
                             <ToneIcon tone={item.tone} />
                         </div>
                         <div className="min-w-0 flex-1">
-                            <p dir="auto" className="text-sm font-semibold text-slate-900 dark:text-white">{tLabel(item.title)}</p>
+                            <p dir="auto" className="text-sm font-semibold text-slate-900 dark:text-white">
+                                {tLabel(item.title)}
+                            </p>
                             {item.body && (
-                                <p dir="auto" className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">{tLabel(item.body)}</p>
+                                <p dir="auto" className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                                    {tLabel(item.body)}
+                                </p>
                             )}
                             {item.actions && item.actions.length > 0 && (
                                 <div className="mt-2 flex flex-wrap gap-2">
@@ -151,7 +157,8 @@ export function ToastStack({
                             )}
                         </div>
                         <button
-                            aria-label={t('close')} type="button"
+                            aria-label={t('close')}
+                            type="button"
                             onClick={() => setItems((prev) => prev.filter((x) => x._key !== item._key))}
                             className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                         >
@@ -231,9 +238,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
             if (res.ok) {
                 const data = await res.json();
                 const list: AsakaNotification[] = data.notifications ?? [];
-                seenIdsRef.current = new Set(
-                    list.map((n) => n.id).filter((id): id is number => id != null),
-                );
+                seenIdsRef.current = new Set(list.map((n) => n.id).filter((id): id is number => id != null));
                 setItems(list);
                 setUnread(data.unread_count ?? 0);
             }
@@ -375,134 +380,163 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                         onClick={() => setOpen(false)}
                     >
                         <div
-                            ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={dialogTitleId} tabIndex={-1}
+                            ref={dialogRef}
+                            role="dialog"
+                            aria-modal="true"
+                            aria-labelledby={dialogTitleId}
+                            tabIndex={-1}
                             className="flex h-full w-full max-w-md flex-col bg-white shadow-2xl dark:bg-slate-900"
                             onClick={(e) => e.stopPropagation()}
                         >
-                        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-                            <div className="flex items-center gap-2">
-                                <Bell className="h-4 w-4 text-cyan-700 dark:text-cyan-400" />
-                                <h3 id={dialogTitleId} className="text-sm font-semibold text-slate-900 dark:text-white">
-                                    {t('bellTitle')}
-                                </h3>
-                                {unread > 0 && (
-                                    <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-xs font-semibold text-rose-600 dark:text-rose-400">
-                                        {t('bellUnread').replace(':count', String(unread))}
-                                    </span>
-                                )}
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                                {unread > 0 && (
+                            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+                                <div className="flex items-center gap-2">
+                                    <Bell className="h-4 w-4 text-cyan-700 dark:text-cyan-400" />
+                                    <h3
+                                        id={dialogTitleId}
+                                        className="text-sm font-semibold text-slate-900 dark:text-white"
+                                    >
+                                        {t('bellTitle')}
+                                    </h3>
+                                    {unread > 0 && (
+                                        <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-xs font-semibold text-rose-600 dark:text-rose-400">
+                                            {t('bellUnread').replace(':count', String(unread))}
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                    {unread > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={markAllRead}
+                                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-cyan-700 hover:bg-cyan-50 dark:text-cyan-400 dark:hover:bg-slate-800"
+                                        >
+                                            <CheckCheck className="h-3.5 w-3.5" />
+                                            {t('bellMarkAllRead')}
+                                        </button>
+                                    )}
                                     <button
                                         type="button"
-                                        onClick={markAllRead}
-                                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-cyan-700 hover:bg-cyan-50 dark:text-cyan-400 dark:hover:bg-slate-800"
+                                        onClick={() => setOpen(false)}
+                                        aria-label={t('bellClose')}
+                                        className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                                     >
-                                        <CheckCheck className="h-3.5 w-3.5" />
-                                        {t('bellMarkAllRead')}
+                                        <X className="h-4 w-4" />
                                     </button>
-                                )}
-                                <button
-                                    type="button"
-                                    onClick={() => setOpen(false)}
-                                    aria-label={t('bellClose')}
-                                    className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-                                >
-                                    <X className="h-4 w-4" />
-                                </button>
-                            </div>
-                        </div>
-
-                        <div className="flex-1 overflow-y-auto p-4">
-                            {loading && items.length === 0 ? (
-                                <p className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">{t('bellLoading')}</p>
-                            ) : items.length === 0 ? (
-                                <div className="py-12 text-center">
-                                    <Bell className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-700" />
-                                    <p className="mt-2 text-sm font-medium text-slate-500 dark:text-slate-400">
-                                        {t('bellEmpty')}
-                                    </p>
                                 </div>
-                            ) : (
-                                <div className="space-y-2.5">
-                                    {items.map((n, idx) => {
-                                        const st = TONE_STYLES[n.tone] ?? TONE_STYLES.info;
-                                        const isUnread = !n.read_at;
-                                        return (
-                                            <div
-                                                key={n.id ?? `${idx}-${n.title}`}
-                                                className={`rounded-xl border p-3.5 transition ${
-                                                    isUnread
-                                                        ? 'border-cyan-500/30 bg-cyan-50/40 dark:bg-cyan-950/20'
-                                                        : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'
-                                                }`}
-                                            >
-                                                <div className="flex items-start gap-3">
-                                                    <div className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${st.iconBg}`}>
-                                                        <ToneIcon tone={n.tone} />
-                                                    </div>
-                                                    <div className="min-w-0 flex-1">
-                                                        <div className="flex items-center justify-between gap-2">
-                                                            <p dir="auto" className="text-sm font-semibold text-slate-900 dark:text-white">
-                                                                {tLabel(n.title)}
-                                                            </p>
-                                                            <span
-                                                                className="shrink-0 text-[11px] text-slate-500 dark:text-slate-400"
-                                                                title={n.created_at ? fmt.dateTime(n.created_at) : undefined}
-                                                            >
-                                                                {n.created_at ? fmt.relative(n.created_at) : ''}
-                                                            </span>
+                            </div>
+
+                            <div className="flex-1 overflow-y-auto p-4">
+                                {loading && items.length === 0 ? (
+                                    <p className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+                                        {t('bellLoading')}
+                                    </p>
+                                ) : items.length === 0 ? (
+                                    <div className="py-12 text-center">
+                                        <Bell className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-700" />
+                                        <p className="mt-2 text-sm font-medium text-slate-500 dark:text-slate-400">
+                                            {t('bellEmpty')}
+                                        </p>
+                                    </div>
+                                ) : (
+                                    <div className="space-y-2.5">
+                                        {items.map((n, idx) => {
+                                            const st = TONE_STYLES[n.tone] ?? TONE_STYLES.info;
+                                            const isUnread = !n.read_at;
+                                            return (
+                                                <div
+                                                    key={n.id ?? `${idx}-${n.title}`}
+                                                    className={`rounded-xl border p-3.5 transition ${
+                                                        isUnread
+                                                            ? 'border-cyan-500/30 bg-cyan-50/40 dark:bg-cyan-950/20'
+                                                            : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'
+                                                    }`}
+                                                >
+                                                    <div className="flex items-start gap-3">
+                                                        <div
+                                                            className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${st.iconBg}`}
+                                                        >
+                                                            <ToneIcon tone={n.tone} />
                                                         </div>
-                                                        {n.body && (
-                                                            <p dir="auto" className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
-                                                                {tLabel(n.body)}
-                                                            </p>
-                                                        )}
-                                                        {n.actions && n.actions.length > 0 && (
-                                                            <div className="mt-2 flex flex-wrap gap-2">
-                                                                {n.actions.map((act, i) => (
-                                                                    <a
-                                                                        key={i}
-                                                                        href={act.url}
-                                                                        target={act.open_in_new_tab ? '_blank' : undefined}
-                                                                        rel={act.open_in_new_tab ? 'noreferrer' : undefined}
-                                                                        className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200"
-                                                                    >
-                                                                        {tLabel(act.label)}
-                                                                    </a>
-                                                                ))}
+                                                        <div className="min-w-0 flex-1">
+                                                            <div className="flex items-center justify-between gap-2">
+                                                                <p
+                                                                    dir="auto"
+                                                                    className="text-sm font-semibold text-slate-900 dark:text-white"
+                                                                >
+                                                                    {tLabel(n.title)}
+                                                                </p>
+                                                                <span
+                                                                    className="shrink-0 text-[11px] text-slate-500 dark:text-slate-400"
+                                                                    title={
+                                                                        n.created_at
+                                                                            ? fmt.dateTime(n.created_at)
+                                                                            : undefined
+                                                                    }
+                                                                >
+                                                                    {n.created_at ? fmt.relative(n.created_at) : ''}
+                                                                </span>
                                                             </div>
-                                                        )}
-                                                        <div className="mt-2 flex items-center gap-3">
-                                                            {isUnread && n.id && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => markRead(n.id!)}
-                                                                    className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-700 hover:underline dark:text-cyan-400"
+                                                            {n.body && (
+                                                                <p
+                                                                    dir="auto"
+                                                                    className="mt-0.5 text-xs text-slate-600 dark:text-slate-300"
                                                                 >
-                                                                    <Check className="h-3 w-3" />
-                                                                    {t('bellMarkRead')}
-                                                                </button>
+                                                                    {tLabel(n.body)}
+                                                                </p>
                                                             )}
-                                                            {n.id && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => removeItem(n.id!)}
-                                                                    className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-rose-500 dark:text-slate-400"
-                                                                >
-                                                                    <Trash2 className="h-3 w-3" />
-                                                                    {t('bellDelete')}
-                                                                </button>
+                                                            {n.actions && n.actions.length > 0 && (
+                                                                <div className="mt-2 flex flex-wrap gap-2">
+                                                                    {n.actions.map((act, i) => (
+                                                                        <a
+                                                                            key={i}
+                                                                            href={act.url}
+                                                                            target={
+                                                                                act.open_in_new_tab
+                                                                                    ? '_blank'
+                                                                                    : undefined
+                                                                            }
+                                                                            rel={
+                                                                                act.open_in_new_tab
+                                                                                    ? 'noreferrer'
+                                                                                    : undefined
+                                                                            }
+                                                                            className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200"
+                                                                        >
+                                                                            {tLabel(act.label)}
+                                                                        </a>
+                                                                    ))}
+                                                                </div>
                                                             )}
+                                                            <div className="mt-2 flex items-center gap-3">
+                                                                {isUnread && n.id && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => markRead(n.id!)}
+                                                                        className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-700 hover:underline dark:text-cyan-400"
+                                                                    >
+                                                                        <Check className="h-3 w-3" />
+                                                                        {t('bellMarkRead')}
+                                                                    </button>
+                                                                )}
+                                                                {n.id && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => removeItem(n.id!)}
+                                                                        className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-rose-500 dark:text-slate-400"
+                                                                    >
+                                                                        <Trash2 className="h-3 w-3" />
+                                                                        {t('bellDelete')}
+                                                                    </button>
+                                                                )}
+                                                            </div>
                                                         </div>
                                                     </div>
                                                 </div>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            )}
-                        </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </div>
                         </div>
                     </div>,
                     document.body,
@@ -551,7 +585,8 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                                         )}
                                     </div>
                                     <button
-                                        aria-label={t('close')} type="button"
+                                        aria-label={t('close')}
+                                        type="button"
                                         onClick={() =>
                                             setLiveToasts((prev) => prev.filter((x) => x._key !== item._key))
                                         }

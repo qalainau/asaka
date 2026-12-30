@@ -71,7 +71,15 @@ type Failure = { status: number; message?: string };
 
 function Sparkle() {
     return (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+        <svg
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            aria-hidden="true"
+        >
             <path d="m12 3 2.7 6.3L21 12l-6.3 2.7L12 21l-2.7-6.3L3 12l6.3-2.7L12 3Z" />
             <path d="m20 2 .7 1.3L22 4l-1.3.7L20 6l-.7-1.3L18 4l1.3-.7L20 2Z" />
         </svg>
@@ -128,7 +136,7 @@ function withoutTokens<T>(value: T): T {
 
 // Displays stay out of model results; provider payloads and tool inputs are opaque.
 function modelTranscript(items: Item[]): Item[] {
-    return withoutTokens(items).map(item => ({
+    return withoutTokens(items).map((item) => ({
         ...item,
         results: item.results?.map(({ display: _display, ...result }) => result),
     })) as Item[];
@@ -140,14 +148,27 @@ function mergeTurn(current: Item[], length: number, returned: Item[] = []): Item
 
 function storedDisplay(display: Display): Display {
     if (!display || display.kind !== 'widget') return display;
-    return { kind: display.kind, tool: display.tool, input: display.input, values: display.values, heading: display.heading ?? display.widget?.heading };
+    return {
+        kind: display.kind,
+        tool: display.tool,
+        input: display.input,
+        values: display.values,
+        heading: display.heading ?? display.widget?.heading,
+    };
 }
 
 function storageTranscript(items: Item[]): Item[] {
-    return withoutTokens(items).map(item => ({
+    return withoutTokens(items).map((item) => ({
         ...item,
         ...(item.display ? { display: storedDisplay(item.display) } : {}),
-        ...(item.results ? { results: item.results.map(result => ({ ...result, ...(result.display ? { display: storedDisplay(result.display) } : {}) })) } : {}),
+        ...(item.results
+            ? {
+                  results: item.results.map((result) => ({
+                      ...result,
+                      ...(result.display ? { display: storedDisplay(result.display) } : {}),
+                  })),
+              }
+            : {}),
     }));
 }
 
@@ -156,14 +177,25 @@ function saveTranscript(storage: Pick<Storage, 'setItem'>, key: string, items: I
     try {
         storage.setItem(key, JSON.stringify(saved));
     } catch {
-        try { storage.setItem(key, JSON.stringify(saved.slice(Math.max(1, Math.floor(saved.length / 2))))); } catch { /* Storage unavailable. */ }
+        try {
+            storage.setItem(key, JSON.stringify(saved.slice(Math.max(1, Math.floor(saved.length / 2)))));
+        } catch {
+            /* Storage unavailable. */
+        }
     }
 }
 
 function validWidgetDisplay(value: unknown): value is Display {
     if (!value || typeof value !== 'object') return false;
     const display = value as Display;
-    return display.kind === 'widget' && !!display.widget && typeof display.widget === 'object' && !Array.isArray(display.widget) && typeof display.widget.type === 'string' && display.widget.type.length > 0;
+    return (
+        display.kind === 'widget' &&
+        !!display.widget &&
+        typeof display.widget === 'object' &&
+        !Array.isArray(display.widget) &&
+        typeof display.widget.type === 'string' &&
+        display.widget.type.length > 0
+    );
 }
 
 function unavailableWidget(display: Display): Display {
@@ -241,7 +273,10 @@ function RunCard({ display }: { display: Display }) {
         };
         // Retry also waits two seconds, so failures cannot create a fast loop.
         timer = setTimeout(poll, 2000);
-        return () => { abort.abort(); clearTimeout(timer); };
+        return () => {
+            abort.abort();
+            clearTimeout(timer);
+        };
     }, [url, retry, active]);
     const stop = async () => {
         if (!url || stopping || stopRequested) return;
@@ -262,14 +297,29 @@ function RunCard({ display }: { display: Display }) {
     const completed = (run.done ?? 0) + (run.rejected ?? 0) + (run.failed ?? 0) + (run.skipped ?? 0);
     const refused = (run.entries ?? []).filter((row) => row.status === 'rejected').slice(0, 5);
     const reasonKeys: Record<string, string> = {
-        forbidden: 'bulkReasonForbidden', not_found: 'bulkReasonNotFound', blocked: 'bulkReasonBlocked',
-        stopped: 'bulkReasonStopped', failed: 'bulkReasonFailed', cancelled: 'bulkReasonCancelled',
-        refused: 'bulkReasonRefused', already_deleted: 'bulkReasonAlreadyDeleted',
+        forbidden: 'bulkReasonForbidden',
+        not_found: 'bulkReasonNotFound',
+        blocked: 'bulkReasonBlocked',
+        stopped: 'bulkReasonStopped',
+        failed: 'bulkReasonFailed',
+        cancelled: 'bulkReasonCancelled',
+        refused: 'bulkReasonRefused',
+        already_deleted: 'bulkReasonAlreadyDeleted',
     };
     return (
         <div className={`rounded-xl border p-3 ${neutral}`}>
             <div aria-live="polite" aria-atomic="true">
-                <p className="font-semibold">{t(active ? 'asaka.assistant.background' : run.status === 'done' ? 'asaka.assistant.done' : run.status === 'cancelled' ? 'asaka.assistant.cancelled' : 'asaka.assistant.failed')}</p>
+                <p className="font-semibold">
+                    {t(
+                        active
+                            ? 'asaka.assistant.background'
+                            : run.status === 'done'
+                              ? 'asaka.assistant.done'
+                              : run.status === 'cancelled'
+                                ? 'asaka.assistant.cancelled'
+                                : 'asaka.assistant.failed',
+                    )}
+                </p>
                 <p>{run.action_label ?? display.action_label}</p>
                 <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
                     <span>{t('bulkCountDone', { count: run.done ?? 0 })}</span>
@@ -278,19 +328,61 @@ function RunCard({ display }: { display: Display }) {
                     <span>{t('bulkCountSkipped', { count: run.skipped ?? 0 })}</span>
                 </div>
             </div>
-            <div role="progressbar" aria-label={run.action_label ?? display.action_label ?? t('asaka.assistant.background')} aria-valuemin={0} aria-valuenow={Math.min(completed, total)} aria-valuemax={total}
-                className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                <div className="h-full bg-emerald-500" style={{ width: `${total > 0 ? Math.min(100, completed / total * 100) : 0}%` }} />
+            <div
+                role="progressbar"
+                aria-label={run.action_label ?? display.action_label ?? t('asaka.assistant.background')}
+                aria-valuemin={0}
+                aria-valuenow={Math.min(completed, total)}
+                aria-valuemax={total}
+                className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
+            >
+                <div
+                    className="h-full bg-emerald-500"
+                    style={{ width: `${total > 0 ? Math.min(100, (completed / total) * 100) : 0}%` }}
+                />
             </div>
-            {!active && refused.length > 0 && <ul className="mt-2 space-y-1 text-xs">{refused.map((row, i) => (
-                <li key={i}>{valueText(row.label || row.id)}: {row.code && reasonKeys[row.code] ? t(reasonKeys[row.code]) : row.reason || t('bulkReasonRefused')}</li>
-            ))}</ul>}
-            {active && <button type="button" className={`${button} mt-2 border px-3`} disabled={stopping || stopRequested || !url} onClick={() => void stop()}>{t('asaka.assistant.stop')}</button>}
-            {stopError && <p role="status" className="mt-2 text-xs">{t('asaka.assistant.couldNotStop')}</p>}
-            {error && <div role="status" className="mt-2 text-xs">
-                {t('asaka.assistant.statusError')}
-                <button type="button" className={`${button} ms-2 border px-3`} onClick={() => {setError(false); setRetry((value) => value + 1);}}>{t('asaka.assistant.retry')}</button>
-            </div>}
+            {!active && refused.length > 0 && (
+                <ul className="mt-2 space-y-1 text-xs">
+                    {refused.map((row, i) => (
+                        <li key={i}>
+                            {valueText(row.label || row.id)}:{' '}
+                            {row.code && reasonKeys[row.code]
+                                ? t(reasonKeys[row.code])
+                                : row.reason || t('bulkReasonRefused')}
+                        </li>
+                    ))}
+                </ul>
+            )}
+            {active && (
+                <button
+                    type="button"
+                    className={`${button} mt-2 border px-3`}
+                    disabled={stopping || stopRequested || !url}
+                    onClick={() => void stop()}
+                >
+                    {t('asaka.assistant.stop')}
+                </button>
+            )}
+            {stopError && (
+                <p role="status" className="mt-2 text-xs">
+                    {t('asaka.assistant.couldNotStop')}
+                </p>
+            )}
+            {error && (
+                <div role="status" className="mt-2 text-xs">
+                    {t('asaka.assistant.statusError')}
+                    <button
+                        type="button"
+                        className={`${button} ms-2 border px-3`}
+                        onClick={() => {
+                            setError(false);
+                            setRetry((value) => value + 1);
+                        }}
+                    >
+                        {t('asaka.assistant.retry')}
+                    </button>
+                </div>
+            )}
         </div>
     );
 }
@@ -312,7 +404,9 @@ function TableCard({ display, endpoint }: { display: Display; endpoint: string }
         setError(null);
         try {
             const response = await fetch(endpoint, {
-                method: 'POST', headers: asakaHeaders(), signal: abort.signal,
+                method: 'POST',
+                headers: asakaHeaders(),
+                signal: abort.signal,
                 body: JSON.stringify({ tool: d.tool, input: pageInput(d.input, page, query) }),
             });
             if (!response.ok) throw { status: response.status };
@@ -364,18 +458,42 @@ function TableCard({ display, endpoint }: { display: Display; endpoint: string }
                 </table>
             </div>
             <div className="flex flex-wrap items-center gap-2 p-3 text-xs">
-                <button type="button" className={`${button} border px-3`} disabled={loading || !(d.has_prev ?? (page > 1))} onClick={() => void load(page - 1)}>
+                <button
+                    type="button"
+                    className={`${button} border px-3`}
+                    disabled={loading || !(d.has_prev ?? page > 1)}
+                    onClick={() => void load(page - 1)}
+                >
                     {t('asaka.assistant.previous')}
                 </button>
-                <span aria-live="polite">{t('asaka.assistant.page', {page, total: d.last_page ?? 1})}</span>
-                <button type="button" className={`${button} border px-3`} disabled={loading || !(d.has_next ?? (page < (d.last_page ?? 1)))} onClick={() => void load(page + 1)}>
+                <span aria-live="polite">{t('asaka.assistant.page', { page, total: d.last_page ?? 1 })}</span>
+                <button
+                    type="button"
+                    className={`${button} border px-3`}
+                    disabled={loading || !(d.has_next ?? page < (d.last_page ?? 1))}
+                    onClick={() => void load(page + 1)}
+                >
                     {t('asaka.assistant.next')}
                 </button>
-                <form onSubmit={(e) => {e.preventDefault(); void load(1, search);}}>
-                    <input type="search" aria-label={t('asaka.assistant.search')} placeholder={t('asaka.assistant.search')} value={search} onChange={(e) => setSearch(e.target.value)} disabled={loading}
-                        className="min-h-10 w-36 rounded-lg border border-slate-200 bg-slate-50 px-3 dark:border-slate-700 dark:bg-slate-950" />
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        void load(1, search);
+                    }}
+                >
+                    <input
+                        type="search"
+                        aria-label={t('asaka.assistant.search')}
+                        placeholder={t('asaka.assistant.search')}
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        disabled={loading}
+                        className="min-h-10 w-36 rounded-lg border border-slate-200 bg-slate-50 px-3 dark:border-slate-700 dark:bg-slate-950"
+                    />
                 </form>
-                {error !== null && <p role="status">{t(error === 429 ? 'asaka.assistant.slowDown' : 'asaka.assistant.error')}</p>}
+                {error !== null && (
+                    <p role="status">{t(error === 429 ? 'asaka.assistant.slowDown' : 'asaka.assistant.error')}</p>
+                )}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 p-3 text-xs">
                 <span>
@@ -395,7 +513,15 @@ function TableCard({ display, endpoint }: { display: Display; endpoint: string }
     );
 }
 
-function WidgetCard({ display, endpoint, onChange }: { display: Display; endpoint: string; onChange: (display: Display) => void }) {
+function WidgetCard({
+    display,
+    endpoint,
+    onChange,
+}: {
+    display: Display;
+    endpoint: string;
+    onChange: (display: Display) => void;
+}) {
     const { t, tLabel } = useI18n();
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<number | null>(null);
@@ -410,18 +536,26 @@ function WidgetCard({ display, endpoint, onChange }: { display: Display; endpoin
         const abort = new AbortController();
         controller.current = abort;
         const values = { ...display.values };
-        if (name !== undefined) { if (value === undefined) delete values[name]; else values[name] = value; }
+        if (name !== undefined) {
+            if (value === undefined) delete values[name];
+            else values[name] = value;
+        }
         setLoading(true);
         setError(null);
         try {
             const response = await fetch(endpoint, {
-                method: 'POST', headers: asakaHeaders(), signal: abort.signal,
+                method: 'POST',
+                headers: asakaHeaders(),
+                signal: abort.signal,
                 body: JSON.stringify({ tool: display.tool, input: values }),
             });
             if (!response.ok) throw { status: response.status };
             const data = await response.json();
             if (!validWidgetDisplay(data.display)) throw new Error('Invalid widget');
-            if (!abort.signal.aborted) { onChange(data.display); setUpdated(true); }
+            if (!abort.signal.aborted) {
+                onChange(data.display);
+                setUpdated(true);
+            }
         } catch (error) {
             if (!abort.signal.aborted) {
                 const status = (error as Failure)?.status ?? 0;
@@ -433,32 +567,75 @@ function WidgetCard({ display, endpoint, onChange }: { display: Display; endpoin
             abort.abort();
         }
     };
-    return <div aria-busy={loading} className={`min-w-0 overflow-hidden rounded-xl border p-3 ${neutral}`}>
-        <div className="mb-3 flex flex-wrap gap-3">
-            {(display.filters ?? []).map(filter => <label key={filter.name} className="flex flex-col gap-1 text-xs">
-                {tLabel(filter.label)}
-                <select value={display.values?.[filter.name] === undefined ? '' : `value:${display.values[filter.name]}`} disabled={loading} onChange={e => void load(filter.name, e.target.value === '' ? undefined : e.target.value.slice(6))} className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 dark:border-slate-700 dark:bg-slate-950">
-                    <option value="">{t('asaka.assistant.defaultFilter')}</option>
-                    {(filter.options ?? []).map(option => <option key={option.value} value={`value:${option.value}`}>{tLabel(option.label)}</option>)}
-                </select>
-            </label>)}
+    return (
+        <div aria-busy={loading} className={`min-w-0 overflow-hidden rounded-xl border p-3 ${neutral}`}>
+            <div className="mb-3 flex flex-wrap gap-3">
+                {(display.filters ?? []).map((filter) => (
+                    <label key={filter.name} className="flex flex-col gap-1 text-xs">
+                        {tLabel(filter.label)}
+                        <select
+                            value={
+                                display.values?.[filter.name] === undefined
+                                    ? ''
+                                    : `value:${display.values[filter.name]}`
+                            }
+                            disabled={loading}
+                            onChange={(e) =>
+                                void load(filter.name, e.target.value === '' ? undefined : e.target.value.slice(6))
+                            }
+                            className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 dark:border-slate-700 dark:bg-slate-950"
+                        >
+                            <option value="">{t('asaka.assistant.defaultFilter')}</option>
+                            {(filter.options ?? []).map((option) => (
+                                <option key={option.value} value={`value:${option.value}`}>
+                                    {tLabel(option.label)}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                ))}
+            </div>
+            {display.widget && <WidgetRenderer widgets={[{ ...display.widget, column_span: 2 }]} />}
+            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{t('asaka.assistant.liveData')}</p>
+            <p role="status" aria-live="polite" className="text-xs">
+                {t(
+                    loading
+                        ? 'asaka.assistant.running'
+                        : display.unavailable
+                          ? 'asaka.assistant.noLongerAvailable'
+                          : error !== null
+                            ? error === 429
+                                ? 'asaka.assistant.slowDown'
+                                : 'asaka.assistant.error'
+                            : updated
+                              ? 'asaka.assistant.updated'
+                              : 'asaka.assistant.liveData',
+                )}
+            </p>
         </div>
-        {display.widget && <WidgetRenderer widgets={[{ ...display.widget, column_span: 2 }]} />}
-        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{t('asaka.assistant.liveData')}</p>
-        <p role="status" aria-live="polite" className="text-xs">{t(loading ? 'asaka.assistant.running' : display.unavailable ? 'asaka.assistant.noLongerAvailable' : error !== null ? (error === 429 ? 'asaka.assistant.slowDown' : 'asaka.assistant.error') : updated ? 'asaka.assistant.updated' : 'asaka.assistant.liveData')}</p>
-    </div>;
+    );
 }
 
 function GeneratedChartCard({ display }: { display: Display }) {
     const { t } = useI18n();
     const noteID = useId();
-    return <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3 dark:border-amber-800 dark:bg-amber-950/20">
-        {display.title && <p className="font-semibold">{display.title}</p>}
-        <div role="region" aria-label={display.title ?? t('asaka.assistant.generatedChart')} aria-describedby={noteID}>
-            {display.chart && <ChartView chart={display.chart} chartType={display.chart_type} title={display.title} />}
+    return (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3 dark:border-amber-800 dark:bg-amber-950/20">
+            {display.title && <p className="font-semibold">{display.title}</p>}
+            <div
+                role="region"
+                aria-label={display.title ?? t('asaka.assistant.generatedChart')}
+                aria-describedby={noteID}
+            >
+                {display.chart && (
+                    <ChartView chart={display.chart} chartType={display.chart_type} title={display.title} />
+                )}
+            </div>
+            <p id={noteID} className="mt-2 text-xs text-amber-800 dark:text-amber-200">
+                {t('asaka.assistant.generatedChart')}
+            </p>
         </div>
-        <p id={noteID} className="mt-2 text-xs text-amber-800 dark:text-amber-200">{t('asaka.assistant.generatedChart')}</p>
-    </div>;
+    );
 }
 
 function Chat({
@@ -572,10 +749,10 @@ function Chat({
                         tokens.current.set(`${base + i}:${j}`, result.display.confirmation);
                 }),
             );
-            setItems(current => mergeTurn(current, transcript.length, data.items as Item[]));
+            setItems((current) => mergeTurn(current, transcript.length, data.items as Item[]));
         } catch (error) {
             if (alive.current) {
-                setItems(current => mergeTurn(current, transcript.length));
+                setItems((current) => mergeTurn(current, transcript.length));
                 setMessage(text);
                 failed(error);
             }
@@ -625,7 +802,8 @@ function Chat({
         try {
             // Keep numeric IDs out of a JS parse/stringify round trip.
             const body = JSON.stringify({ tool: display.tool, confirmation: token });
-            const data = await request(config.confirm_endpoint,
+            const data = await request(
+                config.confirm_endpoint,
                 `${body.slice(0, -1)},"input":${display.input_json ?? JSON.stringify(display.input ?? {})}}`,
             );
             tokens.current.delete(key);
@@ -661,7 +839,11 @@ function Chat({
                 {item.ok ? (
                     <Check className="mb-1 h-4 w-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
                 ) : (
-                    !cancelled && <p className="font-semibold">{t(stale ? 'asaka.assistant.stale' : 'asaka.assistant.couldNotRun')}</p>
+                    !cancelled && (
+                        <p className="font-semibold">
+                            {t(stale ? 'asaka.assistant.stale' : 'asaka.assistant.couldNotRun')}
+                        </p>
+                    )
                 )}
                 <p className="whitespace-pre-wrap">{item.text}</p>
                 {stale && (
@@ -691,15 +873,31 @@ function Chat({
         if (d.kind === 'result')
             return (
                 <div key={key} className={`flex gap-2 rounded-xl border p-3 ${d.ok ? neutral : danger}`}>
-                    {d.ok && <Check className="h-5 w-5 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />}
+                    {d.ok && (
+                        <Check className="h-5 w-5 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                    )}
                     <p className="whitespace-pre-wrap">{d.message}</p>
                 </div>
             );
-        if (d.kind === 'widget') return <WidgetCard key={key} display={d} endpoint={config.widget_endpoint ?? `${config.endpoint}/widget`} onChange={display => setItems(current => current.map((item, i) => ({
-            ...item,
-            ...(key === `event-display:${i}` ? { display } : {}),
-            results: item.results?.map((result, j) => `${i}:${j}` === key ? { ...result, display } : result),
-        })))} />;
+        if (d.kind === 'widget')
+            return (
+                <WidgetCard
+                    key={key}
+                    display={d}
+                    endpoint={config.widget_endpoint ?? `${config.endpoint}/widget`}
+                    onChange={(display) =>
+                        setItems((current) =>
+                            current.map((item, i) => ({
+                                ...item,
+                                ...(key === `event-display:${i}` ? { display } : {}),
+                                results: item.results?.map((result, j) =>
+                                    `${i}:${j}` === key ? { ...result, display } : result,
+                                ),
+                            })),
+                        )
+                    }
+                />
+            );
         if (d.kind === 'chart' && d.generated && d.chart) return <GeneratedChartCard key={key} display={d} />;
         if (d.kind === 'run') return <RunCard key={key} display={d} />;
         if (d.kind === 'table') return <TableCard key={key} display={d} endpoint={config.page_endpoint} />;
@@ -707,7 +905,10 @@ function Chat({
         const available = tokens.current.has(key) && !d.state;
         const data = d.input?.data;
         return (
-            <div key={key} className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-800 dark:bg-emerald-950">
+            <div
+                key={key}
+                className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-800 dark:bg-emerald-950"
+            >
                 <p className="mb-2 font-semibold">{t('asaka.assistant.check')}</p>
                 <dl className="space-y-1 break-words">
                     <div>
@@ -716,7 +917,11 @@ function Chat({
                     </div>
                     <div>
                         <dt className="inline font-medium">{t('asaka.assistant.target')}: </dt>
-                        <dd className="inline">{(d.rows ?? []).map((row) => `${valueText(row.label ?? row.id)} #${valueText(row.id)}`).join(', ')}</dd>
+                        <dd className="inline">
+                            {(d.rows ?? [])
+                                .map((row) => `${valueText(row.label ?? row.id)} #${valueText(row.id)}`)
+                                .join(', ')}
+                        </dd>
                     </div>
                     {data && typeof data === 'object'
                         ? Object.entries(data).map(([name, value]) => (
@@ -730,7 +935,9 @@ function Chat({
                 {cardFailures[key] && (
                     <p role="alert" className="mt-2 text-rose-700 dark:text-rose-300">
                         {t(cardFailures[key].status === 429 ? 'asaka.assistant.limit' : 'asaka.assistant.error')}
-                        {cardFailures[key].message && <span className="block whitespace-pre-wrap">{cardFailures[key].message}</span>}
+                        {cardFailures[key].message && (
+                            <span className="block whitespace-pre-wrap">{cardFailures[key].message}</span>
+                        )}
                     </p>
                 )}
                 {d.confirm_text && <p className="mt-2 whitespace-pre-wrap">{d.confirm_text}</p>}
@@ -742,7 +949,9 @@ function Chat({
                             onClick={() => void confirm(key, d)}
                             className={`${button} rounded-lg bg-emerald-700 px-4 text-white hover:bg-emerald-800`}
                         >
-                            {t(d.state === 'running' ? 'asaka.assistant.running' : 'asaka.assistant.run', { action: d.action_label ?? '' })}
+                            {t(d.state === 'running' ? 'asaka.assistant.running' : 'asaka.assistant.run', {
+                                action: d.action_label ?? '',
+                            })}
                         </button>
                         <button
                             type="button"
@@ -755,7 +964,9 @@ function Chat({
                     </div>
                 ) : (
                     <p className="mt-3 font-medium">
-                        {t(`asaka.assistant.${d.state === 'running' || d.state === 'already_used' ? 'unavailable' : (d.state ?? 'unavailable')}`)}
+                        {t(
+                            `asaka.assistant.${d.state === 'running' || d.state === 'already_used' ? 'unavailable' : (d.state ?? 'unavailable')}`,
+                        )}
                     </p>
                 )}
             </div>
@@ -774,7 +985,12 @@ function Chat({
                 <Plus size={20} aria-hidden="true" />
             </button>
             {launcher && (
-                <button type="button" aria-label={t('asaka.assistant.close')} onClick={() => setOpen(false)} className={button}>
+                <button
+                    type="button"
+                    aria-label={t('asaka.assistant.close')}
+                    onClick={() => setOpen(false)}
+                    className={button}
+                >
                     <X size={20} aria-hidden="true" />
                 </button>
             )}
@@ -854,7 +1070,10 @@ function Chat({
                     </div>
                 )}
                 {failure && (
-                    <div role="alert" className={`rounded-xl border p-3 ${[429, 413].includes(failure.status) ? neutral : danger}`}>
+                    <div
+                        role="alert"
+                        className={`rounded-xl border p-3 ${[429, 413].includes(failure.status) ? neutral : danger}`}
+                    >
                         <p className="font-semibold">
                             {t(
                                 failure.status === 429
@@ -895,7 +1114,12 @@ function Chat({
                     onChange={(e) => setMessage(e.target.value)}
                     placeholder={t('asaka.assistant.placeholder')}
                     onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+                        if (
+                            e.key === 'Enter' &&
+                            !e.shiftKey &&
+                            !e.nativeEvent.isComposing &&
+                            e.nativeEvent.keyCode !== 229
+                        ) {
                             e.preventDefault();
                             void send();
                         }
@@ -915,7 +1139,9 @@ function Chat({
     );
     if (!launcher)
         return (
-            <section className={`col-span-full flex h-[560px] min-w-0 flex-col overflow-hidden bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100 ${embedded ? '' : 'rounded-xl border border-slate-200 dark:border-slate-800'}`}>
+            <section
+                className={`col-span-full flex h-[560px] min-w-0 flex-col overflow-hidden bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100 ${embedded ? '' : 'rounded-xl border border-slate-200 dark:border-slate-800'}`}
+            >
                 {chat}
             </section>
         );
@@ -966,7 +1192,9 @@ export default function AssistantChat({ label, launcher = false }: { label?: str
             ? { resource: props.resource.slug, id }
             : undefined;
     const prefix = props.panel?.prefix ?? config.endpoint.replace(/\/assistant$/, '');
-    const title = label ? tLabel(label) : (launcher && config.title && tLabel(config.title)) || t('asaka.assistant.title');
+    const title = label
+        ? tLabel(label)
+        : (launcher && config.title && tLabel(config.title)) || t('asaka.assistant.title');
     return (
         <Chat
             key={`${launcher ? prefix : page.url}:${props.panel?.tenancy?.current_id ?? ''}`}

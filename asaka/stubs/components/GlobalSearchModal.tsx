@@ -125,7 +125,8 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
     const listboxShown = query.trim() !== '' && groups.length > 0;
 
     useEffect(() => {
-        if (open && keyboardMove.current) document.getElementById(`${resultsId}-${activeIdx}`)?.scrollIntoView({ block: 'nearest' });
+        if (open && keyboardMove.current)
+            document.getElementById(`${resultsId}-${activeIdx}`)?.scrollIntoView({ block: 'nearest' });
         keyboardMove.current = false;
     }, [open, activeIdx, groups, resultsId]);
 
@@ -146,7 +147,9 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
             e.preventDefault();
             keyboardMove.current = true;
             if (flatItems.length > 0) {
-                setActiveIdx((prev) => (prev < 0 ? flatItems.length - 1 : (prev - 1 + flatItems.length) % flatItems.length));
+                setActiveIdx((prev) =>
+                    prev < 0 ? flatItems.length - 1 : (prev - 1 + flatItems.length) % flatItems.length,
+                );
             }
         } else if (e.key === 'Enter') {
             e.preventDefault();
@@ -167,19 +170,28 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
             className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/55 px-4 pt-[12vh] backdrop-blur-xs"
         >
             <div
-                ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
+                ref={dialogRef}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={titleId}
+                tabIndex={-1}
                 onClick={(e) => e.stopPropagation()}
                 className="flex max-h-[72vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
             >
-                <h2 id={titleId} className="sr-only">{t('globalSearch')}</h2>
+                <h2 id={titleId} className="sr-only">
+                    {t('globalSearch')}
+                </h2>
                 {/* Search Input Row */}
                 <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-3.5 dark:border-slate-800">
                     <Search className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" />
                     <input
                         ref={inputRef}
-                        role="combobox" aria-expanded={listboxShown} aria-autocomplete="list"
+                        role="combobox"
+                        aria-expanded={listboxShown}
+                        aria-autocomplete="list"
                         aria-activedescendant={flatItems[activeIdx] ? `${resultsId}-${activeIdx}` : undefined}
-                        aria-controls={listboxShown ? resultsId : undefined} aria-label={t('globalSearch')}
+                        aria-controls={listboxShown ? resultsId : undefined}
+                        aria-label={t('globalSearch')}
                         type="text"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
@@ -215,16 +227,25 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                 {/* Results Body */}
                 <div className="flex-1 overflow-y-auto p-2">
                     {query.trim() === '' ? (
-                        <div className="px-4 py-10 text-center text-xs text-slate-500 dark:text-slate-400">{t('searchHint')}</div>
+                        <div className="px-4 py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+                            {t('searchHint')}
+                        </div>
                     ) : loading && groups.length === 0 ? (
-                        <div className="px-4 py-10 text-center text-xs text-slate-500 dark:text-slate-400">{t('searchSearching')}</div>
+                        <div className="px-4 py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+                            {t('searchSearching')}
+                        </div>
                     ) : groups.length === 0 ? (
-                        <div className="px-4 py-10 text-center text-xs text-slate-500 dark:text-slate-400">{t('searchEmpty')}</div>
+                        <div className="px-4 py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+                            {t('searchEmpty')}
+                        </div>
                     ) : (
                         <div id={resultsId} role="listbox" aria-label={t('globalSearch')} className="space-y-3 p-1">
                             {groups.map((group) => (
                                 <div key={group.slug} role="group" aria-labelledby={`${resultsId}-${group.slug}-label`}>
-                                    <div id={`${resultsId}-${group.slug}-label`} className="mb-1 flex items-center justify-between px-2.5 py-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+                                    <div
+                                        id={`${resultsId}-${group.slug}-label`}
+                                        className="mb-1 flex items-center justify-between px-2.5 py-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400"
+                                    >
                                         <span className="inline-flex items-center gap-1.5">
                                             <GroupIcon name={group.icon} />
                                             {tLabel(group.label)}
@@ -238,9 +259,15 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                                             return (
                                                 <button
                                                     key={`${group.slug}-${item.id}`}
-                                                    id={`${resultsId}-${idx}`} role="option" aria-selected={isSelected} tabIndex={-1}
+                                                    id={`${resultsId}-${idx}`}
+                                                    role="option"
+                                                    aria-selected={isSelected}
+                                                    tabIndex={-1}
                                                     type="button"
-                                                    onMouseEnter={() => { keyboardMove.current = false; setActiveIdx(idx); }}
+                                                    onMouseEnter={() => {
+                                                        keyboardMove.current = false;
+                                                        setActiveIdx(idx);
+                                                    }}
                                                     onClick={() => navigateTo(item)}
                                                     className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-start transition ${
                                                         isSelected
@@ -260,7 +287,9 @@ export default function GlobalSearchModal({ open, onOpen, onClose, prefix, t, tL
                                                     </div>
                                                     <CornerDownLeft
                                                         className={`h-3.5 w-3.5 shrink-0 ${
-                                                            isSelected ? 'text-cyan-700 dark:text-cyan-300' : 'opacity-25'
+                                                            isSelected
+                                                                ? 'text-cyan-700 dark:text-cyan-300'
+                                                                : 'opacity-25'
                                                         }`}
                                                     />
                                                 </button>

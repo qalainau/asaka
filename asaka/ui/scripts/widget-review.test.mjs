@@ -25,8 +25,8 @@ test('turn success and failure preserve refreshes made during the request', () =
     assert.equal(result[0].results[0].display.widget.data, 99);
     assert.equal(result.length, 3);
     assert.deepEqual(api.mergeTurn(refreshed, 1), refreshed.slice(0,1));
-    assert.match(source, /setItems\(current => mergeTurn\(current, transcript.length, data.items as Item\[\]\)\)/);
-    assert.match(source, /setItems\(current => mergeTurn\(current, transcript.length\)\)/);
+    assert.match(source, /setItems\(\(?current\)? => mergeTurn\(current, transcript\.length, data\.items as Item\[\]\)\)/);
+    assert.match(source, /setItems\(\(?current\)? => mergeTurn\(current, transcript\.length\)\)/);
 });
 
 test('model transcript preserves opaque display keys in provider data and tool inputs', () => {

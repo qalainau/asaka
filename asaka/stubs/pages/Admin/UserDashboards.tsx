@@ -60,7 +60,15 @@ type Props = {
     catalog?: CatalogResource[];
 };
 
-export default function UserDashboards({ panel, nav, flash, dashboards = [], active = null, results = [], catalog = [] }: Props) {
+export default function UserDashboards({
+    panel,
+    nav,
+    flash,
+    dashboards = [],
+    active = null,
+    results = [],
+    catalog = [],
+}: Props) {
     const [creating, setCreating] = useState(false);
     const [newName, setNewName] = useState('');
     const [newShared, setNewShared] = useState(false);
@@ -198,7 +206,8 @@ export default function UserDashboards({ panel, nav, flash, dashboards = [], act
                     <div>
                         <h1 className="text-xl font-semibold text-slate-900 dark:text-white">Custom Dashboards</h1>
                         <p className="text-xs text-slate-500 dark:text-slate-400">
-                            Build personal or tenant-shared dashboards. Every widget respects the viewer&apos;s own permissions.
+                            Build personal or tenant-shared dashboards. Every widget respects the viewer&apos;s own
+                            permissions.
                         </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -229,7 +238,11 @@ export default function UserDashboards({ panel, nav, flash, dashboards = [], act
                                 className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                             />
                             <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
-                                <input type="checkbox" checked={newShared} onChange={(e) => setNewShared(e.target.checked)} />
+                                <input
+                                    type="checkbox"
+                                    checked={newShared}
+                                    onChange={(e) => setNewShared(e.target.checked)}
+                                />
                                 Share with workspace
                             </label>
                             <button
@@ -321,7 +334,9 @@ export default function UserDashboards({ panel, nav, flash, dashboards = [], act
                                     className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                                 >
                                     {catalog.map((c) => (
-                                        <option key={c.slug} value={c.slug}>{c.label}</option>
+                                        <option key={c.slug} value={c.slug}>
+                                            {c.label}
+                                        </option>
                                     ))}
                                 </select>
                                 <select
@@ -343,7 +358,9 @@ export default function UserDashboards({ panel, nav, flash, dashboards = [], act
                                     >
                                         <option value="">Pick numeric column…</option>
                                         {(selectedCatalog?.numeric_cols ?? []).map((c) => (
-                                            <option key={c.name} value={c.name}>{c.label}</option>
+                                            <option key={c.name} value={c.name}>
+                                                {c.label}
+                                            </option>
                                         ))}
                                     </select>
                                 )}
@@ -355,7 +372,9 @@ export default function UserDashboards({ panel, nav, flash, dashboards = [], act
                                     >
                                         <option value="">Group by column…</option>
                                         {(selectedCatalog?.group_cols ?? []).map((c) => (
-                                            <option key={c.name} value={c.name}>{c.label}</option>
+                                            <option key={c.name} value={c.name}>
+                                                {c.label}
+                                            </option>
                                         ))}
                                     </select>
                                 )}
@@ -367,7 +386,9 @@ export default function UserDashboards({ panel, nav, flash, dashboards = [], act
                                     >
                                         <option value="">Date column…</option>
                                         {(selectedCatalog?.date_cols ?? []).map((c) => (
-                                            <option key={c.name} value={c.name}>{c.label}</option>
+                                            <option key={c.name} value={c.name}>
+                                                {c.label}
+                                            </option>
                                         ))}
                                     </select>
                                 )}
@@ -401,7 +422,9 @@ export default function UserDashboards({ panel, nav, flash, dashboards = [], act
                                     }`}
                                 >
                                     <div className="mb-2 flex items-center justify-between">
-                                        <h3 className="text-sm font-medium text-slate-700 dark:text-slate-200">{r.label}</h3>
+                                        <h3 className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                                            {r.label}
+                                        </h3>
                                         {active.mine && (
                                             <button
                                                 type="button"
@@ -426,7 +449,9 @@ export default function UserDashboards({ panel, nav, flash, dashboards = [], act
                                                 {(r.value ?? 0).toLocaleString()}
                                             </span>
                                             {r.previous !== undefined && (
-                                                <span className="text-xs text-slate-500">prev: {r.previous.toLocaleString()}</span>
+                                                <span className="text-xs text-slate-500">
+                                                    prev: {r.previous.toLocaleString()}
+                                                </span>
                                             )}
                                         </div>
                                     ) : (
@@ -435,8 +460,13 @@ export default function UserDashboards({ panel, nav, flash, dashboards = [], act
                                                 <p className="text-xs text-slate-400">No data</p>
                                             ) : (
                                                 (r.series ?? []).map((pt) => (
-                                                    <div key={pt.label} className="flex items-center justify-between text-xs">
-                                                        <span className="truncate text-slate-600 dark:text-slate-300">{pt.label}</span>
+                                                    <div
+                                                        key={pt.label}
+                                                        className="flex items-center justify-between text-xs"
+                                                    >
+                                                        <span className="truncate text-slate-600 dark:text-slate-300">
+                                                            {pt.label}
+                                                        </span>
                                                         <span className="font-mono font-medium text-slate-900 dark:text-white">
                                                             {pt.value.toLocaleString()}
                                                         </span>

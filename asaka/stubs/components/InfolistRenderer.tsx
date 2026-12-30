@@ -132,7 +132,10 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
         const hex = String(raw);
         return (
             <span className="inline-flex items-center gap-2 text-sm font-mono text-slate-800 dark:text-slate-200">
-                <span className="h-5 w-5 rounded-md border border-slate-300 shadow-xs" style={{ backgroundColor: hex }} />
+                <span
+                    className="h-5 w-5 rounded-md border border-slate-300 shadow-xs"
+                    style={{ backgroundColor: hex }}
+                />
                 {hex}
                 {entry.copyable && <CopyButton value={hex} />}
             </span>
@@ -160,7 +163,9 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
         const color = entry.colors?.[key] || entry.color || 'default';
         const label = tLabel(entry.labels?.[key] || key);
         return (
-            <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${BADGE_MAP[color] ?? BADGE_MAP.default}`}>
+            <span
+                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${BADGE_MAP[color] ?? BADGE_MAP.default}`}
+            >
                 {label}
             </span>
         );
@@ -260,7 +265,9 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
             {entry.open_in_new_tab && <ExternalLink className="h-3.5 w-3.5" />}
         </a>
     ) : (
-        <span className="whitespace-pre-wrap text-sm text-slate-900 dark:text-slate-100"><bdi>{text}</bdi></span>
+        <span className="whitespace-pre-wrap text-sm text-slate-900 dark:text-slate-100">
+            <bdi>{text}</bdi>
+        </span>
     );
 
     return (
@@ -316,7 +323,8 @@ function SectionNode({ node, record }: { node: InfolistNode; record: Record<stri
         );
     }
     const cols = node.columns || 2;
-    const gridCls = cols === 1 ? 'grid-cols-1' : cols === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2';
+    const gridCls =
+        cols === 1 ? 'grid-cols-1' : cols === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2';
 
     return (
         <div className="rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
@@ -331,12 +339,20 @@ function SectionNode({ node, record }: { node: InfolistNode; record: Record<stri
                         {(node.label || node.collapsible) && (
                             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                                 {node.collapsible ? (
-                                    <button type="button" aria-expanded={!collapsed}
-                                        onClick={(e) => { e.stopPropagation(); setCollapsed((c) => !c); }}
-                                        className="text-start focus-visible:ring-2 focus-visible:ring-cyan-500">
+                                    <button
+                                        type="button"
+                                        aria-expanded={!collapsed}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            setCollapsed((c) => !c);
+                                        }}
+                                        className="text-start focus-visible:ring-2 focus-visible:ring-cyan-500"
+                                    >
                                         <bdi>{tLabel(node.label || node.description || '')}</bdi>
                                     </button>
-                                ) : <bdi>{tLabel(node.label || '')}</bdi>}
+                                ) : (
+                                    <bdi>{tLabel(node.label || '')}</bdi>
+                                )}
                             </h3>
                         )}
                         {node.description && (!node.collapsible || node.label) && (
@@ -347,14 +363,20 @@ function SectionNode({ node, record }: { node: InfolistNode; record: Record<stri
                     </div>
                     {node.collapsible && (
                         <span className="text-slate-500 dark:text-slate-400">
-                            {collapsed ? <ChevronRight className="h-4 w-4 rtl:rotate-180" /> : <ChevronDown className="h-4 w-4" />}
+                            {collapsed ? (
+                                <ChevronRight className="h-4 w-4 rtl:rotate-180" />
+                            ) : (
+                                <ChevronDown className="h-4 w-4" />
+                            )}
                         </span>
                     )}
                 </div>
             )}
             {!collapsed && (
                 <AssistantSectionContext.Provider value={{ label: node.label }}>
-                    <div className={`grid gap-x-[var(--asaka-grid-gap-x,16px)] gap-y-[var(--asaka-grid-gap-y,16px)] p-5 ${gridCls}`}>
+                    <div
+                        className={`grid gap-x-[var(--asaka-grid-gap-x,16px)] gap-y-[var(--asaka-grid-gap-y,16px)] p-5 ${gridCls}`}
+                    >
                         {children.map((child, idx) => (
                             <NodeSwitch key={idx} node={child} record={record} />
                         ))}
@@ -400,9 +422,12 @@ function NodeSwitch({ node, record }: { node: InfolistNode; record: Record<strin
     }
     if (node.kind === 'grid') {
         const cols = node.columns || 2;
-        const gridCls = cols === 1 ? 'grid-cols-1' : cols === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2';
+        const gridCls =
+            cols === 1 ? 'grid-cols-1' : cols === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2';
         return (
-            <div className={`col-span-full grid gap-x-[var(--asaka-grid-gap-x,16px)] gap-y-[var(--asaka-grid-gap-y,16px)] ${gridCls}`}>
+            <div
+                className={`col-span-full grid gap-x-[var(--asaka-grid-gap-x,16px)] gap-y-[var(--asaka-grid-gap-y,16px)] ${gridCls}`}
+            >
                 {(node.children ?? []).map((c, i) => (
                     <NodeSwitch key={i} node={c} record={record} />
                 ))}

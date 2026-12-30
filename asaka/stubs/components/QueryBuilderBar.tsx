@@ -93,10 +93,7 @@ export function parseQueryBuilderValue(raw?: string): QueryBuilderValue {
         const combinator: 'and' | 'or' = parsed.combinator === 'or' ? 'or' : 'and';
         const rules: QueryRule[] = Array.isArray(parsed.rules)
             ? parsed.rules
-                  .filter(
-                      (r): r is QueryRule =>
-                          Boolean(r) && typeof r.field === 'string' && typeof r.op === 'string',
-                  )
+                  .filter((r): r is QueryRule => Boolean(r) && typeof r.field === 'string' && typeof r.op === 'string')
                   .map((r) => ({
                       field: r.field,
                       op: r.op,
@@ -151,13 +148,7 @@ export type QueryBuilderBarProps = {
     onClose?: () => void;
 };
 
-export default function QueryBuilderBar({
-    constraints,
-    value,
-    open,
-    onApply,
-    onClose,
-}: QueryBuilderBarProps) {
+export default function QueryBuilderBar({ constraints, value, open, onApply, onClose }: QueryBuilderBarProps) {
     const { t, tLabel } = useI18n();
     const [combinator, setCombinator] = useState<'and' | 'or'>(() => parseQueryBuilderValue(value).combinator);
     const [rules, setRules] = useState<QueryRule[]>(() => parseQueryBuilderValue(value).rules);
@@ -302,7 +293,8 @@ export default function QueryBuilderBar({
                 {/* Rule rows */}
                 {rules.length === 0 ? (
                     <div className="rounded-lg border border-dashed border-slate-300 bg-white/60 px-3 py-3 text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-400">
-                        {t('qbEmptyBefore')} <span className="font-semibold">+ {t('qbAddRule')}</span> {t('qbEmptyAfter')}
+                        {t('qbEmptyBefore')} <span className="font-semibold">+ {t('qbAddRule')}</span>{' '}
+                        {t('qbEmptyAfter')}
                     </div>
                 ) : (
                     <div className="space-y-2">

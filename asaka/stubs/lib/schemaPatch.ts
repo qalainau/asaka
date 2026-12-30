@@ -39,10 +39,9 @@ export function resolveSchemaNodeKey(
  * to a schema tree, preserving reference equality for every untouched node so React
  * only re-renders the patched subtrees.
  */
-export function applyNodePatches<T extends { kind?: string; type?: string; key?: string; label?: string; field?: { name?: string }; children?: T[] }>(
-    nodes: T[],
-    patches: Record<string, unknown> | undefined | null,
-): T[] {
+export function applyNodePatches<
+    T extends { kind?: string; type?: string; key?: string; label?: string; field?: { name?: string }; children?: T[] },
+>(nodes: T[], patches: Record<string, unknown> | undefined | null): T[] {
     if (!patches || Object.keys(patches).length === 0) return nodes;
 
     const walk = (list: T[], prefix: string): T[] => {

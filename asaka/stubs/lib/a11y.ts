@@ -28,11 +28,7 @@ export function formatPluralMessage(
 /**
  * Formats an aria-label template using `:label` / `{label}` and optional extra placeholders.
  */
-export function formatAriaLabel(
-    template: string,
-    label: string,
-    extra: Record<string, string | number> = {},
-): string {
+export function formatAriaLabel(template: string, label: string, extra: Record<string, string | number> = {}): string {
     const merged: Record<string, string | number> = { ...extra, label: label.trim() };
     return template
         .replace(/:([a-zA-Z0-9_]+)/g, (m, key: string) => (key in merged ? String(merged[key]) : m))

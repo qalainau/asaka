@@ -169,8 +169,7 @@ export default function ProductTour({ panelKey, panelTitle, tour, replaySignal, 
 
     const findReachableIndex = useCallback(
         (startIdx: number, direction: 1 | -1): number => {
-            const currentPath =
-                typeof window !== 'undefined' ? normalizePath(window.location.pathname) : '';
+            const currentPath = typeof window !== 'undefined' ? normalizePath(window.location.pathname) : '';
             for (let i = startIdx; i >= 0 && i < steps.length; i += direction) {
                 const s = steps[i];
                 if (!s.target || !s.optional) {
@@ -216,8 +215,7 @@ export default function ProductTour({ panelKey, panelTitle, tour, replaySignal, 
         }
 
         const forceTour =
-            typeof window !== 'undefined' &&
-            new URLSearchParams(window.location.search).get('tour') === '1';
+            typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tour') === '1';
 
         if (!forceTour && tour.auto_start === false) return;
 
@@ -337,8 +335,7 @@ export default function ProductTour({ panelKey, panelTitle, tour, replaySignal, 
 
     const visibleIndices = useMemo(() => {
         if (!open) return [];
-        const currentPath =
-            typeof window !== 'undefined' ? normalizePath(window.location.pathname) : '';
+        const currentPath = typeof window !== 'undefined' ? normalizePath(window.location.pathname) : '';
         const list: number[] = [];
         for (let i = 0; i < steps.length; i++) {
             const s = steps[i];
@@ -376,11 +373,8 @@ export default function ProductTour({ panelKey, panelTitle, tour, replaySignal, 
     };
 
     const titleText =
-        currentStep.title ||
-        (currentStep.title_key ? t(currentStep.title_key, { title: panelTitle }) : '');
-    const bodyText =
-        currentStep.body ||
-        (currentStep.body_key ? t(currentStep.body_key, { title: panelTitle }) : '');
+        currentStep.title || (currentStep.title_key ? t(currentStep.title_key, { title: panelTitle }) : '');
+    const bodyText = currentStep.body || (currentStep.body_key ? t(currentStep.body_key, { title: panelTitle }) : '');
 
     const maxPopWidth =
         typeof window !== 'undefined'

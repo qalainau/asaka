@@ -148,7 +148,9 @@ export default function ActionModal({
         setSubmitting(true);
         setErrors({});
         try {
-            const payload: Record<string, unknown> = selection ? { ...selection, data: formData } : { ids, data: formData };
+            const payload: Record<string, unknown> = selection
+                ? { ...selection, data: formData }
+                : { ids, data: formData };
             // The server answers with a redirect; it is not followed, so the flash that carries the result is still there for the reload.
             const res = await fetch(endpoint, {
                 method: 'POST',
@@ -174,10 +176,14 @@ export default function ActionModal({
                 return;
             }
             if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-                const body = (await res.json().catch(() => null)) as { saved_without_reload?: boolean; message?: string } | null;
+                const body = (await res.json().catch(() => null)) as {
+                    saved_without_reload?: boolean;
+                    message?: string;
+                } | null;
                 if (body?.saved_without_reload) {
                     setSavedWithoutReload(
-                        body.message || 'Action succeeded, but reloading the latest state failed. Refresh the page before retrying.',
+                        body.message ||
+                            'Action succeeded, but reloading the latest state failed. Refresh the page before retrying.',
                     );
                     return;
                 }
@@ -197,10 +203,10 @@ export default function ActionModal({
         <form data-asaka-form={`action:${action.name}`} onSubmit={handleSubmit} className="flex h-full flex-col">
             <div className="flex items-start justify-between border-b border-slate-200 px-6 py-4 dark:border-slate-800">
                 <div>
-                    <h3 id={titleId} className="text-base font-semibold text-slate-900 dark:text-white">{heading}</h3>
-                    {description && (
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{description}</p>
-                    )}
+                    <h3 id={titleId} className="text-base font-semibold text-slate-900 dark:text-white">
+                        {heading}
+                    </h3>
+                    {description && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{description}</p>}
                 </div>
                 <button
                     type="button"
@@ -238,13 +244,17 @@ export default function ActionModal({
                     >
                         <div className="font-semibold">Dry-run Preview (rolled back, zero side effects)</div>
                         <div>
-                            Targets: {dryRunReport.target_count} · Update: {dryRunReport.will_update} · Refused: {dryRunReport.refused_count} · Errors: {dryRunReport.error_count}
+                            Targets: {dryRunReport.target_count} · Update: {dryRunReport.will_update} · Refused:{' '}
+                            {dryRunReport.refused_count} · Errors: {dryRunReport.error_count}
                         </div>
                         {dryRunReport.message && <div>{dryRunReport.message}</div>}
                         {dryRunReport.errors && dryRunReport.errors.length > 0 && (
                             <ul className="list-disc ps-4 text-rose-700 dark:text-rose-300">
                                 {dryRunReport.errors.slice(0, 5).map((e, i) => (
-                                    <li key={i}>{e.id ? `#${e.id}: ` : ''}{e.message}</li>
+                                    <li key={i}>
+                                        {e.id ? `#${e.id}: ` : ''}
+                                        {e.message}
+                                    </li>
                                 ))}
                             </ul>
                         )}
@@ -306,14 +316,32 @@ export default function ActionModal({
     if (action.slide_over) {
         return (
             <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-xs">
-                <div data-asaka-action-dialog={action.name} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className="h-full w-full max-w-xl bg-white shadow-2xl dark:bg-slate-900">{panelBody}</div>
+                <div
+                    data-asaka-action-dialog={action.name}
+                    ref={dialogRef}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby={titleId}
+                    tabIndex={-1}
+                    className="h-full w-full max-w-xl bg-white shadow-2xl dark:bg-slate-900"
+                >
+                    {panelBody}
+                </div>
             </div>
         );
     }
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
-            <div data-asaka-action-dialog={action.name} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className="max-h-[90vh] w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div
+                data-asaka-action-dialog={action.name}
+                ref={dialogRef}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={titleId}
+                tabIndex={-1}
+                className="max-h-[90vh] w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+            >
                 {panelBody}
             </div>
         </div>

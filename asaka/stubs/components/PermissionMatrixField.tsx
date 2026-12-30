@@ -14,7 +14,9 @@ const systemAbilities: Record<string, string[]> = {
     'system.security': [],
 };
 const allowed = (slug: string, ability: string) =>
-    slug === 'system.security' ? ['view', '*'].includes(ability) : abilities.includes(ability as (typeof abilities)[number]) || (systemAbilities[slug] ?? []).includes(ability);
+    slug === 'system.security'
+        ? ['view', '*'].includes(ability)
+        : abilities.includes(ability as (typeof abilities)[number]) || (systemAbilities[slug] ?? []).includes(ability);
 
 export default function PermissionMatrixField({
     id,

@@ -125,7 +125,9 @@ export default function ApprovalPanel({ endpoint }: { endpoint: string }) {
         >
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold">Approval Flow</h2>
-                <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_BADGE[state.status] ?? STATUS_BADGE.draft}`}>
+                <span
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_BADGE[state.status] ?? STATUS_BADGE.draft}`}
+                >
                     {state.status}
                 </span>
             </div>
@@ -133,7 +135,9 @@ export default function ApprovalPanel({ endpoint }: { endpoint: string }) {
             {state.steps.length > 0 && (
                 <ol className="flex flex-wrap items-center gap-2 text-xs">
                     {state.steps.map((step, idx) => {
-                        const done = state.status === 'approved' || (state.status === 'pending' && idx < state.current_step_index);
+                        const done =
+                            state.status === 'approved' ||
+                            (state.status === 'pending' && idx < state.current_step_index);
                         const active = state.status === 'pending' && idx === state.current_step_index;
                         return (
                             <li
@@ -199,7 +203,8 @@ export default function ApprovalPanel({ endpoint }: { endpoint: string }) {
                         onClick={() => void runOp('approve')}
                         className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
                     >
-                        <CheckCircle2 className="h-3.5 w-3.5" /> {state.delegated_for ? 'Approve (Delegate)' : 'Approve'}
+                        <CheckCircle2 className="h-3.5 w-3.5" />{' '}
+                        {state.delegated_for ? 'Approve (Delegate)' : 'Approve'}
                     </button>
                 )}
                 {state.can_send_back && (
@@ -237,12 +242,19 @@ export default function ApprovalPanel({ endpoint }: { endpoint: string }) {
             {state.events.length > 0 && (
                 <ul className="space-y-1.5 border-t border-slate-200 pt-3 text-xs dark:border-slate-800">
                     {state.events.map((ev) => (
-                        <li key={ev.id} className="flex flex-wrap items-center gap-2 text-slate-600 dark:text-slate-300">
+                        <li
+                            key={ev.id}
+                            className="flex flex-wrap items-center gap-2 text-slate-600 dark:text-slate-300"
+                        >
                             <time dateTime={ev.created_at} className="text-slate-400">
                                 {fmt.dateTime(ev.created_at)}
                             </time>
                             <span className="font-semibold">{ev.action}</span>
-                            {ev.step_key && <span className="rounded bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800">{ev.step_key}</span>}
+                            {ev.step_key && (
+                                <span className="rounded bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800">
+                                    {ev.step_key}
+                                </span>
+                            )}
                             <span>by {ev.actor_name}</span>
                             {ev.delegated && ev.on_behalf_of && (
                                 <span className="rounded bg-sky-100 px-1.5 py-0.5 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300">

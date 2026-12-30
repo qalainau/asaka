@@ -490,11 +490,9 @@ export default function AdminLayout({
                     fieldRadius: clampNum(parsed.fieldRadius, 0, 20, baseTokens.fieldRadius),
                 };
                 const inherited = tableFromForm(form);
-                const linked =
-                    typeof parsed.tableLinked === 'boolean' ? parsed.tableLinked : baseTokens.tableLinked;
+                const linked = typeof parsed.tableLinked === 'boolean' ? parsed.tableLinked : baseTokens.tableLinked;
                 const inheritedGrid = gridFromForm(form);
-                const gridLinked =
-                    typeof parsed.gridLinked === 'boolean' ? parsed.gridLinked : baseTokens.gridLinked;
+                const gridLinked = typeof parsed.gridLinked === 'boolean' ? parsed.gridLinked : baseTokens.gridLinked;
                 resolvedTokens = {
                     ...form,
                     tableLinked: linked,
@@ -592,9 +590,7 @@ export default function AdminLayout({
                 return;
             }
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-                const forms = Array.from(document.querySelectorAll('form')).filter(
-                    (f) => f.offsetParent !== null,
-                );
+                const forms = Array.from(document.querySelectorAll('form')).filter((f) => f.offsetParent !== null);
                 const targetForm = forms[forms.length - 1];
                 if (targetForm) {
                     e.preventDefault();
@@ -779,7 +775,8 @@ export default function AdminLayout({
             s += '.WithTheme(asaka.ThemeComfortable())';
         } else if (tableDiffers || gridDiffers || !formTokensEqual(themeTokens, DEFAULT_FORM_TOKENS)) {
             const fields: string[] = [];
-            if (themeTokens.fieldGap !== DEFAULT_FORM_TOKENS.fieldGap) fields.push(`FieldGapPx: ${themeTokens.fieldGap}`);
+            if (themeTokens.fieldGap !== DEFAULT_FORM_TOKENS.fieldGap)
+                fields.push(`FieldGapPx: ${themeTokens.fieldGap}`);
             if (themeTokens.fieldPaddingX !== DEFAULT_FORM_TOKENS.fieldPaddingX)
                 fields.push(`FieldPaddingXPx: ${themeTokens.fieldPaddingX}`);
             if (themeTokens.fieldPaddingY !== DEFAULT_FORM_TOKENS.fieldPaddingY)
@@ -855,25 +852,40 @@ export default function AdminLayout({
 
     const logout = async () => {
         if (!panel.logout_url) return;
-        if (!panel.auth_enabled) { router.post(panel.logout_url); return; }
+        if (!panel.auth_enabled) {
+            router.post(panel.logout_url);
+            return;
+        }
         try {
             const res = await fetch(panel.logout_url, { method: 'POST', headers: asakaHeaders(true) });
-            if (!res.ok) { setTenantError(t('accountRequestFailed')); return; }
+            if (!res.ok) {
+                setTenantError(t('accountRequestFailed'));
+                return;
+            }
             const data = await res.json();
             window.location.assign(data.redirect ?? `${panel.prefix}/login`);
-        } catch { setTenantError(t('accountRequestFailed')); }
+        } catch {
+            setTenantError(t('accountRequestFailed'));
+        }
     };
 
     const switchTenant = async (tenantId: string) => {
         setTenantError('');
         try {
             const res = await fetch(`${panel.prefix}/tenant/switch`, {
-                method: 'POST', headers: asakaHeaders(true), body: JSON.stringify({ tenant_id: tenantId }),
+                method: 'POST',
+                headers: asakaHeaders(true),
+                body: JSON.stringify({ tenant_id: tenantId }),
             });
-            if (!res.ok) { setTenantError(t('accountRequestFailed')); return; }
+            if (!res.ok) {
+                setTenantError(t('accountRequestFailed'));
+                return;
+            }
             const data = await res.json();
             router.visit(data.redirect ?? panel.prefix);
-        } catch { setTenantError(t('accountRequestFailed')); }
+        } catch {
+            setTenantError(t('accountRequestFailed'));
+        }
     };
 
     const createTenant = async (e: React.FormEvent) => {
@@ -924,15 +936,25 @@ export default function AdminLayout({
                             }
                             className="mb-1 flex w-full items-center justify-between px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                         >
-                            <span dir="auto" className="truncate">{tLabel(group)}</span>
+                            <span dir="auto" className="truncate">
+                                {tLabel(group)}
+                            </span>
                             {panel.collapsible_nav_groups !== false &&
-                                (isCollapsed ? <ChevronRight className="h-3 w-3 rtl:rotate-180" /> : <ChevronDown className="h-3 w-3" />)}
+                                (isCollapsed ? (
+                                    <ChevronRight className="h-3 w-3 rtl:rotate-180" />
+                                ) : (
+                                    <ChevronDown className="h-3 w-3" />
+                                ))}
                         </button>
                         {!isCollapsed && (
                             <div className="space-y-0.5">
                                 {items.map((item) => {
                                     const active = activeSlug === item.slug;
-                                    const badgeText = item.badge || ((!item.kind || item.kind === 'resource') && item.count !== undefined ? String(item.count) : '');
+                                    const badgeText =
+                                        item.badge ||
+                                        ((!item.kind || item.kind === 'resource') && item.count !== undefined
+                                            ? String(item.count)
+                                            : '');
                                     return (
                                         <Link
                                             key={`${item.kind || 'res'}-${item.slug}`}
@@ -946,10 +968,14 @@ export default function AdminLayout({
                                         >
                                             <span className="flex min-w-0 items-center gap-2.5">
                                                 <NavIcon name={item.icon} />
-                                                <span dir="auto" className="truncate">{tLabel(item.label)}</span>
+                                                <span dir="auto" className="truncate">
+                                                    {tLabel(item.label)}
+                                                </span>
                                             </span>
                                             {badgeText && (
-                                                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${accent.badge}`}>
+                                                <span
+                                                    className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${accent.badge}`}
+                                                >
                                                     {badgeText}
                                                 </span>
                                             )}
@@ -966,8 +992,14 @@ export default function AdminLayout({
 
     const renderTenancySwitcher = () =>
         panel.tenancy && panel.tenancy.tenants ? (
-            <div data-asaka-tour="tenant-switcher" className="border-b border-slate-200 px-3 py-2.5 dark:border-slate-800">
-                <label htmlFor="asaka-tenant-select" className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <div
+                data-asaka-tour="tenant-switcher"
+                className="border-b border-slate-200 px-3 py-2.5 dark:border-slate-800"
+            >
+                <label
+                    htmlFor="asaka-tenant-select"
+                    className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                >
                     {tLabel(panel.tenancy.label)}
                 </label>
                 <div className="flex items-center gap-1.5">
@@ -1020,24 +1052,32 @@ export default function AdminLayout({
                         href={panel.profile_enabled ? `${panel.prefix}/profile` : panel.prefix}
                         className="flex min-w-0 items-center gap-2"
                     >
-                        <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white ${accent.bg}`}>
+                        <div
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white ${accent.bg}`}
+                        >
                             {panel.user.name.slice(0, 1).toUpperCase()}
                         </div>
                         <div className="min-w-0">
                             <p dir="auto" className="truncate text-xs font-semibold text-slate-900 dark:text-white">
                                 {panel.user.name}
                             </p>
-                            <p dir="ltr" className="truncate text-[10px] text-slate-500 dark:text-slate-400">{panel.user.email}</p>
+                            <p dir="ltr" className="truncate text-[10px] text-slate-500 dark:text-slate-400">
+                                {panel.user.email}
+                            </p>
                         </div>
                     </Link>
-                    {panel.logout_url && <button
-                        type="button"
-                        onClick={() => { void logout(); }}
-                        className="rounded p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-200 hover:text-rose-600 dark:hover:bg-slate-700"
-                        title={t('signOut')}
-                    >
-                        <LogOut className="h-3.5 w-3.5" />
-                    </button>}
+                    {panel.logout_url && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                void logout();
+                            }}
+                            className="rounded p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-200 hover:text-rose-600 dark:hover:bg-slate-700"
+                            title={t('signOut')}
+                        >
+                            <LogOut className="h-3.5 w-3.5" />
+                        </button>
+                    )}
                 </div>
             ) : (
                 !sidebarFooterExtra && (
@@ -1057,9 +1097,18 @@ export default function AdminLayout({
                     </div>
                 )
             )}
-            {!panel.user && panel.logout_url && <button type="button" onClick={() => { void logout(); }} className="mt-2 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 hover:text-rose-600">
-                <LogOut className="h-3.5 w-3.5" />{t('signOut')}
-            </button>}
+            {!panel.user && panel.logout_url && (
+                <button
+                    type="button"
+                    onClick={() => {
+                        void logout();
+                    }}
+                    className="mt-2 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 hover:text-rose-600"
+                >
+                    <LogOut className="h-3.5 w-3.5" />
+                    {t('signOut')}
+                </button>
+            )}
         </div>
     );
 
@@ -1080,12 +1129,19 @@ export default function AdminLayout({
                     onClick={() => setShortcutsOpen(false)}
                 >
                     <div
-                        ref={shortcutsRef} role="dialog" aria-modal="true" aria-labelledby="asaka-shortcuts-title" tabIndex={-1}
+                        ref={shortcutsRef}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="asaka-shortcuts-title"
+                        tabIndex={-1}
                         className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
                         onClick={(e) => e.stopPropagation()}
                     >
                         <div className="mb-3 flex items-center justify-between">
-                            <h3 id="asaka-shortcuts-title" className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                            <h3
+                                id="asaka-shortcuts-title"
+                                className="text-sm font-bold text-slate-900 dark:text-slate-100"
+                            >
                                 {t('shortcutsHeading')}
                             </h3>
                             <button
@@ -1130,7 +1186,9 @@ export default function AdminLayout({
                             {panel.brand_logo ? (
                                 <img src={panel.brand_logo} alt={panel.title} className="h-7 w-auto" />
                             ) : (
-                                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white ${accent.bg}`}>
+                                <span
+                                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white ${accent.bg}`}
+                                >
                                     {panel.title.slice(0, 1).toUpperCase()}
                                 </span>
                             )}
@@ -1148,9 +1206,18 @@ export default function AdminLayout({
                 {mobileMenuOpen && (
                     <div className="fixed inset-0 z-40 flex lg:hidden">
                         <div className="fixed inset-0 bg-slate-950/50" onClick={() => setMobileMenuOpen(false)} />
-                        <div ref={mobileRef} role="dialog" aria-modal="true" aria-labelledby="asaka-mobile-title" tabIndex={-1} className="relative flex w-64 flex-col bg-white shadow-xl dark:bg-slate-900">
+                        <div
+                            ref={mobileRef}
+                            role="dialog"
+                            aria-modal="true"
+                            aria-labelledby="asaka-mobile-title"
+                            tabIndex={-1}
+                            className="relative flex w-64 flex-col bg-white shadow-xl dark:bg-slate-900"
+                        >
                             <div className="flex h-14 items-center justify-between border-b border-slate-200 px-4 dark:border-slate-800">
-                                <span id="asaka-mobile-title" className="truncate text-sm font-bold">{panel.title}</span>
+                                <span id="asaka-mobile-title" className="truncate text-sm font-bold">
+                                    {panel.title}
+                                </span>
                                 <button type="button" aria-label={t('close')} onClick={() => setMobileMenuOpen(false)}>
                                     <X className="h-4 w-4" />
                                 </button>
@@ -1214,7 +1281,8 @@ export default function AdminLayout({
                                     </div>
                                 </div>
                             )}
-                            {headerLeft}<SecurityNotice />
+                            {headerLeft}
+                            <SecurityNotice />
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
@@ -1233,13 +1301,21 @@ export default function AdminLayout({
                             <button
                                 type="button"
                                 onClick={handleToggleLang}
-                                title={t('switchLanguage', { locales: availableLocales.map((l) => l.toUpperCase()).join(' / ') })}
+                                title={t('switchLanguage', {
+                                    locales: availableLocales.map((l) => l.toUpperCase()).join(' / '),
+                                })}
                                 className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 font-mono text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                             >
                                 {availableLocales.map((loc, idx) => (
                                     <Fragment key={loc}>
                                         {idx > 0 && <span className="opacity-30">/</span>}
-                                        <span className={lang === loc ? 'text-cyan-700 dark:text-cyan-400' : 'text-slate-500 dark:text-slate-400'}>
+                                        <span
+                                            className={
+                                                lang === loc
+                                                    ? 'text-cyan-700 dark:text-cyan-400'
+                                                    : 'text-slate-500 dark:text-slate-400'
+                                            }
+                                        >
                                             {loc.toUpperCase()}
                                         </span>
                                     </Fragment>
@@ -1252,11 +1328,23 @@ export default function AdminLayout({
                                 aria-label={t('switchDirection')}
                                 className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 font-mono text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                             >
-                                <span className={dir === 'ltr' ? 'text-cyan-700 dark:text-cyan-400' : 'text-slate-500 dark:text-slate-400'}>
+                                <span
+                                    className={
+                                        dir === 'ltr'
+                                            ? 'text-cyan-700 dark:text-cyan-400'
+                                            : 'text-slate-500 dark:text-slate-400'
+                                    }
+                                >
                                     LTR
                                 </span>
                                 <span className="opacity-30">/</span>
-                                <span className={dir === 'rtl' ? 'text-cyan-700 dark:text-cyan-400' : 'text-slate-500 dark:text-slate-400'}>
+                                <span
+                                    className={
+                                        dir === 'rtl'
+                                            ? 'text-cyan-700 dark:text-cyan-400'
+                                            : 'text-slate-500 dark:text-slate-400'
+                                    }
+                                >
                                     RTL
                                 </span>
                             </button>
@@ -1287,7 +1375,10 @@ export default function AdminLayout({
                                     <Palette className="h-4 w-4" />
                                 </button>
                                 {themeMenuOpen && (
-                                    <div ref={themeFocusRef} className="absolute end-0 top-10 z-50 max-h-[82vh] w-80 overflow-y-auto rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                                    <div
+                                        ref={themeFocusRef}
+                                        className="absolute end-0 top-10 z-50 max-h-[82vh] w-80 overflow-y-auto rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl dark:border-slate-700 dark:bg-slate-900"
+                                    >
                                         <div className="mb-3 flex items-center justify-between">
                                             <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
                                                 {t('themeCustomizer')}
@@ -1360,7 +1451,11 @@ export default function AdminLayout({
                                                     onClick={toggleDark}
                                                     className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                                                 >
-                                                    {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+                                                    {dark ? (
+                                                        <Sun className="h-3.5 w-3.5" />
+                                                    ) : (
+                                                        <Moon className="h-3.5 w-3.5" />
+                                                    )}
                                                     {dark ? t('themeLight') : t('themeDark')}
                                                 </button>
                                                 <button
@@ -1503,7 +1598,9 @@ export default function AdminLayout({
                                                                     max={s.max}
                                                                     step={1}
                                                                     value={themeTokens[s.key]}
-                                                                    onChange={(e) => updateFormToken(s.key, Number(e.target.value))}
+                                                                    onChange={(e) =>
+                                                                        updateFormToken(s.key, Number(e.target.value))
+                                                                    }
                                                                     className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-cyan-600 dark:bg-slate-700"
                                                                 />
                                                             </label>
@@ -1529,7 +1626,12 @@ export default function AdminLayout({
                                                                         max={s.max}
                                                                         step={1}
                                                                         value={tbl[s.key]}
-                                                                        onChange={(e) => updateTableToken(s.key, Number(e.target.value))}
+                                                                        onChange={(e) =>
+                                                                            updateTableToken(
+                                                                                s.key,
+                                                                                Number(e.target.value),
+                                                                            )
+                                                                        }
                                                                         className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-cyan-600 dark:bg-slate-700"
                                                                     />
                                                                 </label>
@@ -1556,7 +1658,12 @@ export default function AdminLayout({
                                                                         max={s.max}
                                                                         step={1}
                                                                         value={grd[s.key]}
-                                                                        onChange={(e) => updateGridToken(s.key, Number(e.target.value))}
+                                                                        onChange={(e) =>
+                                                                            updateGridToken(
+                                                                                s.key,
+                                                                                Number(e.target.value),
+                                                                            )
+                                                                        }
                                                                         className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-cyan-600 dark:bg-slate-700"
                                                                     />
                                                                 </label>
@@ -1575,7 +1682,11 @@ export default function AdminLayout({
                                                     aria-label={snippetCopied ? t('copiedSnippet') : t('copyGoSnippet')}
                                                     className="absolute end-1.5 top-1.5 rounded p-1 text-slate-400 transition hover:bg-slate-800 hover:text-white"
                                                 >
-                                                    {snippetCopied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                                                    {snippetCopied ? (
+                                                        <Check className="h-3 w-3 text-emerald-400" />
+                                                    ) : (
+                                                        <Copy className="h-3 w-3" />
+                                                    )}
                                                 </button>
                                             </div>
                                         </div>
@@ -1627,25 +1738,38 @@ export default function AdminLayout({
                         </div>
                     )}
 
-                    <main className="mx-auto w-full max-w-7xl flex-1 p-5 sm:p-6">{tenantError && <p role="alert">{tenantError}</p>}<SecurityNotice banner />{children}</main>
+                    <main className="mx-auto w-full max-w-7xl flex-1 p-5 sm:p-6">
+                        {tenantError && <p role="alert">{tenantError}</p>}
+                        <SecurityNotice banner />
+                        {children}
+                    </main>
                 </div>
             </div>
 
             {newTenantOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
                     <form
-                        ref={(node) => { tenantCreate.formRef.current = node; tenantDialogRef.current = node; }}
+                        ref={(node) => {
+                            tenantCreate.formRef.current = node;
+                            tenantDialogRef.current = node;
+                        }}
                         tabIndex={-1}
-                        role="dialog" aria-modal="true" aria-labelledby="tenant-create-title"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="tenant-create-title"
                         onSubmit={createTenant}
                         className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900"
                     >
                         <h3 id="tenant-create-title" className="text-sm font-semibold text-slate-900 dark:text-white">
                             {t('newRecord', { label: tLabel(panel.tenancy?.label || 'Workspace') })}
                         </h3>
-                        <label htmlFor="tenant-name" className="mt-3 block text-sm text-slate-600 dark:text-slate-300">{t('workspaceName')}</label>
+                        <label htmlFor="tenant-name" className="mt-3 block text-sm text-slate-600 dark:text-slate-300">
+                            {t('workspaceName')}
+                        </label>
                         <input
-                            id="tenant-name" name="name" autoComplete="organization"
+                            id="tenant-name"
+                            name="name"
+                            autoComplete="organization"
                             type="text"
                             required
                             aria-invalid={!!tenantCreate.errors.name}
@@ -1655,7 +1779,17 @@ export default function AdminLayout({
                             placeholder={t('workspaceName')}
                             className="mt-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                         />
-                        {Object.entries(tenantCreate.errors).map(([key, text]) => <p key={key} id={key === 'name' ? 'tenant-name-error' : undefined} role="alert" tabIndex={-1} className="focus-visible:ring-2 focus-visible:ring-cyan-500 mt-1 text-xs text-rose-600">{text}</p>)}
+                        {Object.entries(tenantCreate.errors).map(([key, text]) => (
+                            <p
+                                key={key}
+                                id={key === 'name' ? 'tenant-name-error' : undefined}
+                                role="alert"
+                                tabIndex={-1}
+                                className="focus-visible:ring-2 focus-visible:ring-cyan-500 mt-1 text-xs text-rose-600"
+                            >
+                                {text}
+                            </p>
+                        ))}
                         <div className="mt-4 flex justify-end gap-2">
                             <button
                                 type="button"
@@ -1665,7 +1799,8 @@ export default function AdminLayout({
                                 {t('cancel')}
                             </button>
                             <button
-                                type="submit" disabled={tenantCreate.loading}
+                                type="submit"
+                                disabled={tenantCreate.loading}
                                 className="rounded-lg bg-cyan-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-800"
                             >
                                 {t('create')}

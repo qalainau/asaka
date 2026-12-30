@@ -98,7 +98,7 @@ test('search resets to the first page and allows clearing the query', () => {
 test('polling waits two seconds, aborts requests and clears the timer on unmount', () => {
     const card = source.slice(source.indexOf('function RunCard('), source.indexOf('function TableCard('));
     assert.match(card, /if \(shouldPoll\(data.run.status\)\) timer = setTimeout\(poll, 2000\)/);
-    assert.match(card, /return \(\) => \{ abort.abort\(\); clearTimeout\(timer\); \}/);
+    assert.match(card, /return \(\) => \{\s*abort\.abort\(\);\s*clearTimeout\(timer\);\s*\}/);
 });
 test('queued confirmations render the event run display', () => {
     assert.match(source, /item.display && renderDisplay\(item.display,/);

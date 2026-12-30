@@ -13,7 +13,12 @@ import {
     useLiveDocCollaboration,
     usePresenceWatcher,
 } from '@/components/Collaboration';
-import { type AsakaNotification, RECORD_SAVED_EVENT, type RecordSaved, watchRecord } from '@/components/NotificationCenter';
+import {
+    type AsakaNotification,
+    RECORD_SAVED_EVENT,
+    type RecordSaved,
+    watchRecord,
+} from '@/components/NotificationCenter';
 import RelationManagerPanel, { type RelationTabDef } from '@/components/RelationManagerPanel';
 import SchemaRenderer, {
     collectFieldsFromSchema,
@@ -51,7 +56,11 @@ function sameValue(a: unknown, b: unknown): boolean {
 
 // adoptSaved puts what the server stored into the form, but only in a field that still holds
 // what was sent: a character typed while the save was in flight is not overwritten.
-function adoptSaved(data: Record<string, unknown>, saved: Record<string, unknown>, sent: Record<string, unknown>): Record<string, unknown> {
+function adoptSaved(
+    data: Record<string, unknown>,
+    saved: Record<string, unknown>,
+    sent: Record<string, unknown>,
+): Record<string, unknown> {
     const next = { ...data };
     for (const [name, value] of Object.entries(saved)) {
         if (!(name in sent) || sameValue(data[name], sent[name])) next[name] = value;
@@ -167,7 +176,9 @@ export default function ResourceEdit({
     const targetKey = `${resource.slug}/${id}`;
     const presenceEnabled = Boolean(panel.collaboration?.presence && !resource.disable_presence);
     const commentsEnabled = Boolean(panel.collaboration?.comments && !resource.disable_comments);
-    const liveFieldsEnabled = Boolean(panel.collaboration?.live_fields && !resource.disable_live_fields && recordVersion);
+    const liveFieldsEnabled = Boolean(
+        panel.collaboration?.live_fields && !resource.disable_live_fields && recordVersion,
+    );
     const collabWatchActive = presenceEnabled || commentsEnabled || liveFieldsEnabled;
 
     const { peers, fieldPeers, onFieldFocus, onFieldBlur } = usePresenceWatcher({
@@ -182,7 +193,12 @@ export default function ResourceEdit({
     const docFieldTypes = useMemo(() => {
         const map: Record<string, 'rich_editor' | 'markdown_editor'> = {};
         for (const f of collectFieldsFromSchema(nodes)) {
-            if ((f.type === 'rich_editor' || f.type === 'markdown_editor') && !f.not_editable && !f.disabled && !f.read_only) {
+            if (
+                (f.type === 'rich_editor' || f.type === 'markdown_editor') &&
+                !f.not_editable &&
+                !f.disabled &&
+                !f.read_only
+            ) {
                 map[f.name] = f.type;
             }
         }
@@ -262,7 +278,14 @@ export default function ResourceEdit({
         return out;
     }, [rawConflicts]);
 
-    const validation = useLiveValidation(`${panel.prefix}/${resource.slug}/${id}`, "PUT", resource.live_validation !== false && !saving && !savingSection, formData, setErrors, nodes);
+    const validation = useLiveValidation(
+        `${panel.prefix}/${resource.slug}/${id}`,
+        'PUT',
+        resource.live_validation !== false && !saving && !savingSection,
+        formData,
+        setErrors,
+        nodes,
+    );
 
     const handleFieldChange = async (name: string, value: unknown) => {
         const prevState = formData;
@@ -373,7 +396,18 @@ export default function ResourceEdit({
             window.removeEventListener(RECORD_SAVED_EVENT, onSaved);
             unwatch();
         };
-    }, [resource.slug, id, recordVersion, clientId, liveFieldsEnabled, collabWatchActive, panel.prefix, targetKey, markFieldLiveUpdated, resetDocBaselines]);
+    }, [
+        resource.slug,
+        id,
+        recordVersion,
+        clientId,
+        liveFieldsEnabled,
+        collabWatchActive,
+        panel.prefix,
+        targetKey,
+        markFieldLiveUpdated,
+        resetDocBaselines,
+    ]);
 
     const save = async (version: string | undefined) => {
         if (saving || savedWithoutReload) return;
@@ -414,10 +448,14 @@ export default function ResourceEdit({
                 return;
             }
             if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-                const body = (await res.json().catch(() => null)) as { saved_without_reload?: boolean; message?: string } | null;
+                const body = (await res.json().catch(() => null)) as {
+                    saved_without_reload?: boolean;
+                    message?: string;
+                } | null;
                 if (body?.saved_without_reload) {
                     setSavedWithoutReload(
-                        body.message || 'Changes were saved, but reloading the latest state failed. Refresh the page before submitting again.',
+                        body.message ||
+                            'Changes were saved, but reloading the latest state failed. Refresh the page before submitting again.',
                     );
                     leave();
                     return;
@@ -482,7 +520,8 @@ export default function ResourceEdit({
             };
             if (body.saved_without_reload) {
                 setSavedWithoutReload(
-                    body.message || 'Changes were saved, but reloading the latest state failed. Refresh the page before submitting again.',
+                    body.message ||
+                        'Changes were saved, but reloading the latest state failed. Refresh the page before submitting again.',
                 );
                 leave();
                 return;
@@ -623,7 +662,13 @@ export default function ResourceEdit({
                                     'rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200';
                                 if (url) {
                                     return act.open_in_new_tab ? (
-                                        <a key={act.name} href={url} target="_blank" rel="noopener noreferrer" className={cls}>
+                                        <a
+                                            key={act.name}
+                                            href={url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className={cls}
+                                        >
                                             {tLabel(act.label)}
                                         </a>
                                     ) : (
@@ -638,7 +683,7 @@ export default function ResourceEdit({
                                         type="button"
                                         disabled={rm?.disabled === true}
                                         data-asaka-action={act.name}
-                                onClick={() => setActiveAction(act)}
+                                        onClick={() => setActiveAction(act)}
                                         className={cls}
                                     >
                                         {tLabel(act.label)}
@@ -733,7 +778,15 @@ export default function ResourceEdit({
                     </div>
                 )}
 
-                <form onFocus={validation.onFocus} onBlur={validation.onBlur} data-asaka-form="record" data-asaka-live={liveResponses} data-asaka-live-error={liveError ? 'true' : undefined} onSubmit={handleSubmit} className="space-y-5">
+                <form
+                    onFocus={validation.onFocus}
+                    onBlur={validation.onBlur}
+                    data-asaka-form="record"
+                    data-asaka-live={liveResponses}
+                    data-asaka-live-error={liveError ? 'true' : undefined}
+                    onSubmit={handleSubmit}
+                    className="space-y-5"
+                >
                     <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
                         {savedWithoutReload && (
                             <div
@@ -760,7 +813,9 @@ export default function ResourceEdit({
                             </div>
                         )}
                         <ScreenContext.Provider value="edit">
-                            <SectionSaveContext.Provider value={{ saving: savingSection, save: (node) => void saveSection(node) }}>
+                            <SectionSaveContext.Provider
+                                value={{ saving: savingSection, save: (node) => void saveSection(node) }}
+                            >
                                 <CollabContext.Provider
                                     value={{
                                         fieldPeers,
@@ -834,14 +889,17 @@ export default function ResourceEdit({
                     </div>
                 )}
 
-                {recordHistory && <Link className="text-sm font-semibold text-cyan-700 underline focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-cyan-400" href={`${panel.prefix}/${resource.slug}/${encodeURIComponent(id)}#history`}>{t('history')}</Link>}
+                {recordHistory && (
+                    <Link
+                        className="text-sm font-semibold text-cyan-700 underline focus-visible:ring-2 focus-visible:ring-cyan-500 dark:text-cyan-400"
+                        href={`${panel.prefix}/${resource.slug}/${encodeURIComponent(id)}#history`}
+                    >
+                        {t('history')}
+                    </Link>
+                )}
 
                 {commentsEnabled && (
-                    <CommentsPanel
-                        prefix={panel.prefix}
-                        target={targetKey}
-                        viewer={panel.collaboration?.viewer}
-                    />
+                    <CommentsPanel prefix={panel.prefix} target={targetKey} viewer={panel.collaboration?.viewer} />
                 )}
 
                 <WidgetRenderer widgets={footer_widgets} />
