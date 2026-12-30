@@ -2,6 +2,14 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.65.3] - 2026-12-31
+
+### Security
+- Updated `github.com/jackc/pgx/v5` from `v5.13.0` to `v5.14.1` (and indirect `github.com/jackc/puddle/v2` to `v2.2.4`), which fixes GHSA-w722-7wvf-5whx (`sslmode=verify-ca` without a root certificate accepted a certificate for any host name), GHSA-m6r9-8553-h4xj (SQL injection in simple protocol queries through continued `E''` string literals), GHSA-xj8m-whmx-jxhc (SQL injection in simple protocol queries through unquoted identifiers), and GHSA-6h54-xp68-7vc5 (row injection through oversized `CopyFrom` fields).
+
+### Changed
+- Dependency updates: `github.com/signintech/gopdf` `v0.41.0`, `lucide-react` `1.96.0`, `@vitejs/plugin-react` `6.4.0`, and `vite` `8.4.6`. The embedded UI bundle is rebuilt.
+
 ## [v0.65.2] - 2026-12-30
 
 ### Fixed
