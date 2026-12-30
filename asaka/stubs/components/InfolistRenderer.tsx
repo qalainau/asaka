@@ -7,6 +7,7 @@ import AssistantChat, { AssistantSectionContext } from '@/components/AssistantCh
 import type { SchemaCondition } from '@/components/SchemaRenderer';
 import { useFormat } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
+import { valueToString } from '@/lib/string';
 
 export type InfolistEntry = {
     name: string;
@@ -60,7 +61,7 @@ const BADGE_MAP: Record<string, string> = {
 function evalCond(cond: SchemaCondition | undefined, record: Record<string, unknown>): boolean {
     if (!cond) return true;
     const raw = record[cond.field];
-    const str = raw === null || raw === undefined ? '' : String(raw);
+    const str = raw === null || raw === undefined ? '' : valueToString(raw);
     if (cond.op === '==') return str === cond.value;
     if (cond.op === '!=') return str !== cond.value;
     return true;
@@ -73,7 +74,7 @@ function CopyButton({ value }: { value: string }) {
         <button
             type="button"
             onClick={() => {
-                navigator.clipboard?.writeText(value);
+                void navigator.clipboard?.writeText(value);
                 setCopied(true);
                 window.setTimeout(() => setCopied(false), 1500);
             }}
@@ -120,7 +121,7 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
         const size = entry.size || 64;
         return (
             <img
-                src={String(raw)}
+                src={valueToString(raw)}
                 alt={tLabel(entry.label)}
                 style={{ width: size, height: size }}
                 className={`object-cover ring-1 ring-slate-200 dark:ring-slate-700 ${entry.circular ? 'rounded-full' : 'rounded-lg'}`}
@@ -129,7 +130,7 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
     }
 
     if (entry.type === 'color') {
-        const hex = String(raw);
+        const hex = valueToString(raw);
         return (
             <span className="inline-flex items-center gap-2 text-sm font-mono text-slate-800 dark:text-slate-200">
                 <span
@@ -146,7 +147,7 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
         const num = Number(raw);
         // A prefix or suffix the app set is kept as it is; otherwise the currency decides the symbol.
         const formatted = !Number.isFinite(num)
-            ? String(raw)
+            ? valueToString(raw)
             : entry.prefix || entry.suffix
               ? `${entry.prefix || ''}${fmt.number(num, { maximumFractionDigits: 3 })}${entry.suffix || ''}`
               : fmt.money(num, entry.currency || 'USD');
@@ -159,7 +160,7 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
     }
 
     if (entry.type === 'badge' || entry.badge) {
-        const key = String(raw);
+        const key = valueToString(raw);
         const color = entry.colors?.[key] || entry.color || 'default';
         const label = tLabel(entry.labels?.[key] || key);
         return (
@@ -194,7 +195,7 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
                                     {k}
                                 </td>
                                 <td className="px-3 py-2 font-mono text-slate-800 dark:text-slate-200">
-                                    {String(v ?? '')}
+                                    {valueToString(v ?? '')}
                                 </td>
                             </tr>
                         ))}
@@ -248,7 +249,7 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
         );
     }
 
-    const shown = entry.type === 'date' ? fmt.dateAuto(raw) : String(raw);
+    const shown = entry.type === 'date' ? fmt.dateAuto(raw) : valueToString(raw);
     let text = `${entry.prefix || ''}${shown}${entry.suffix || ''}`;
     if (entry.limit && text.length > entry.limit) {
         text = text.slice(0, entry.limit) + '…';
@@ -273,7 +274,7 @@ function EntryValue({ entry, record }: { entry: InfolistEntry; record: Record<st
     return (
         <span className="inline-flex items-center">
             {content}
-            {entry.copyable && <CopyButton value={String(raw)} />}
+            {entry.copyable && <CopyButton value={valueToString(raw)} />}
         </span>
     );
 }

@@ -48,6 +48,7 @@ import { asakaHeaders } from '@/lib/csrf';
 import { useFormat } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 import { LOST_CHANGES_KEY } from '@/lib/unsaved';
+import { valueToString } from '@/lib/string';
 
 type Option = {
     value: string;
@@ -165,7 +166,7 @@ type Props = {
         soft_deletes?: boolean;
         poll_interval_sec?: number;
         reorder_column?: string;
-        table_layout?: 'table' | 'grid' | string;
+        table_layout?: string;
         columns: Column[];
         filters: Filter[];
         tabs?: TableTab[];
@@ -209,7 +210,7 @@ type Props = {
         per_page: number;
         current_page: number;
         last_page: number;
-        pagination_mode?: 'offset' | 'simple' | 'cursor' | string;
+        pagination_mode?: string;
         has_next?: boolean;
         has_prev?: boolean;
         next_cursor?: string;
@@ -517,7 +518,7 @@ export default function ResourceIndex({
     // A prefix or suffix the app set is kept as it is; otherwise the currency of the column decides the symbol.
     const formatMoney = (value: unknown, col?: Pick<Column, 'prefix' | 'suffix' | 'currency'>): string => {
         const n = Number(value ?? 0);
-        if (Number.isNaN(n)) return String(value ?? '');
+        if (Number.isNaN(n)) return valueToString(value ?? '');
         if (col && (col.prefix || col.suffix)) {
             return `${col.prefix ?? ''}${fmt.number(n, { maximumFractionDigits: 3 })}${col.suffix ?? ''}`;
         }
@@ -567,7 +568,7 @@ export default function ResourceIndex({
     const [importCsvRaw, setImportCsvRaw] = useState('');
     const [importing, setImporting] = useState(false);
     const [importingAsync, setImportingAsync] = useState(false);
-    const [rangeDraft, setRangeDraft] = useState<Record<string, string>>(() => ({ ...(query.filters || {}) }));
+    const [rangeDraft, setRangeDraft] = useState<Record<string, string>>(() => ({ ...query.filters }));
     const rangeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [toast, setToast] = useState<string | null>(flash ?? null);
     // A page that was left with input it could not save says so here, until it is dismissed.
@@ -698,7 +699,7 @@ export default function ResourceIndex({
     }, [schema.slug, query.search, query.tab, JSON.stringify(query.filters || {})]);
 
     useEffect(() => {
-        setRangeDraft({ ...(query.filters || {}) });
+        setRangeDraft({ ...query.filters });
     }, [schema.slug, query.filters]);
 
     useEffect(() => {
@@ -798,7 +799,8 @@ export default function ResourceIndex({
             setInlineConflict(t('inlineStaleNoValue', { label }));
             return;
         }
-        const shown = current === null || current === undefined || current === '' ? t('emptyValue') : String(current);
+        const shown =
+            current === null || current === undefined || current === '' ? t('emptyValue') : valueToString(current);
         setInlineConflict(t('inlineStale', { label, value: shown }));
     }
 
@@ -944,7 +946,7 @@ export default function ResourceIndex({
         for (const f of effectiveFields) {
             const raw = row[f.name];
             if (f.type === 'belongs_to') {
-                vals[f.name] = raw === null || raw === undefined ? '' : String(raw);
+                vals[f.name] = raw === null || raw === undefined ? '' : valueToString(raw);
             } else if (f.type === 'repeater') {
                 vals[f.name] = parseRepeaterItems(raw);
             } else {
@@ -1135,7 +1137,7 @@ export default function ResourceIndex({
             return;
         }
         if (last.kind === 'delete' && !window.confirm(t('confirmContinueDelete'))) return;
-        const sel = { ...((last.body.selection as Record<string, unknown> | undefined) ?? {}) };
+        const sel = { ...(last.body.selection as Record<string, unknown> | undefined) };
         sel.except = [...((sel.except as RecordKey[] | undefined) ?? []), ...refused];
         if (typeof sel.expected_max === 'number') sel.expected_max = Math.max(0, sel.expected_max - refused.length);
         const { request_id: _previous, ...rest } = last.body;
@@ -1155,7 +1157,7 @@ export default function ResourceIndex({
     // The caller decides what the action is for: a row action gets that row, a header action gets no selection
     // (null), a bulk action gets the current selection.
     function handleCustomAction(action: Action, body: Record<string, unknown> | null) {
-        const requestBody = { request_id: newRequestId(), ...(body ?? {}) };
+        const requestBody = { request_id: newRequestId(), ...body };
         if ((action.form && action.form.length > 0) || action.modal_heading || action.slide_over) {
             setActiveActionModal({ action, ids: [], selection: requestBody });
             return;
@@ -1262,10 +1264,10 @@ export default function ResourceIndex({
                 return f.options && f.options.length > 0 ? f.options[0].value : '';
             }
             if (f.type === 'number') {
-                return String(f.default ?? 2500);
+                return valueToString(f.default ?? 2500);
             }
             if (f.type === 'date') {
-                return String(f.default ?? '2026-12-25');
+                return valueToString(f.default ?? '2026-12-25');
             }
             if (f.type === 'email') {
                 return `import-${Math.floor(Math.random() * 9000 + 1000)}@example.com`;
@@ -1409,7 +1411,7 @@ export default function ResourceIndex({
         for (const row of rows) {
             const rawVal = row[query.group];
             const labelVal = row[`${query.group}__label`] ?? rawVal;
-            const key = rawVal === null || rawVal === undefined || rawVal === '' ? '__empty__' : String(rawVal);
+            const key = rawVal === null || rawVal === undefined || rawVal === '' ? '__empty__' : valueToString(rawVal);
             // The label the cell shows for a value of a badge or select column, in the language on screen.
             const optionLabel =
                 key === '__empty__'
@@ -1420,7 +1422,7 @@ export default function ResourceIndex({
                     ? tLabel(optionLabel)
                     : labelVal === null || labelVal === undefined || labelVal === ''
                       ? '—'
-                      : String(labelVal);
+                      : valueToString(labelVal);
             let entry = map.get(key);
             if (!entry) {
                 entry = { key, label, rows: [] };
@@ -1612,7 +1614,7 @@ export default function ResourceIndex({
     function renderGridCardValue(row: Record<string, unknown>, col: Column) {
         const val = row[col.name];
         if (col.type === 'badge') {
-            const key = String(val ?? '');
+            const key = valueToString(val ?? '');
             const color = col.colors?.[key] ?? 'default';
             const label = col.labels?.[key] ?? key;
             return (
@@ -1626,7 +1628,7 @@ export default function ResourceIndex({
             );
         }
         if (col.type === 'belongs_to') {
-            return <span>{String(row[`${col.name}__label`] ?? val ?? '—')}</span>;
+            return <span>{valueToString(row[`${col.name}__label`] ?? val ?? '—')}</span>;
         }
         if (col.type === 'boolean' || col.type === 'icon' || col.type === 'toggle' || col.type === 'checkbox') {
             const truthy = val === true || val === 'true' || val === 1 || val === '1';
@@ -1639,7 +1641,7 @@ export default function ResourceIndex({
         if (col.type === 'image') {
             return val ? (
                 <img
-                    src={String(val)}
+                    src={valueToString(val)}
                     alt={col.label}
                     className={`h-8 w-8 object-cover ring-1 ring-slate-200 dark:ring-slate-700 ${
                         col.circular ? 'rounded-full' : 'rounded-md'
@@ -1650,7 +1652,7 @@ export default function ResourceIndex({
             );
         }
         if (col.type === 'color') {
-            const hex = String(val ?? '');
+            const hex = valueToString(val ?? '');
             return hex ? (
                 <span className="inline-flex items-center gap-1.5 font-mono text-xs">
                     <span className="h-3.5 w-3.5 rounded border border-slate-300" style={{ backgroundColor: hex }} />
@@ -1666,7 +1668,7 @@ export default function ResourceIndex({
         if (col.type === 'date' && val) {
             return <span className="truncate">{fmt.dateAuto(val)}</span>;
         }
-        return <span className="truncate">{String(val ?? '—')}</span>;
+        return <span className="truncate">{valueToString(val ?? '—')}</span>;
     }
 
     const ungroupedHeaderActions = (schema.header_actions ?? []).filter((a) => !a.group);
@@ -2627,7 +2629,7 @@ export default function ResourceIndex({
                                                                     editingCell?.colName === col.name;
 
                                                                 if (col.type === 'badge') {
-                                                                    const key = String(val ?? '');
+                                                                    const key = valueToString(val ?? '');
                                                                     const color = col.colors?.[key] ?? 'default';
                                                                     const label = col.labels?.[key] ?? key;
                                                                     return (
@@ -2665,7 +2667,7 @@ export default function ResourceIndex({
                                                                     );
                                                                 }
                                                                 if (col.type === 'belongs_to') {
-                                                                    const relLabel = String(
+                                                                    const relLabel = valueToString(
                                                                         row[`${col.name}__label`] ?? val ?? '',
                                                                     );
                                                                     return (
@@ -2702,7 +2704,7 @@ export default function ResourceIndex({
                                                                         <td key={col.name} className="px-4 py-2">
                                                                             {val ? (
                                                                                 <img
-                                                                                    src={String(val)}
+                                                                                    src={valueToString(val)}
                                                                                     alt={col.label}
                                                                                     className={`h-8 w-8 object-cover ring-1 ring-slate-200 dark:ring-slate-700 ${
                                                                                         col.circular
@@ -2719,7 +2721,7 @@ export default function ResourceIndex({
                                                                     );
                                                                 }
                                                                 if (col.type === 'color') {
-                                                                    const hex = String(val ?? '');
+                                                                    const hex = valueToString(val ?? '');
                                                                     return (
                                                                         <td key={col.name} className="px-4 py-3">
                                                                             {hex ? (
@@ -2827,7 +2829,9 @@ export default function ResourceIndex({
                                                                                     ? (e) => {
                                                                                           e.stopPropagation();
                                                                                           if (isEditingThis) return;
-                                                                                          const s = String(val ?? 0);
+                                                                                          const s = valueToString(
+                                                                                              val ?? 0,
+                                                                                          );
                                                                                           cancelInlineRef.current = false;
                                                                                           setEditingCell({
                                                                                               rowId: id,
@@ -2931,7 +2935,9 @@ export default function ResourceIndex({
                                                                                 ? (e) => {
                                                                                       e.stopPropagation();
                                                                                       if (isEditingThis) return;
-                                                                                      const s = String(val ?? '');
+                                                                                      const s = valueToString(
+                                                                                          val ?? '',
+                                                                                      );
                                                                                       cancelInlineRef.current = false;
                                                                                       setEditingCell({
                                                                                           rowId: id,
@@ -2955,7 +2961,7 @@ export default function ResourceIndex({
                                                                                     val === undefined ||
                                                                                     val === ''
                                                                                   ? undefined
-                                                                                  : String(val)
+                                                                                  : valueToString(val)
                                                                         }
                                                                         className={`focus-visible:ring-2 focus-visible:ring-cyan-500 px-4 py-3 font-medium text-slate-800 dark:text-slate-200 ${
                                                                             col.type === 'date' ||
@@ -3018,7 +3024,7 @@ export default function ResourceIndex({
                                                                                     ? JSON.stringify(val)
                                                                                     : col.type === 'date' && val
                                                                                       ? fmt.dateAuto(val)
-                                                                                      : String(val ?? '')}
+                                                                                      : valueToString(val ?? '')}
                                                                             </span>
                                                                         )}
                                                                     </td>
@@ -3461,7 +3467,9 @@ export default function ResourceIndex({
                                                                     {f.type === 'select' || f.type === 'belongs_to' ? (
                                                                         <select
                                                                             required={f.required}
-                                                                            value={String(formValues[f.name] ?? '')}
+                                                                            value={valueToString(
+                                                                                formValues[f.name] ?? '',
+                                                                            )}
                                                                             onChange={(e) =>
                                                                                 setFormValues((prev) => ({
                                                                                     ...prev,
@@ -3491,7 +3499,9 @@ export default function ResourceIndex({
                                                                     ) : f.type === 'textarea' ? (
                                                                         <textarea
                                                                             rows={3}
-                                                                            value={String(formValues[f.name] ?? '')}
+                                                                            value={valueToString(
+                                                                                formValues[f.name] ?? '',
+                                                                            )}
                                                                             placeholder={f.placeholder}
                                                                             onChange={(e) =>
                                                                                 setFormValues((prev) => ({
@@ -3506,7 +3516,9 @@ export default function ResourceIndex({
                                                                             type={f.type}
                                                                             required={f.required}
                                                                             placeholder={f.placeholder}
-                                                                            value={String(formValues[f.name] ?? '')}
+                                                                            value={valueToString(
+                                                                                formValues[f.name] ?? '',
+                                                                            )}
                                                                             onChange={(e) =>
                                                                                 setFormValues((prev) => ({
                                                                                     ...prev,
@@ -3614,7 +3626,7 @@ export default function ResourceIndex({
                                                                 {rel.columns.map((c) => {
                                                                     const v = rRow[c.name];
                                                                     if (c.type === 'badge') {
-                                                                        const k = String(v ?? '');
+                                                                        const k = valueToString(v ?? '');
                                                                         const color = c.colors?.[k] ?? 'default';
                                                                         const label = c.labels?.[k] ?? k;
                                                                         return (
@@ -3652,7 +3664,7 @@ export default function ResourceIndex({
                                                                         >
                                                                             {c.type === 'date' && v
                                                                                 ? fmt.dateAuto(v)
-                                                                                : String(v ?? '')}
+                                                                                : valueToString(v ?? '')}
                                                                         </td>
                                                                     );
                                                                 })}

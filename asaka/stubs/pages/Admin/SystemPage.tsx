@@ -79,7 +79,7 @@ export default function SystemPage({
 
     const run = async (action: SystemAction, key: string) => {
         if (action.confirm && !window.confirm(tLabel(action.confirm))) return;
-        let body: Record<string, unknown> = { ...(action.body ?? {}) };
+        let body: Record<string, unknown> = { ...action.body };
         if (action.prompt) {
             const raw = window.prompt(tLabel(action.prompt), '');
             if (raw === null) return;

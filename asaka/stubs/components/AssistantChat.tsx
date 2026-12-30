@@ -87,7 +87,7 @@ function Sparkle() {
 }
 
 function valueText(value: unknown): string {
-    return value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+    return value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value as string);
 }
 
 // Only text nodes and explicitly created elements: records cannot inject HTML.

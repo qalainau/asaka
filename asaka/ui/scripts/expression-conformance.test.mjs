@@ -20,7 +20,9 @@ for (const tc of fixture.cases) {
     });
 }
 
-test('contract/contract.schema.json is up to date with contract/types.ts', async () => {
+// The generator needs TypeScript next to contract/, which only an app checkout installs.
+const hasTypeScript = fs.existsSync(path.join(rootDir, 'node_modules', 'typescript'));
+test('contract/contract.schema.json is up to date with contract/types.ts', { skip: !hasTypeScript }, async () => {
     const { execFileSync } = await import('node:child_process');
     execFileSync(process.execPath, [path.join(rootDir, 'contract', 'generate-schema.mjs'), '--check'], {
         cwd: rootDir,

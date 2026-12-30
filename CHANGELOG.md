@@ -2,6 +2,16 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.65.2] - 2026-12-30
+
+### Fixed
+- `Resource.FooterWidgets` now render below the list. The list page received them but never drew them; the view, create and edit pages already did.
+- A column, infolist entry or form control that receives a plain JSON object shows it as JSON instead of `[object Object]`.
+
+### Changed
+- New stub `lib/string.ts` (`valueToString`), imported by the admin components. Apps that keep copied stubs get it with `asaka install --force`; the stubs are also reformatted, so expect a large diff.
+- CI runs the UI tests (`npm test --prefix asaka/ui`).
+
 ## [v0.65.1] - 2026-12-30
 
 ### Security

@@ -2,6 +2,7 @@ import { Check, Copy } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { SchemaField } from '@/components/SchemaRenderer';
 import { useI18n } from '@/lib/i18n';
+import { valueToString } from '@/lib/string';
 
 export default function CodeEditorField({
     id,
@@ -22,7 +23,7 @@ export default function CodeEditorField({
             ? value
             : value && typeof value === 'object'
               ? JSON.stringify(value, null, 2)
-              : String(value ?? '');
+              : valueToString(value ?? '');
     const [copied, setCopied] = useState(false);
     const escapeTab = useRef(false);
     const lines = Math.max(4, strValue.split('\n').length);

@@ -57,7 +57,7 @@ function toNumber(value: unknown): number | null {
 // Currencies whose short symbol is the same in every language.
 const NARROWED = new Set(['USD', 'JPY', 'GBP', 'EUR']);
 
-const original = (value: unknown): string => (value === null || value === undefined ? '' : String(value));
+const original = (value: unknown): string => (value === null || value === undefined ? '' : String(value as string));
 
 const RELATIVE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
     ['year', 365 * 24 * 3600],

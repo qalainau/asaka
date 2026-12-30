@@ -2,8 +2,9 @@ import { Link } from '@inertiajs/react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight } from 'lucide-react';
 import type { ComponentType } from 'react';
 
-import { ChartView, type ChartData, type ChartType } from '@/components/ChartView';
+import { ChartView, type ChartData } from '@/components/ChartView';
 import { useI18n } from '@/lib/i18n';
+import { valueToString } from '@/lib/string';
 
 export type { ChartDataset } from '@/components/ChartView';
 
@@ -34,13 +35,13 @@ export type WidgetStat = {
 export type WidgetPayload = {
     data?: unknown;
     id: string;
-    type: 'stats' | 'chart' | 'table' | string;
+    type: string;
     heading?: string;
     description?: string;
     column_span?: number;
     footer?: boolean;
     poll_interval_sec?: number;
-    chart_type?: ChartType | string;
+    chart_type?: string;
     stats?: WidgetStat[];
     chart?: ChartData;
     columns?: { name: string; label: string; type?: string }[];
@@ -280,7 +281,7 @@ function TableWidgetView({ widget }: { widget: WidgetPayload }) {
                                 <tr key={idx} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                                     {cols.map((c) => (
                                         <td key={c.name} className="px-4 py-2.5 text-slate-700 dark:text-slate-200">
-                                            <bdi>{String(row[c.name] ?? '—')}</bdi>
+                                            <bdi>{valueToString(row[c.name] ?? '—')}</bdi>
                                         </td>
                                     ))}
                                 </tr>

@@ -29,7 +29,7 @@ export type AsakaNotification = {
     id?: number;
     title: string;
     body?: string;
-    tone: 'success' | 'warning' | 'danger' | 'info' | string;
+    tone: string;
     icon?: string;
     duration_ms?: number;
     actions?: AsakaNotificationAction[];
@@ -250,7 +250,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
     }, [prefix]);
 
     useEffect(() => {
-        fetchNotifications();
+        void fetchNotifications();
     }, [fetchNotifications]);
 
     useEffect(() => {
@@ -349,7 +349,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
     const removeItem = async (id: number) => {
         await fetch(`${prefix}/notifications/${id}`, { method: 'DELETE', headers: asakaHeaders(false) });
         setItems((prev) => prev.filter((n) => n.id !== id));
-        fetchNotifications();
+        void fetchNotifications();
     };
 
     return (
@@ -358,7 +358,7 @@ export function NotificationBell({ prefix }: { prefix: string }) {
                 type="button"
                 onClick={() => {
                     setOpen(true);
-                    fetchNotifications();
+                    void fetchNotifications();
                 }}
                 className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                 title={t('bellTitle')}

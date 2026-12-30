@@ -64,7 +64,7 @@ export function ChartView({
     title = '',
 }: {
     chart: ChartData;
-    chartType?: ChartType | string;
+    chartType?: string;
     title?: string;
 }) {
     const { t, tLabel } = useI18n();

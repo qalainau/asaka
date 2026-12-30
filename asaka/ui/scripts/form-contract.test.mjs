@@ -20,6 +20,8 @@ const { evaluateExpressionBool, evaluateExpressionString } = await import(
 );
 const { formatAriaLabel, formatPluralMessage } = await import(new URL('../../stubs/lib/a11y.ts', import.meta.url));
 const { isHiddenSchemaComponent } = await import(new URL('../../stubs/lib/schemaPatch.ts', import.meta.url));
+// The components below are cut out of their module, so their import is supplied as a global.
+globalThis.valueToString = (await import(new URL('../../stubs/lib/string.ts', import.meta.url))).valueToString;
 const conditions = extract('function evaluateCondition(', 'function withoutReadOnly(').replace(/\bexport\s+/g, '');
 const styleSource = code.includes('FIELD_INPUT_CLASS')
     ? extract('const FIELD_INPUT_CLASS', 'function gridColsClass(')

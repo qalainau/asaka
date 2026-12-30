@@ -6,7 +6,7 @@ import { useI18n } from '@/lib/i18n';
 export type QueryConstraint = {
     name: string;
     label: string;
-    type: 'text' | 'number' | 'date' | 'select' | 'boolean' | string;
+    type: string;
     options?: { value: string; label: string; color?: string }[];
 };
 

@@ -54,7 +54,7 @@ type Props = {
     panel: PanelMeta;
     nav: NavItemDef[];
     flash?: string;
-    dashboards: UserDashboard[];
+    dashboards?: UserDashboard[];
     active?: UserDashboard | null;
     results?: WidgetResult[];
     catalog?: CatalogResource[];

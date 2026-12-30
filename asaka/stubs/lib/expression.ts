@@ -188,5 +188,5 @@ export function evaluateExpressionBool(expr: Expression | undefined | null, stat
 export function evaluateExpressionString(expr: Expression | undefined | null, state: Record<string, unknown>): string {
     const v = evaluateExpression(expr, state);
     if (v === null || v === undefined) return '';
-    return String(v);
+    return String(v as string);
 }

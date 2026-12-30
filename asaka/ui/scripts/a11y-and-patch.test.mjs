@@ -67,3 +67,11 @@ test('applyNodePatches replaces only patched keys and preserves untouched node r
     assert.equal(patched[0], untouched); // exact reference preserved
     assert.deepEqual(patched[1], placeholder);
 });
+
+test('valueToString keeps String() results and shows plain objects as JSON', async () => {
+    const { valueToString } = await import(path.join(rootDir, 'asaka', 'stubs', 'lib', 'string.ts'));
+    for (const v of ['a', '', 0, 1.5, true, false, null, undefined, [1, 'b'], new Date(0)]) {
+        assert.equal(valueToString(v), String(v));
+    }
+    assert.equal(valueToString({ a: 1 }), '{"a":1}');
+});

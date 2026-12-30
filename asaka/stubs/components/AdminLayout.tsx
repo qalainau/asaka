@@ -52,7 +52,7 @@ export type NavItemDef = {
     badge?: string;
     badge_color?: string;
     cluster?: string;
-    kind?: 'resource' | 'page' | string;
+    kind?: string;
 };
 
 export type PanelThemeMeta = {
@@ -280,7 +280,7 @@ export type PanelMeta = {
     server_label?: string;
     primary_color?: string;
     theme?: PanelThemeMeta;
-    dir?: 'ltr' | 'rtl' | string;
+    dir?: string;
     locale?: string;
     available_locales?: string[];
     content_locales?: string[];
@@ -818,7 +818,7 @@ export default function AdminLayout({
 
     const copyThemeSnippet = () => {
         if (!navigator.clipboard) return;
-        navigator.clipboard.writeText(themeGoSnippet).then(() => {
+        void navigator.clipboard.writeText(themeGoSnippet).then(() => {
             setSnippetCopied(true);
             window.setTimeout(() => setSnippetCopied(false), 1600);
         });

@@ -33,7 +33,7 @@ const CHANNELS = [
 type Conflict = { column: string; label: string; current: unknown; will_restore: unknown };
 
 export function historyValue(value: unknown): string {
-    return value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+    return value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value as string);
 }
 
 const button =

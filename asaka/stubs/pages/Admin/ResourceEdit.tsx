@@ -35,6 +35,7 @@ import { asakaHeaders } from '@/lib/csrf';
 import { useI18n } from '@/lib/i18n';
 import { applyNodePatches } from '@/lib/schemaPatch';
 import { LOST_CHANGES_KEY, useUnsavedChanges } from '@/lib/unsaved';
+import { valueToString } from '@/lib/string';
 
 type RecordActionMeta = Record<string, { visible?: boolean; disabled?: boolean; url?: string }>;
 
@@ -70,7 +71,7 @@ function adoptSaved(
 
 function showValue(value: unknown, empty: string): string {
     if (value === null || value === undefined || value === '') return empty;
-    return typeof value === 'object' ? JSON.stringify(value) : String(value);
+    return typeof value === 'object' ? JSON.stringify(value) : valueToString(value);
 }
 
 type ResourceSchemaProp = {
@@ -205,7 +206,7 @@ export default function ResourceEdit({
         return map;
     }, [nodes]);
 
-    const getDocFieldValue = useCallback((field: string) => String(form.current.formData[field] ?? ''), []);
+    const getDocFieldValue = useCallback((field: string) => valueToString(form.current.formData[field] ?? ''), []);
     const applyMergedDocValue = useCallback((field: string, merged: string) => {
         setFormData((prev) => ({ ...prev, [field]: merged }));
     }, []);

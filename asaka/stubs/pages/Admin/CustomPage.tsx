@@ -20,6 +20,7 @@ import WidgetRenderer, { type WidgetPayload } from '@/components/WidgetRenderer'
 import { scheduleFocusFirstError } from '@/lib/a11y';
 import { asakaHeaders } from '@/lib/csrf';
 import { useI18n } from '@/lib/i18n';
+import { valueToString } from '@/lib/string';
 
 type PageDef = {
     slug: string;
@@ -97,7 +98,7 @@ export default function CustomPage({
         return map;
     }, [page.form_schema]);
 
-    const getDocValue = useCallback((field: string) => String(formRef.current.formData[field] ?? ''), []);
+    const getDocValue = useCallback((field: string) => valueToString(formRef.current.formData[field] ?? ''), []);
     const applyDocValue = useCallback((field: string, merged: string) => {
         setFormData((prev) => ({ ...prev, [field]: merged }));
     }, []);

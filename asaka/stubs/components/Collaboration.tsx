@@ -15,6 +15,7 @@ import { COLLAB_DOC_EVENT, COMMENT_EVENT, PRESENCE_EVENT, watchRecord } from '@/
 import { asakaHeaders } from '@/lib/csrf';
 import { useFormat } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
+import { valueToString } from '@/lib/string';
 
 export type CollaboratorInfo = {
     id: string;
@@ -34,7 +35,7 @@ export type PresenceMember = {
     id: string;
     name: string;
     avatar?: string;
-    mode: 'view' | 'edit' | string;
+    mode: string;
     field?: string;
     field_label?: string;
 };
@@ -694,7 +695,7 @@ export function useLiveDocCollaboration({
     const resetDocBaselines = useCallback((nextRecord: Record<string, unknown>) => {
         for (const [field, st] of Object.entries(syncStateRef.current)) {
             if (field in nextRecord) {
-                st.base = String(nextRecord[field] ?? '');
+                st.base = valueToString(nextRecord[field] ?? '');
             }
         }
     }, []);
@@ -1273,7 +1274,7 @@ export function FieldCollaborationBadges({ fieldName, emptyLabel }: { fieldName:
 
     const showRemoteVal = (v: unknown) => {
         if (v === null || v === undefined || v === '') return emptyLabel;
-        return typeof v === 'object' ? JSON.stringify(v) : String(v);
+        return typeof v === 'object' ? JSON.stringify(v) : String(v as string);
     };
 
     return (

@@ -54,6 +54,7 @@ import { evaluateExpressionBool, evaluateExpressionString, type Expression } fro
 import { useFormat } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 import { isHiddenSchemaComponent } from '@/lib/schemaPatch';
+import { valueToString } from '@/lib/string';
 
 export type SchemaOption = {
     value: string;
@@ -64,7 +65,7 @@ export type SchemaOption = {
 
 export type SchemaCondition = {
     field: string;
-    op: '==' | '!=' | 'in' | 'not_in' | '>' | '<' | '>=' | '<=' | 'truthy' | 'falsy' | string;
+    op: string;
     value?: string;
     values?: string[];
 };
@@ -287,7 +288,7 @@ registerAsakaField('star_rating', StarRatingCustomField);
 export function evaluateCondition(cond: SchemaCondition | undefined, values: Record<string, unknown>): boolean {
     if (!cond) return true;
     const raw = values[cond.field];
-    const actual = String(raw ?? '');
+    const actual = valueToString(raw ?? '');
     const target = cond.value ?? '';
     switch (cond.op) {
         case '==':
@@ -406,7 +407,7 @@ export function parseKeyValueObject(raw: unknown): Record<string, string> {
         const out: Record<string, string> = {};
         for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
             if (k.trim() !== '') {
-                out[k] = v === null || v === undefined ? '' : String(v);
+                out[k] = v === null || v === undefined ? '' : valueToString(v);
             }
         }
         return out;
@@ -436,7 +437,7 @@ export function parseBuilderItems(raw: unknown): BuilderItem[] {
     const arr = parseRepeaterItems(raw);
     return arr
         .map((item) => ({
-            type: String(item.type ?? ''),
+            type: valueToString(item.type ?? ''),
             data:
                 item.data && typeof item.data === 'object' && !Array.isArray(item.data)
                     ? (item.data as Record<string, unknown>)
@@ -456,7 +457,7 @@ export function parseBoolValue(raw: unknown): boolean {
 }
 
 function normalizeDateTimeLocal(raw: unknown): string {
-    const s = String(raw ?? '').trim();
+    const s = valueToString(raw ?? '').trim();
     if (!s) return '';
     // Convert "YYYY-MM-DD HH:MM:SS" -> "YYYY-MM-DDTHH:MM"
     if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(s)) {
@@ -1456,7 +1457,7 @@ function ToggleButtonsField({
 }) {
     const options = field.options ?? [];
     const selectedArr = useMemo(() => (field.multiple ? parseStringArray(value) : []), [field.multiple, value]);
-    const singleVal = String(value ?? '');
+    const singleVal = valueToString(value ?? '');
 
     function handleClick(optVal: string) {
         if (field.multiple) {
@@ -1617,7 +1618,7 @@ function FileUploadField({
 
     const urls = useMemo(() => {
         if (field.multiple) return parseStringArray(value);
-        const s = String(value ?? '').trim();
+        const s = valueToString(value ?? '').trim();
         return s ? [s] : [];
     }, [field.multiple, value]);
 
@@ -2667,7 +2668,7 @@ function BuilderField({
                                                     <select
                                                         aria-label={`${tLabel(field.label)} ${idx + 1} ${tLabel(bf.label)}`}
                                                         required={bf.required}
-                                                        value={String(item.data[bf.name] ?? '')}
+                                                        value={valueToString(item.data[bf.name] ?? '')}
                                                         onChange={(e) => updateBlockField(idx, bf.name, e.target.value)}
                                                         className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                     >
@@ -2683,7 +2684,7 @@ function BuilderField({
                                                         rows={2}
                                                         required={bf.required}
                                                         placeholder={bf.placeholder}
-                                                        value={String(item.data[bf.name] ?? '')}
+                                                        value={valueToString(item.data[bf.name] ?? '')}
                                                         onChange={(e) => updateBlockField(idx, bf.name, e.target.value)}
                                                         className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                     />
@@ -2707,7 +2708,7 @@ function BuilderField({
                                                         }
                                                         required={bf.required}
                                                         placeholder={bf.placeholder}
-                                                        value={String(item.data[bf.name] ?? '')}
+                                                        value={valueToString(item.data[bf.name] ?? '')}
                                                         onChange={(e) => updateBlockField(idx, bf.name, e.target.value)}
                                                         className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                     />
@@ -2741,7 +2742,7 @@ function BuilderField({
 }
 
 function nextRepeaterKey(existing: Record<string, unknown>[]): string {
-    const used = new Set(existing.map((r) => String(r._key ?? '')));
+    const used = new Set(existing.map((r) => valueToString(r._key ?? '')));
     let key = '';
     do {
         key = `k${Math.random().toString(36).slice(2, 6)}`;
@@ -2924,7 +2925,7 @@ function RepeaterField({
                                                         <select
                                                             aria-label={`${tLabel(field.label)} ${idx + 1} ${tLabel(sf.label)}`}
                                                             required={sf.required}
-                                                            value={String(row[sf.name] ?? '')}
+                                                            value={valueToString(row[sf.name] ?? '')}
                                                             onChange={(e) => updateRow(idx, sf.name, e.target.value)}
                                                             className="h-7 w-full rounded border border-transparent bg-transparent px-1.5 text-xs hover:border-slate-200 focus:border-cyan-500 focus:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:hover:border-slate-700 dark:focus:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                         >
@@ -2958,7 +2959,7 @@ function RepeaterField({
                                                             }
                                                             required={sf.required}
                                                             placeholder={sf.placeholder}
-                                                            value={String(row[sf.name] ?? '')}
+                                                            value={valueToString(row[sf.name] ?? '')}
                                                             onChange={(e) => updateRow(idx, sf.name, e.target.value)}
                                                             className={`h-7 w-full rounded border border-transparent bg-transparent px-1.5 text-xs hover:border-slate-200 focus:border-cyan-500 focus:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:hover:border-slate-700 dark:focus:bg-slate-800 ${
                                                                 sf.type === 'number' ? 'text-end tabular-nums' : ''
@@ -3044,7 +3045,7 @@ function RepeaterField({
             ) : (
                 <div className="space-y-2.5">
                     {items.map((row, idx) => {
-                        const itemKey = String(row._key ?? `k${idx + 1}`);
+                        const itemKey = valueToString(row._key ?? `k${idx + 1}`);
                         const rowSubtotal = hasPricingCalc ? Number(row.qty ?? 0) * Number(row.unit_price ?? 0) : 0;
 
                         return (
@@ -3155,7 +3156,7 @@ function RepeaterField({
                                                         aria-invalid={Boolean(subErr) || undefined}
                                                         aria-label={`${tLabel(field.label)} ${idx + 1} ${tLabel(sf.label)}`}
                                                         required={sf.required}
-                                                        value={String(row[sf.name] ?? '')}
+                                                        value={valueToString(row[sf.name] ?? '')}
                                                         onChange={(e) => updateRow(idx, sf.name, e.target.value)}
                                                         className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                     >
@@ -3192,7 +3193,7 @@ function RepeaterField({
                                                         }
                                                         required={sf.required}
                                                         placeholder={sf.placeholder}
-                                                        value={String(row[sf.name] ?? '')}
+                                                        value={valueToString(row[sf.name] ?? '')}
                                                         onChange={(e) => updateRow(idx, sf.name, e.target.value)}
                                                         className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-slate-700 dark:bg-slate-800 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                                                     />
@@ -3498,7 +3499,7 @@ function FieldNodeView({
 
     // Hidden field renders without taking visible layout space
     if (field.type === 'hidden') {
-        return <input type="hidden" name={field.name} value={String(formValues[field.name] ?? '')} />;
+        return <input type="hidden" name={field.name} value={valueToString(formValues[field.name] ?? '')} />;
     }
 
     const baseSelectOptions = relationOptions[field.name] ?? field.options ?? [];
@@ -3539,7 +3540,7 @@ function FieldNodeView({
                 field.type === 'select' || field.type === 'belongs_to'
                     ? field.multiple
                         ? JSON.stringify(parseStringArray(formValues[field.name]))
-                        : String(formValues[field.name] ?? '')
+                        : valueToString(formValues[field.name] ?? '')
                     : undefined
             }
             className={field.span_full ? 'col-span-full' : ''}
@@ -3597,7 +3598,7 @@ function FieldNodeView({
                         id={fieldId}
                         labelId={`${fieldId}-label`}
                         field={field}
-                        value={String(formValues[field.name] ?? '')}
+                        value={valueToString(formValues[field.name] ?? '')}
                         onChange={(val) => onChange(field.name, val)}
                         tLabel={tLabel}
                     />
@@ -3622,7 +3623,7 @@ function FieldNodeView({
                     <ColorPickerField
                         id={fieldId}
                         labelId={`${fieldId}-label`}
-                        value={String(formValues[field.name] ?? '#06b6d4')}
+                        value={valueToString(formValues[field.name] ?? '#06b6d4')}
                         onChange={(val) => onChange(field.name, val)}
                     />
                 ) : field.type === 'file_upload' ? (
@@ -3647,7 +3648,7 @@ function FieldNodeView({
                     <RichEditorField
                         id={fieldId}
                         labelId={`${fieldId}-label`}
-                        value={String(formValues[field.name] ?? '')}
+                        value={valueToString(formValues[field.name] ?? '')}
                         onChange={(html) => onChange(field.name, html)}
                     />
                 ) : field.type === 'markdown_editor' ? (
@@ -3655,7 +3656,7 @@ function FieldNodeView({
                         id={fieldId}
                         labelId={`${fieldId}-label`}
                         field={field}
-                        value={String(formValues[field.name] ?? '')}
+                        value={valueToString(formValues[field.name] ?? '')}
                         onChange={(val) => onChange(field.name, val)}
                     />
                 ) : field.type === 'builder' ? (
@@ -3754,7 +3755,7 @@ function FieldNodeView({
                                     labelId={`${fieldId}-label`}
                                     field={field}
                                     options={selectOptions}
-                                    value={String(formValues[field.name] ?? '')}
+                                    value={valueToString(formValues[field.name] ?? '')}
                                     onChange={(val) => onChange(field.name, val)}
                                     t={t}
                                     tLabel={tLabel}
@@ -3766,7 +3767,7 @@ function FieldNodeView({
                                     name={field.name}
                                     aria-invalid={formErrors[field.name] ? true : undefined}
                                     required={field.required}
-                                    value={String(formValues[field.name] ?? '')}
+                                    value={valueToString(formValues[field.name] ?? '')}
                                     onChange={(e) => onChange(field.name, e.target.value)}
                                     className={FIELD_INPUT_CLASS}
                                 >
@@ -3826,7 +3827,7 @@ function FieldNodeView({
                         minLength={field.min}
                         maxLength={field.max}
                         required={field.required}
-                        value={String(formValues[field.name] ?? '')}
+                        value={valueToString(formValues[field.name] ?? '')}
                         placeholder={field.placeholder}
                         onChange={(e) => onChange(field.name, e.target.value)}
                         className={FIELD_INPUT_CLASS}
@@ -3836,7 +3837,7 @@ function FieldNodeView({
                         invalid={Boolean(formErrors[field.name])}
                         id={fieldId}
                         field={field}
-                        value={String(formValues[field.name] ?? '')}
+                        value={valueToString(formValues[field.name] ?? '')}
                         onChange={(val) => onChange(field.name, val)}
                     />
                 ) : field.type === 'datetime' ? (
@@ -3866,7 +3867,7 @@ function FieldNodeView({
                         maxLength={['text', 'email', 'url', 'tel'].includes(field.type) ? field.max : undefined}
                         step={field.step}
                         placeholder={field.placeholder}
-                        value={String(formValues[field.name] ?? '')}
+                        value={valueToString(formValues[field.name] ?? '')}
                         onChange={(e) => onChange(field.name, e.target.value)}
                         className={FIELD_INPUT_CLASS}
                     />

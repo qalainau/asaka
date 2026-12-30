@@ -5,11 +5,12 @@ import SchemaRenderer, { type SchemaField, type SchemaNode, type SchemaOption } 
 import { useDialogFocus } from '@/lib/useDialogFocus';
 import { asakaHeaders } from '@/lib/csrf';
 import { useI18n } from '@/lib/i18n';
+import { valueToString } from '@/lib/string';
 
 export type RelationTabDef = {
     slug: string;
     label: string;
-    type?: 'has_many' | 'belongs_to_many' | 'has_one' | string;
+    type?: string;
     columns: { name: string; label: string; type?: string }[];
     fields?: SchemaField[];
     form_schema?: SchemaNode[];
@@ -130,7 +131,7 @@ export default function RelationManagerPanel({
             }
             setModalMode(null);
             setActionError('');
-            fetchRecords();
+            void fetchRecords();
         } finally {
             setSaving(false);
         }
@@ -151,7 +152,7 @@ export default function RelationManagerPanel({
         } catch {
             setActionError(t('relRequestFailed'));
         }
-        fetchRecords();
+        void fetchRecords();
     };
 
     const handleDelete = async (childId: number) => {
@@ -263,7 +264,7 @@ export default function RelationManagerPanel({
                                     <tr key={cid} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                                         {relation.columns.map((c) => (
                                             <td key={c.name} className="px-4 py-2.5 text-slate-700 dark:text-slate-200">
-                                                {String(rec[c.name] ?? '—')}
+                                                {valueToString(rec[c.name] ?? '—')}
                                             </td>
                                         ))}
                                         {(relation.can_update || relation.can_delete || relation.can_detach) && (

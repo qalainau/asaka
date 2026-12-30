@@ -58,7 +58,7 @@ export default function ResourceCreate({
         for (const f of resource.fields ?? []) {
             if (f.default !== undefined) init[f.name] = f.default;
         }
-        return { ...init, ...(initial_values ?? {}) };
+        return { ...init, ...initial_values };
     });
     const { t, tLabel } = useI18n();
     // The baseline of the unsaved warning: the form as it opened. A copy starts

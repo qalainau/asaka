@@ -48,6 +48,9 @@ jobs:
       - name: Audit UI production dependencies
         run: npm audit --prefix asaka/ui --omit=dev --audit-level=high
 
+      - name: UI Tests
+        run: npm test --prefix asaka/ui
+
       - name: Vet
         run: go vet ./...
 

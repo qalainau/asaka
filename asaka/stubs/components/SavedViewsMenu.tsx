@@ -72,29 +72,7 @@ export default function SavedViewsMenu({ baseUrl, views, active, query, hiddenCo
             if (!wrapper.current?.contains(event.target as Node)) setOpen(false);
         };
         document.addEventListener('mousedown', close);
-        const runAiView = async (event: React.FormEvent) => {
-            event.preventDefault();
-            if (!aiPrompt.trim() || aiBusy) return;
-            setAiBusy(true);
-            setErrors({});
-            try {
-                const res = await fetch(`${baseUrl}/views/ai`, {
-                    method: 'POST',
-                    headers: asakaHeaders(true),
-                    body: JSON.stringify({ prompt: aiPrompt.trim() }),
-                });
-                const body = await res.json().catch(() => ({}));
-                if (!res.ok) {
-                    setErrors(body.errors ?? { request: t('savedViewError') });
-                    return;
-                }
-                setAiResult(body);
-            } catch {
-                setErrors({ request: t('savedViewError') });
-            } finally {
-                setAiBusy(false);
-            }
-        };
+
         return () => document.removeEventListener('mousedown', close);
     }, [open]);
     const begin = (next: 'save' | 'rename' | 'delete') => {

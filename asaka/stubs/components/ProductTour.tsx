@@ -12,7 +12,7 @@ export type TourStepDef = {
     body?: string;
     title_key?: string;
     body_key?: string;
-    placement?: 'auto' | 'top' | 'bottom' | 'left' | 'right' | 'center' | string;
+    placement?: string;
     order?: number;
     optional?: boolean;
 };

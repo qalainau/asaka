@@ -46,10 +46,10 @@ type Props = {
     panel?: PanelMeta;
     navigation: NavItemDef[];
     server_ms?: number;
-    kpis: StatCard[];
-    status_breakdown: StatusBreakdownItem[];
-    top_customers: TopCustomerItem[];
-    recent_orders: RecentOrderItem[];
+    kpis?: StatCard[];
+    status_breakdown?: StatusBreakdownItem[];
+    top_customers?: TopCustomerItem[];
+    recent_orders?: RecentOrderItem[];
     widgets?: WidgetPayload[];
     dashboard_filters?: unknown[];
     active_filters?: Record<string, string>;

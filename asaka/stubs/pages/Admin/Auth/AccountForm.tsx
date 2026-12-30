@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PanelMeta } from '@/components/AdminLayout';
 import { asakaHeaders } from '@/lib/csrf';
 import { usePanelI18n } from '@/lib/i18n';
+import { valueToString } from '@/lib/string';
 
 type Field = {
     name: string;
@@ -145,7 +146,7 @@ export default function AccountForm({
                                 autoComplete={field.autoComplete}
                                 required={field.required ?? true}
                                 readOnly={field.readOnly}
-                                value={String(values[field.name] ?? '')}
+                                value={valueToString(values[field.name] ?? '')}
                                 onChange={(e) => setValues((v) => ({ ...v, [field.name]: e.target.value }))}
                                 className={accountInputClass}
                                 aria-invalid={!!errors[field.name]}
