@@ -3316,6 +3316,8 @@ export default function ResourceIndex({
                             </div>
                         )}
                     </div>
+
+                    {footerWidgets && footerWidgets.length > 0 && <WidgetRenderer widgets={footerWidgets} />}
                 </div>
             </AdminLayout>
 

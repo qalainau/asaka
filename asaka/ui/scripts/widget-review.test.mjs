@@ -108,3 +108,12 @@ test('generated chart region references its not-live-data note',()=>{
     assert.equal(region.props['aria-describedby'],'note-id');
     assert.equal(nodes(tree,n=>n.props.id==='note-id')[0].children[0],'asaka.assistant.generatedChart');
 });
+
+test('every resource page renders its header and footer widgets', () => {
+    for (const name of ['ResourceIndex', 'ResourceView', 'ResourceCreate', 'ResourceEdit']) {
+        const page = readFileSync(new URL(`../../stubs/pages/Admin/${name}.tsx`, import.meta.url), 'utf8');
+        for (const slot of ['header', 'footer']) {
+            assert.match(page, new RegExp(`<WidgetRenderer widgets=\\{${slot}_?widgets\\}`, 'i'), `${name} ${slot}`);
+        }
+    }
+});
