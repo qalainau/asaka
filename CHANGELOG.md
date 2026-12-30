@@ -2,6 +2,11 @@
 
 All notable changes to **Asaka** (`github.com/qalainau/asaka`) are documented in this file.
 
+## [v0.65.1] - 2026-12-30
+
+### Security
+- Updated the indirect OpenTelemetry modules (`go.opentelemetry.io/otel` and its OTLP trace exporters) from `v1.47.0` to `v1.48.0`, which fixes GHSA-g3pw-h497-xqr9 (malformed exporter headers can disclose credentials in application logs), GHSA-fjhj-hvgg-j937 (OTLP retry budget bypass can block exports), and GHSA-49pp-h3pg-v763 (malformed HTTP input can cause loss of unrelated spans in an export batch).
+
 ## [v0.65.0] - 2026-12-30
 
 ### Added
